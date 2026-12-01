@@ -1,0 +1,1513 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Güvenli temizlik betiği (lib.sh)
+# Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
+
+DRY_RUN=0
+MIN_BYTES=0
+JSON_FILE=""
+ONLY=""
+SKIP=""
+
+# "100M", "512k", "10MB" ya da düz bayt ("1048576") değerini bayta çevirir.
+# Tam sayı kabul edilir; ondalık için bayt olarak yazılmalı (ör. 1500000000).
+parse_size() {
+    local v=${1:-} mult=1 unit
+    [[ $v =~ ^([0-9]{1,15})([kKmMgGtT]?[bB]?)$ ]] || return 1
+    unit=${BASH_REMATCH[2],,}
+    unit=${unit%b}
+    case $unit in
+        "") ;;
+        k) mult=1000 ;;
+        m) mult=1000000 ;;
+        g) mult=1000000000 ;;
+        t) mult=1000000000000 ;;
+    esac
+    echo $((10#${BASH_REMATCH[1]} * mult))
+}
+
+# Adım kimlikleri: --sadece/--atla bu adlarla çalışır.
+STEP_TABLE=(
+    "apt:APT paket önbelleği"
+    "journal:14 günden eski systemd günlükleri"
+    "tmpfiles:Süresi dolmuş geçici dosyalar"
+    "npm:NPM indirme önbelleği"
+    "docker:Docker build cache (7 günden eski)"
+    "pip:pip ve uv paket önbellekleri"
+    "pycache:Python __pycache__ dizinleri"
+    "dup:Birebir aynı dosyalar"
+    "big:Büyük dosyalar"
+)
+
+step_list() {
+    local entry
+    echo "Kullanılabilir adım adları (--sadece/--atla):"
+    for entry in "${STEP_TABLE[@]}"; do
+        printf '  %-9s %s\n' "${entry%%:*}" "${entry#*:}"
+    done
+}
+
+step_label() {
+    local entry
+    for entry in "${STEP_TABLE[@]}"; do
+        [[ ${entry%%:*} == "$1" ]] && { printf '%s' "${entry#*:}"; return 0; }
+    done
+    printf '%s' "$1"
+}
+
+# "--sadece docker,pip" ya da "--sadece docker pip" → "docker pip".
+# Her ad doğrulanır; geçersiz adda kullanılabilir adlar listelenip 1 döner.
+parse_step_list() {
+    local opt=$1 token out="" raw=${2:-} names
+    local -a tokens=()
+    IFS=$' \t,' read -ra tokens <<< "$raw"
+    if (( ${#tokens[@]} == 0 )); then
+        echo "$opt için en az bir adım adı gerekli (ör. $opt apt,docker)." >&2
+        step_list >&2
+        return 1
+    fi
+    names=$(printf '%s ' "${STEP_TABLE[@]%%:*}")
+    for token in "${tokens[@]}"; do
+        [[ " $names " == *" $token "* ]] || {
+            echo "Geçersiz adım adı: $token ($opt)" >&2
+            step_list >&2
+            return 1
+        }
+        out=${out:+$out }$token
+    done
+    printf '%s' "$out"
+}
+
+step_wanted() {
+    if [[ -n $ONLY && " $ONLY " != *" $1 "* ]]; then
+        return 1
+    fi
+    if [[ -n $SKIP && " $SKIP " == *" $1 "* ]]; then
+        return 1
+    fi
+    return 0
+}
+
+# Kullanım metnini verilen dosya tanımlayıcısına yazar (varsayılan 2 = stderr).
+# Hata yolunda stderr, açıkça istenen yardımda (--help) stdout kullanılır.
+usage() {
+    local fd=${1:-2}
+    {
+        echo "Kullanım: $0 [--dry-run] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]"
+        echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
+        echo "  --min BOYUT       yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. 100M, 512k, 1048576)"
+        echo "  --sadece ADIMLAR  yalnızca bu adımlar çalışır (virgül ya da boşlukla)"
+        echo "  --atla ADIMLAR    bu adımlar sorulmadan geçilir"
+        echo "  --json DOSYA      kuru çalıştırmada makinece okunabilir JSON raporu yazar (metin çıktıya dokunmaz)"
+        echo "  --help, --yardim  bu metni gösterir"
+        echo "  Gerçek mod onayları stdin'den okur; etkileşimli bir uçbirim (TTY) ister."
+    } >&"$fd"
+}
+
+# Seçenekleri ayrıştırır. Yardımcı değişkenler fonksiyon içinde kalır; sonuç
+# DRY_RUN, MIN_BYTES, ONLY ve SKIP değişkenlerine yazılır.
+parse_args() {
+    local opt list value
+    while (( $# > 0 )); do
+        case $1 in
+            --dry-run)
+                DRY_RUN=1
+                ;;
+            --help | --yardim)
+                usage 1
+                exit 0
+                ;;
+            --min)
+                if (( $# < 2 )); then
+                    echo "--min için boyut gerekli (ör. 100M)." >&2
+                    usage
+                    exit 1
+                fi
+                value=$(parse_size "$2") || {
+                    echo "Geçersiz --min değeri: $2" >&2
+                    exit 1
+                }
+                MIN_BYTES=$value
+                shift
+                ;;
+            --json)
+                if (( $# < 2 )); then
+                    echo "--json için dosya yolu gerekli." >&2
+                    usage
+                    exit 1
+                fi
+                JSON_FILE=$2
+                shift
+                ;;
+            --sadece | --atla)
+                # Bir sonraki --seçenek görene kadar tüm argümanlar liste sayılır:
+                #   --sadece docker pip     --sadece docker,pip     --atla npm
+                opt=$1
+                list=""
+                shift
+                while (( $# > 0 )) && [[ $1 != --* ]]; do
+                    list=${list:+$list }$1
+                    shift
+                done
+                value=$(parse_step_list "$opt" "$list") || exit 1
+                if [[ $opt == "--sadece" ]]; then ONLY=$value; else SKIP=$value; fi
+                continue
+                ;;
+            *)
+                echo "Bilinmeyen seçenek: $1" >&2
+                usage
+                exit 1
+                ;;
+        esac
+        shift
+    done
+}
+parse_args "$@"
+
+if [[ $EUID -eq 0 ]]; then
+    echo "Bu betiği sudo ile değil, normal kullanıcı olarak çalıştır." >&2
+    exit 1
+fi
+
+# Ev dizini güvenlik kapısı: __pycache__, birebir aynı dosya ve büyük dosya
+# adımları tarama/silme yollarını $HOME'dan türetir. Boş, göreli, kök dizin ("/")
+# ya da var olmayan bir HOME bu adımları tehlikeli kılar: HOME=/ iken "$HOME"/*
+# kontrolü /usr altındaki bir __pycache__ dizinini bile silmeye izin verirdi.
+home_gate() {
+    if [[ -z ${HOME:-} ]]; then
+        echo "HOME tanımlı değil; ev dizinine bağlı adımlar güvenli değil. Betik çalıştırılmadı." >&2
+        return 1
+    fi
+    if [[ $HOME != /* ]]; then
+        echo "HOME mutlak bir yol olmalı (şu an: $HOME). Betik çalıştırılmadı." >&2
+        return 1
+    fi
+    if [[ $HOME == "/" ]]; then
+        echo "HOME kök dizinini (\"/\") gösteriyor; ev dizinine bağlı adımlar güvenli değil. Betik çalıştırılmadı." >&2
+        return 1
+    fi
+    if [[ ! -d $HOME ]]; then
+        echo "HOME dizini bulunamadı: $HOME" >&2
+        return 1
+    fi
+}
+
+home_gate || exit 1
+
+# Sondaki "/" "$HOME"/* önek karşılaştırmalarını bozar ve silme sessizce
+# tamamen dururdu.
+if [[ $HOME == */ ]]; then
+    HOME=${HOME%/}
+fi
+
+# Gerçek moddaki onaylar stdin'den okunur. stdin bir uçbirim değilse (ör. cron,
+# </dev/null) hiçbir onay okunamaz ve tüm adımlar sessizce "Atlandı." olurdu;
+# kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata verilir.
+if [[ $DRY_RUN -eq 0 && ! -t 0 ]]; then
+    echo "Gerçek mod etkileşimli bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
+    echo "Etkileşimsiz kullanım için --dry-run ile çalıştır ya da betiği bir uçbirimde başlat." >&2
+    exit 1
+fi
+
+confirm() {
+    local answer
+    read -r -p "$1 [e/H]: " answer
+    [[ "$answer" =~ ^([eEyY])$ ]]
+}
+
+section() {
+    echo
+    echo "======================================"
+    echo "$1"
+    echo "======================================"
+}
+
+# Baytı ondalık tabana (1000) göre insan-okur biçime çevirir. Docker'ın "7.468GB"
+# gibi SI değerleriyle ve du'nun verdiği kesin bayt sayılarıyla aynı ölçekte kalır.
+human_bytes() {
+    awk -v b="${1:-0}" 'BEGIN {
+        split("B KB MB GB TB", units, " ")
+        i = 1
+        while (b >= 1000 && i < 5) { b /= 1000; i++ }
+        if (i == 1) printf "%d %s\n", b, units[i]
+        else printf "%.1f %s\n", b, units[i]
+    }'
+}
+
+# Verilen yolların toplam boyutu (bayt). Okunamayan yollar sessizce atlanır.
+size_of_paths() {
+    local total=0 seen=0 path bytes
+    for path in "$@"; do
+        if [[ ! -e $path ]]; then
+            continue
+        fi
+        # Okunamayan alt dizinlerde du sıfırdan farklı çıkar; okunabilen kısmı yine de sayarız.
+        # -x: başka dosya sistemlerine (ör. /tmp altındaki FUSE bağlamaları) geçme.
+        bytes=$(du -sbx -- "$path" 2>/dev/null | cut -f1) || true
+        if [[ $bytes =~ ^[0-9]+$ ]]; then
+            total=$((total + bytes))
+            seen=1
+        fi
+    done
+    if [[ $seen -eq 0 ]]; then
+        return 0
+    fi
+    echo "$total"
+}
+
+# Ekranda görünen genişliğe göre boşluk ekler (Türkçe karakterler 1 karakter sayılır).
+pad() {
+    local text=$1 width=$2 i
+    for ((i = ${#text}; i < width; i++)); do
+        text+=" "
+    done
+    printf '%s' "$text"
+}
+
+# print_table <1. başlık> <2. başlık> <satır...>; satırlar "ad|değer" biçimindedir.
+print_table() {
+    local header1=$1 header2=$2 row
+    shift 2
+    printf '%s %s\n' "$(pad "$header1" 38)" "$header2"
+    printf '%s %s\n' "$(pad "--------------------------------------" 38)" "---------------"
+    for row in "$@"; do
+        printf '%s %s\n' "$(pad "${row%%|*}" 38)" "${row#*|}"
+    done
+}
+
+measure_apt() {
+    size_of_paths /var/cache/apt/archives
+}
+
+# journalctl --disk-usage "Archived and active journals take up 1,2G in the file
+# system." gibi bir metin verir. Ondalık ayırıcı yerel ayara göre virgül de
+# olabilir. Metindeki ilk boyutu bayta çevirir; ayrıştırılamazsa hata döner.
+journal_disk_usage_bytes() {
+    local out
+    command -v journalctl >/dev/null 2>&1 || return 1
+    out=$(LC_ALL=C journalctl --disk-usage 2>/dev/null) || return 1
+    [[ -n $out ]] || return 1
+    printf '%s\n' "$out" | LC_ALL=C awk '
+        function to_bytes(s,   num, unit, mult) {
+            num = s
+            if (num !~ /\./) gsub(/,/, ".", num)
+            sub(/[^0-9.].*$/, "", num)
+            if (num == "") return -1
+            unit = s
+            sub(/^[0-9.,]+/, "", unit)
+            unit = toupper(unit)
+            sub(/I?B$/, "", unit)
+            if (unit == "" || unit == "B") mult = 1
+            else if (unit == "K") mult = 1000
+            else if (unit == "M") mult = 1000000
+            else if (unit == "G") mult = 1000000000
+            else if (unit == "T") mult = 1000000000000
+            else return -1
+            return num * mult
+        }
+        {
+            for (i = 1; i <= NF; i++) {
+                if ($i ~ /^[0-9]/) {
+                    b = to_bytes($i)
+                    if (b >= 0) { printf "%.0f\n", b; exit }
+                }
+            }
+        }'
+}
+
+# Öncelik: journalctl --disk-usage (systemd günlüklerinin kendi ölçümü). Komut
+# yoksa ya da çıktı ayrıştırılamazsa dizin boyutlarına düşülür.
+measure_journal() {
+    local bytes
+    bytes=$(journal_disk_usage_bytes) && [[ $bytes =~ ^[0-9]+$ ]] \
+        && { printf '%s\n' "$bytes"; return 0; }
+    size_of_paths /var/log/journal /run/log/journal
+}
+
+# stdin'den gelen yollar içinde başka bir yolun altında kalanları atar.
+drop_nested_paths() {
+    LC_ALL=C sort -u | LC_ALL=C awk '
+        { all[NR] = $0 }
+        END {
+            for (i = 1; i <= NR; i++) {
+                keep = 1
+                for (j = 1; j <= NR; j++) {
+                    if (i != j && index(all[i], all[j] "/") == 1) { keep = 0; break }
+                }
+                if (keep) print all[i]
+            }
+        }'
+}
+
+# stdin'den gelen yolların toplam boyutu (bayt); hiçbiri okunamazsa çıktı boştur.
+sum_paths_from_stdin() {
+    local path total=0 seen=0 bytes
+    while IFS= read -r path; do
+        [[ -e $path ]] || continue
+        bytes=$(du -sbx -- "$path" 2>/dev/null | cut -f1) || true
+        if [[ $bytes =~ ^[0-9]+$ ]]; then
+            total=$((total + bytes))
+            seen=1
+        fi
+    done
+    if (( seen == 0 )); then
+        return 0
+    fi
+    echo "$total"
+}
+
+# "systemd-tmpfiles --clean --dry-run" gerçekten silinecekleri listeler
+# ("Would remove /yol", systemd >= 256). Komut çalışmazsa 1 döner.
+# Çalışıp da liste boşsa 0 döner: silinecek dosya yok demektir.
+tmpfiles_dry_run_paths() {
+    local out
+    command -v systemd-tmpfiles >/dev/null 2>&1 || return 1
+    if ! out=$(systemd-tmpfiles --clean --dry-run 2>/dev/null); then
+        return 1
+    fi
+    printf '%s\n' "$out" | LC_ALL=C awk '
+        /^(Would remove|Removing) / {
+            path = $0
+            sub(/^(Would remove|Removing) /, "", path)
+            sub(/[[:space:]]+$/, "", path)
+            if (path ~ /^\".*\"$/) path = substr(path, 2, length(path) - 2)
+            if (path ~ /^\//) print path
+        }'
+}
+
+# Yedek ölçüm: yapılandırmada yaş alanı tanımlı tüm hedeflerin toplam boyutu.
+tmpfiles_paths() {
+    command -v systemd-tmpfiles >/dev/null 2>&1 || return 0
+    systemd-tmpfiles --cat-config 2>/dev/null | LC_ALL=C awk '
+        /^[[:space:]]*#/ { next }
+        NF < 2 { next }
+        # Yaş temizliği yapan tipler (x/X korur, z/Z etiketler; onlar atlanır)
+        $1 !~ /^[dDevqQrR]$/ { next }
+        $6 == "" || $6 == "-" { next }
+        {
+            path = $2
+            if (path ~ /\*/) next
+            gsub(/%t/, "/run", path)
+            gsub(/%T/, "/var/tmp", path)
+            gsub(/%C/, "/var/cache", path)
+            gsub(/%S/, "/var/lib", path)
+            gsub(/%L/, "/var/log", path)
+            gsub(/%V/, "/var", path)
+            gsub(/%E/, "/etc", path)
+            if (path !~ /^\// || path ~ /%/) next
+            print path
+        }
+    ' | drop_nested_paths
+}
+
+# Öncelik: --clean --dry-run'ın listelediği gerçekten silinecek dosyalar.
+# Komut kullanılamıyorsa yaş hedeflerinin du toplamına düşülür.
+measure_tmpfiles() {
+    local paths total note path
+    if paths=$(tmpfiles_dry_run_paths); then
+        if [[ -z $paths ]]; then
+            printf '0\t%s\n' "systemd-tmpfiles --clean --dry-run: silinecek dosya yok"
+            return 0
+        fi
+        total=$(printf '%s\n' "$paths" | drop_nested_paths | sum_paths_from_stdin)
+        printf '%s\t%s\n' "${total:-0}" \
+            "systemd-tmpfiles --clean --dry-run listesindeki silinecek dosyalar"
+        return 0
+    fi
+
+    note="tmpfiles yaş hedeflerinin du toplamı (dry-run çalıştırılamadı)"
+    local -a dirs=()
+    while IFS= read -r path; do
+        if [[ -d $path ]]; then
+            dirs+=("$path")
+        fi
+    done < <(tmpfiles_paths)
+
+    if (( ${#dirs[@]} == 0 )); then
+        # Yapılandırma okunamadıysa bilinen geçici dizinlere düş.
+        printf '%s\t%s\n' "$(size_of_paths /tmp /var/tmp)" "$note"
+        return 0
+    fi
+    printf '%s\t%s\n' "$(size_of_paths "${dirs[@]}")" "$note"
+}
+
+# npm önbellek dizinini npm CLI'sını çalıştırmadan bulur: npm her çağrısında önbelleğe
+# kendi günlüğünü yazdığı için "npm config get cache" ölçümü birkaç KB kaydırıyordu.
+npm_cache_dir() {
+    local dir=${npm_config_cache:-} rc
+    if [[ -z $dir ]]; then
+        for rc in "$HOME/.npmrc" /etc/npmrc; do
+            [[ -f $rc ]] || continue
+            dir=$(sed -n 's/^[[:space:]]*cache[[:space:]]*=[[:space:]]*//p' "$rc" 2>/dev/null | tail -n 1 | sed 's/[[:space:]]*$//') || dir=""
+            if [[ -n $dir ]]; then
+                break
+            fi
+        done
+    fi
+    dir=${dir:-$HOME/.npm}
+    dir=${dir%\"}; dir=${dir#\"}
+    dir=${dir%\'}; dir=${dir#\'}
+    dir=${dir/#\\~/$HOME}
+    printf '%s\n' "$dir"
+}
+
+# "npm cache clean --force" indirme önbelleğini (_cacache) boşaltır; ölçüm de onu hedefler.
+measure_npm() {
+    local dir
+    dir=$(npm_cache_dir)
+    if [[ -z $dir || ! -d $dir ]]; then
+        return 1
+    fi
+    if [[ -d $dir/_cacache ]]; then
+        size_of_paths "$dir/_cacache"
+    else
+        size_of_paths "$dir"
+    fi
+}
+
+# Python paket önbellekleri (pip, uv). Yalnızca indirme önbellekleri; kurulu paketler
+# ve sanal ortamlar (.venv) kapsam dışıdır.
+python_cache_dirs() {
+    local base
+    base=${XDG_CACHE_HOME:-${HOME:-}/.cache}
+    if [[ -z ${HOME:-} || $base != /* ]]; then
+        return 1
+    fi
+    printf '%s\n' "$base/pip" "$base/uv"
+}
+
+measure_python_cache() {
+    local dirs=() dir
+    while IFS= read -r dir; do
+        if [[ -d $dir ]]; then
+            dirs+=("$dir")
+        fi
+    done < <(python_cache_dirs)
+
+    if (( ${#dirs[@]} == 0 )); then
+        echo 0
+        return 0
+    fi
+    size_of_paths "${dirs[@]}"
+}
+
+do_python_cache() {
+    local status=0 dir
+    while IFS= read -r dir; do
+        if [[ -d $dir ]]; then
+            if ! rm -rf -- "$dir"; then
+                status=1
+            fi
+        fi
+    done < <(python_cache_dirs)
+    return $status
+}
+
+# Python derleme artıkları: __pycache__ dizinleri. .py kaynaklarına dokunulmaz.
+pycache_paths() {
+    if [[ -z ${HOME:-} || ! -d $HOME ]]; then
+        return 0
+    fi
+    find "$HOME" -xdev -maxdepth 6 -type d -name __pycache__ -prune -print 2>/dev/null
+}
+
+measure_pycache() {
+    local paths total
+    # find okunamayan alt dizinde 1 döner; bu durum "__pycache__ yok" sayılır.
+    paths=$(pycache_paths) || paths=""
+    if [[ -z $paths ]]; then
+        echo 0
+        return 0
+    fi
+    total=$(printf '%s\n' "$paths" | drop_nested_paths | sum_paths_from_stdin)
+    echo "${total:-0}"
+}
+
+do_pycache() {
+    local status=0 path
+    if [[ -z ${HOME:-} ]]; then
+        return 1
+    fi
+    while IFS= read -r path; do
+        if [[ -n $path && $path == "$HOME"/* ]]; then
+            if ! rm -rf -- "$path"; then
+                status=1
+            fi
+        fi
+    done < <(pycache_paths)
+    return $status
+}
+
+# --- Ev dizini taraması ---------------------------------------------------
+# Yinelenen ve büyük dosya adımları tek taramayı paylaşır: ~ altında, gizli
+# dizinler, .git, node_modules, __pycache__ ve sanal ortamlar hariç, en fazla
+# 5 dizin derinliği, en fazla 60 s. Çıktı: "boyut<TAB>değişiklik<TAB>yol".
+# Dönüş: 0 başarılı, 2 zaman aşımı. Sekme içeren adlar (NF != 3) elenir.
+SCAN_TIMEOUT=60
+SCAN_DEPTH=5
+# Eşikler ortam değişkeniyle ayarlanabilir; varsayılanlar değişmedi.
+MIN_FILE_BYTES=${MIN_FILE_BYTES:-10485760}
+BIG_LIST_LIMIT=${BIG_LIST_LIMIT:-15}
+LOG_MAX_BYTES=${LOG_MAX_BYTES:-1048576}
+# Birebir aynı dosya gruplamasında özet için okunan örnek boyutu (dosyanın başı ve
+# sonu). Küçük değer daha az okuma ama daha çok aday demek; silme yine cmp ile
+# birebir doğrulandığı için bu değer yalnızca maliyeti etkiler. Sabit tutulur;
+# ayarlanabilir bir eşik değildir (normal çalıştırmada tarama eşiği 10 MB olduğundan
+# buradaki dal pratikte yalnızca düşük eşikle test edilir).
+SAMPLE_BYTES=65536
+
+home_files() {
+    if [[ -z ${HOME:-} || ! -d $HOME ]]; then
+        return 0
+    fi
+    local out rc=0
+    out=$(timeout "$SCAN_TIMEOUT" find "$HOME" -xdev -maxdepth "$SCAN_DEPTH" -type f \
+        -not -path "*/.*" \
+        -not -path "*/node_modules/*" \
+        -not -path "*/__pycache__/*" \
+        -not -path "*/.venv/*" \
+        -not -path "*/venv/*" \
+        -printf '%s\t%T@\t%p\n' 2>/dev/null) || rc=$?
+    if (( rc == 124 )); then
+        return 2
+    fi
+    printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" 'NF == 3 && $1 >= min { print }'
+}
+
+# Tarama sonucu ana kabukta bir kez saklanır, iki adım aynı anlık görüntüyü
+# kullanır. Komut ikamesi alt kabukta çalıştığı için dolum ana kabukta yapılır.
+SCAN_FILES=""
+SCAN_STATUS=-1  # -1: henüz taranmadı, aksi hâlde home_files çıkış kodu
+
+scan_home_files() {
+    if (( SCAN_STATUS < 0 )); then
+        local rc=0
+        SCAN_FILES=$(home_files) || rc=$?
+        SCAN_STATUS=$rc
+    fi
+    if [[ -n $SCAN_FILES ]]; then
+        printf '%s\n' "$SCAN_FILES"
+    fi
+    return "$SCAN_STATUS"
+}
+
+# Tarama durumunu kullanıcıya anlaşılır bir ifadeyle döner.
+scan_status_text() {
+    case ${SCAN_STATUS:-0} in
+        0) echo "tamamlandı" ;;
+        2) echo "zaman aşımı (kısmi sonuç)" ;;
+        *) echo "hata (kısmi sonuç)" ;;
+    esac
+}
+
+# Tarama kapsamını ve sınırlarını tek satırda özetler; kullanıcı yanlış güven
+# duymasın diye eksik kalan noktalar açıkça söylenir.
+scan_scope_note() {
+    echo "  Tarama kapsamı: ev dizini, en fazla $SCAN_DEPTH derinlik, $SCAN_TIMEOUT s sınır."
+    echo "  Dışarıda: gizli dizinler, .git, node_modules, sanal ortamlar (.venv/venv), __pycache__."
+    if (( SCAN_STATUS != 0 )); then
+        echo "  UYARI: tarama ${SCAN_STATUS_TEXT:-$(scan_status_text)} ile bitti; sonuçlar eksik olabilir."
+    fi
+}
+
+# --- Birebir aynı dosyalar ------------------------------------------------
+# Aynı boyutlular ilk+son 64 KB özetiyle gruplanır; her kopya silinmeden hemen
+# önce cmp ile birebir doğrulanır, böylece tarama GB'larca veri okumaz, tam okuma
+# yalnızca silinen dosyalar için yapılır. Her grupta EN ESKİ kopya tutulur;
+# diğerleri yalnızca o grup için ayrıca onay verilirse silinir. Sert bağlantılar
+# (nlink>1) gruplanır ama silinmez.
+
+# Çıktı: her grup bir satır -> "boyut<TAB>tutulacak<TAB>silinecek1<TAB>..."
+dup_groups() {
+    local files sized rc=0
+    files=$(scan_home_files) || rc=$?
+    if (( rc == 2 )); then
+        return 2
+    fi
+    if [[ -z $files ]]; then
+        return 0
+    fi
+
+    # Yalnızca boyutunu birden fazla dosyayla paylaşanlar incelenir.
+    sized=$(printf '%s\n' "$files" | LC_ALL=C awk -F'\t' '
+        { n[$1]++; line[$1] = line[$1] "\n" $0 }
+        END { for (s in n) if (n[s] > 1) printf "%s", line[s] }')
+    if [[ -z $sized ]]; then
+        return 0
+    fi
+
+    # Ucuz ön eleme: dosyanın başından ve sonundan SAMPLE_BYTES kadarının özeti;
+    # farklı dosyalar burada ayrışır, tam karşılaştırma silme anında cmp ile yapılır.
+    # Dosya örnekten küçükse "baş" zaten tüm dosyadır: tek okuma yeter, aynı
+    # baytları tail ile ikinci kez okumak gereksizdi.
+    local size mtime path sample samples="" shortlist
+    while IFS=$'\t' read -r size mtime path; do
+        if [[ -z $path ]]; then
+            continue
+        fi
+        if (( size <= SAMPLE_BYTES )); then
+            sample=$(head -c "$SAMPLE_BYTES" -- "$path" 2>/dev/null | sha256sum)
+        else
+            sample=$({ head -c "$SAMPLE_BYTES" -- "$path" 2>/dev/null
+                       tail -c "$SAMPLE_BYTES" -- "$path" 2>/dev/null; } | sha256sum)
+        fi
+        if [[ -z $sample ]]; then
+            continue
+        fi
+        samples+="${sample%% *}"$'\t'"$size"$'\t'"$mtime"$'\t'"$path"$'\n'
+    done <<<"$sized"
+
+    shortlist=$(printf '%s' "$samples" | LC_ALL=C awk -F'\t' '
+        { n[$1]++; line[$1] = line[$1] "\n" $0 }
+        END { for (s in n) if (n[s] > 1) printf "%s", line[s] }')
+    if [[ -z $shortlist ]]; then
+        return 0
+    fi
+
+    printf '%s\n' "$shortlist" | LC_ALL=C sort -t$'\t' -k1,1 -k3,3n | LC_ALL=C awk -F'\t' '
+        {
+            key = $1
+            if (!(key in cnt)) order[++total] = key
+            cnt[key]++
+            path[key, cnt[key]] = $4
+            size[key] = $2
+        }
+        END {
+            for (i = 1; i <= total; i++) {
+                k = order[i]
+                if (cnt[k] < 2) continue
+                out = size[k]
+                for (j = 1; j <= cnt[k]; j++) out = out "\t" path[k, j]
+                print out
+            }
+        }'
+}
+
+# Her grup için ayrı onay ister; kuru çalıştırmada yalnızca listeler.
+dup_prune() {
+    local groups rc=0
+    # Tarama burada (ana kabukta) doldurulur; 9. adım yeniden taramaz.
+    scan_home_files >/dev/null || true
+    scan_scope_note
+    groups=$(dup_groups) || rc=$?
+    if (( rc == 2 )); then
+        echo "  Tarama ${SCAN_TIMEOUT} saniyede tamamlanmadı; bu adım atlandı."
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("Birebir aynı dosyalar|atlandı (tarama süresi aşıldı)")
+        return 0
+    fi
+    if (( rc != 0 )); then
+        echo "  Kopya taraması yapılamadı."
+        FAILED_COUNT=$((FAILED_COUNT + 1))
+        RESULTS+=("Birebir aynı dosyalar|başarısız (tarama hatası)")
+        return 0
+    fi
+    if [[ -z $groups ]]; then
+        echo "  Birebir aynı dosya bulunamadı."
+        RESULTS+=("Birebir aynı dosyalar|kopya bulunamadı")
+        return 0
+    fi
+
+    local size keep rest path potential=0 deleted_here=0
+    local groups_seen=0 groups_pruned=0 files_deleted=0 candidate links
+    local -a rest_list=() deletable=() pruned_paths=()
+
+    # Grup listesi FD 3'ten okunur; stdin serbest kalır ki onay istemi terminalden okusun.
+    while IFS=$'\t' read -r -u 3 size keep rest; do
+        rest_list=()
+        IFS=$'\t' read -r -a rest_list <<<"${rest:-}"
+        if (( ${#rest_list[@]} == 0 )); then
+            continue
+        fi
+
+        # Sert bağlantılar silinmez: aynı inode'a başka bir ad kalır, alan da kazanılmaz.
+        deletable=()
+        for candidate in "${rest_list[@]}"; do
+            # Ev dizini dışındaki yollar hiç silinmez (report_big_files ile aynı kural).
+            if [[ $candidate != "$HOME"/* ]]; then
+                printf '    ev dizini dışında, silinmeyecek: %s\n' "$candidate"
+                continue
+            fi
+            # Silme anında yeniden doğrulama: yol değişmiş, taşınmış, sembolik
+            # bağlantıya dönüştürülmüş ya da silinmiş olabilir.
+            if [[ ! -f $candidate || -L $candidate ]]; then
+                printf '    artık normal bir dosya değil, silinmeyecek: %s\n' "$candidate"
+                continue
+            fi
+            links=$(stat -c %h -- "$candidate" 2>/dev/null) || links=1
+            if [[ $links -eq 1 ]]; then
+                deletable+=("$candidate")
+            else
+                printf '    sert bağlantı, silinmeyecek: %s\n' "$candidate"
+            fi
+        done
+        rest_list=("${deletable[@]}")
+        if (( ${#rest_list[@]} == 0 )); then
+            continue
+        fi
+
+        groups_seen=$((groups_seen + 1))
+        potential=$((potential + size * ${#rest_list[@]}))
+
+        echo
+        printf '  Aynı içerik: %s, %s kopya\n' "$(human_bytes "$size")" "$(( ${#rest_list[@]} + 1 ))"
+        printf '    tutulacak: %s\n' "$keep"
+        for path in "${rest_list[@]}"; do
+            printf '    silinecek: %s\n' "$path"
+        done
+
+        if [[ $DRY_RUN -eq 1 ]]; then
+            continue
+        fi
+
+        if confirm "Bu gruptaki $(( ${#rest_list[@]} )) kopyayı silip yukarıdakini tutayım mı?"; then
+            deleted_here=0
+            for path in "${rest_list[@]}"; do
+                # Onaydan sonra birebir doğrulama: ön eleme yalnızca ilk/son 64 KB'a
+                # baktığı için silmeden önce dosyalar tam olarak karşılaştırılır.
+                # Silmeden hemen önce son savunma: yol ev dizininin altında olmalı.
+                if [[ $path != "$HOME"/* ]]; then
+                    echo "    Ev dizini dışında, silinmedi: $path"
+                    continue
+                fi
+                # Silmeden hemen önce son savunma: yol hâlâ normal bir dosya olmalı
+                # ve boyutu tarama anındakiyle aynı kalmalı.
+                if [[ ! -f $path || -L $path ]]; then
+                    echo "    Yol artık normal bir dosya değil, silinmedi: $path"
+                    continue
+                fi
+                if [[ $(stat -c %s -- "$path" 2>/dev/null) != "$size" ]]; then
+                    echo "    Dosya taramadan bu yana değişmiş (boyut), silinmedi: $path"
+                    continue
+                fi
+                if ! cmp -s -- "$keep" "$path"; then
+                    echo "    İçerik birebir aynı değil, silinmedi: $path"
+                    continue
+                fi
+                if rm -f -- "$path"; then
+                    pruned_paths+=("$path")
+                    deleted_here=$((deleted_here + 1))
+                    files_deleted=$((files_deleted + 1))
+                    TOTAL_GAIN=$((${TOTAL_GAIN:-0} + size))
+                else
+                    echo "    Silinemedi: $path"
+                fi
+            done
+            if (( deleted_here > 0 )); then
+                groups_pruned=$((groups_pruned + 1))
+                log_line "aynı içerik grubu ($(human_bytes "$size")): tutulan $keep, silinen $deleted_here kopya"
+            else
+                echo "  Hiçbir kopya silinmedi (içerik doğrulanamadı)."
+                log_line "aynı içerik grubu ($(human_bytes "$size")): içerik doğrulanamadı, silinmedi"
+            fi
+        else
+            echo "  Atlandı."
+            log_line "aynı içerik grubu ($(human_bytes "$size")): atlandı"
+        fi
+    done 3<<<"$groups"
+
+    # Silinen kopyalar paylaşılan taramadan düşülür; büyük dosya listesi taze
+    # bir taramanın vereceği sonucu verir.
+    if (( ${#pruned_paths[@]} > 0 )); then
+        SCAN_FILES=$(LC_ALL=C awk -F'\t' 'NR == FNR { gone[$0] = 1; next } !($3 in gone)' \
+            <(printf '%s\n' "${pruned_paths[@]}") <(printf '%s\n' "$SCAN_FILES"))
+    fi
+
+    if [[ $DRY_RUN -eq 1 ]]; then
+        SUMMARY+=("Birebir aynı dosyalar ($groups_seen grup)|$(human_bytes "$potential")")
+    SUMMARY_BYTES+=("$potential")
+    JSON_ENTRIES+=("{\"name\":\"Birebir aynı dosyalar\",\"estimate_bytes\":$potential,\"estimate\":\"$(human_bytes "$potential")\"}")
+        TOTAL_BYTES=$((TOTAL_BYTES + potential))
+        return 0
+    fi
+
+    if (( groups_pruned > 0 )); then
+        OK_COUNT=$((OK_COUNT + 1))
+        RESULTS+=("Birebir aynı dosyalar|başarılı ($groups_pruned/$groups_seen grup, $files_deleted kopya)")
+    else
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("Birebir aynı dosyalar|atlandı ($groups_seen grup, silinen kopya yok)")
+    fi
+}
+
+# --- Büyük dosyalar -------------------------------------------------------
+# ~ altındaki en büyük dosyalar bilgi amaçlı listelenir; gerçek modda numarayla
+# seçilenler silinir, seçim yapılmazsa hiçbir şeye dokunulmaz. Kuru çalıştırmada
+# yalnızca listelenir.
+# Büyükten küçüğe "boyut<TAB>yol"; en fazla $BIG_LIST_LIMIT satır.
+big_file_list() {
+    local files rc=0
+    files=$(scan_home_files) || rc=$?
+    if (( rc == 2 )); then
+        return 2
+    fi
+    if [[ -z $files ]]; then
+        return 0
+    fi
+    printf '%s\n' "$files" | LC_ALL=C sort -t$'\t' -k1,1nr \
+        | LC_ALL=C awk -F'\t' -v limit="$BIG_LIST_LIMIT" 'NR <= limit { print $1 "\t" $3 }'
+}
+
+report_big_files() {
+    local list rc=0
+    scan_home_files >/dev/null || true
+    scan_scope_note
+    list=$(big_file_list) || rc=$?
+    if (( rc == 2 )); then
+        echo "  Tarama ${SCAN_TIMEOUT} saniyede tamamlanmadı; liste gösterilmedi."
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("Büyük dosyalar|atlandı (tarama süresi aşıldı)")
+        return 0
+    fi
+    if [[ -z $list ]]; then
+        echo "  $(human_bytes "$MIN_FILE_BYTES") ve üzeri dosya bulunamadı."
+        RESULTS+=("Büyük dosyalar|listelendi (dosya yok)")
+        return 0
+    fi
+
+    local -a sizes=() paths=()
+    local size path
+    while IFS=$'\t' read -r size path; do
+        if [[ -z $path ]]; then
+            continue
+        fi
+        sizes+=("$size")
+        paths+=("$path")
+    done <<<"$list"
+
+    local i total=0
+    for i in "${!paths[@]}"; do
+        total=$((total + ${sizes[i]}))
+        printf '  %2d) %10s  %s\n' "$((i + 1))" "$(human_bytes "${sizes[i]}")" "${paths[i]}"
+    done
+    echo "  Liste toplamı: $(human_bytes "$total"); bu adım yalnızca bilgi verir."
+
+    if [[ $DRY_RUN -eq 1 ]]; then
+        echo "  Kuru çalıştırmada silme istenmez; gerçek modda numarayla seçim sorulur."
+        RESULTS+=("Büyük dosyalar|listelendi (${#paths[@]} dosya)")
+        return 0
+    fi
+
+    local answer="" token idx
+    local -a selected=()
+    local -A picked=()
+    printf "  Silmek için numara(lar), örn. 1,3 (hiçbiri için Enter): "
+    IFS= read -r answer || answer=""
+    for token in ${answer/,/ }; do
+        if [[ ! $token =~ ^[0-9]+$ ]]; then
+            echo "  Geçersiz numara, atlandı: $token"
+            continue
+        fi
+        idx=$((token - 1))
+        if (( idx < 0 || idx >= ${#paths[@]} )); then
+            echo "  Aralık dışı numara, atlandı: $token"
+            continue
+        fi
+        if [[ -n ${picked[$idx]:-} ]]; then
+            continue
+        fi
+        picked[$idx]=1
+        selected+=("$idx")
+    done
+
+    if (( ${#selected[@]} == 0 )); then
+        echo "  Hiçbir dosya seçilmedi."
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("Büyük dosyalar|atlandı (dosya seçilmedi)")
+        log_line "büyük dosyalar: dosya seçilmedi"
+        return 0
+    fi
+
+    local deleted=0 deleted_bytes=0
+    for idx in "${selected[@]}"; do
+        path=${paths[idx]}
+        if [[ $path != "$HOME"/* ]]; then
+            echo "  Ev dizini dışında, silinmedi: $path"
+            continue
+        fi
+        # Silmeden önce yeniden doğrulama: yol değişmiş/taşınmış olabilir.
+        if [[ ! -f $path || -L $path ]]; then
+            echo "  Yol artık normal bir dosya değil, silinmedi: $path"
+            continue
+        fi
+        if [[ $(stat -c %s -- "$path" 2>/dev/null) != "${sizes[idx]}" ]]; then
+            echo "  Dosya taramadan bu yana değişmiş (boyut), silinmedi: $path"
+            continue
+        fi
+        if rm -f -- "$path"; then
+            deleted=$((deleted + 1))
+            deleted_bytes=$((deleted_bytes + ${sizes[idx]}))
+            printf '  Silindi: %s\n' "$path"
+        else
+            printf '  Silinemedi: %s\n' "$path"
+        fi
+    done
+
+    if (( deleted > 0 )); then
+        TOTAL_GAIN=$((${TOTAL_GAIN:-0} + deleted_bytes))
+        OK_COUNT=$((OK_COUNT + 1))
+        RESULTS+=("Büyük dosyalar|başarılı ($deleted dosya, $(human_bytes "$deleted_bytes"))")
+        log_line "büyük dosyalar: silinen $deleted dosya, kazanç $(gain_text "$deleted_bytes")"
+    else
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("Büyük dosyalar|atlandı (silinemedi)")
+        log_line "büyük dosyalar: silinemedi"
+    fi
+}
+
+measure_docker() {
+    local estimate
+    estimate=$(docker system df -v 2>/dev/null | LC_ALL=C awk '
+        function to_bytes(s,   num, unit, mult) {
+            num = s
+            # Virgüllü ondalık (1,5GB) tek virgül varsa nokta sayılır; aksi hâlde
+            # "1,5GB" 1 bayt olarak okunurdu. Bilinmeyen birim -1 döner ki çağıran
+            # ölçümü "ölçülemedi" sayabilsin.
+            if (num !~ /\./) gsub(/,/, ".", num)
+            sub(/[^0-9.].*$/, "", num)
+            if (num == "") return -1
+            unit = s
+            sub(/^[0-9.,]+/, "", unit)
+            unit = toupper(unit)
+            sub(/I?B$/, "", unit)
+            mult = 1
+            if (unit == "") mult = 1
+            else if (unit == "K") mult = 1e3
+            else if (unit == "M") mult = 1e6
+            else if (unit == "G") mult = 1e9
+            else if (unit == "T") mult = 1e12
+            else if (unit == "P") mult = 1e15
+            else return -1
+            return num * mult
+        }
+        function age_seconds(p,   n) {
+            if (p == "") return -1
+            if (p ~ /second/) return 1
+            if (p ~ /minute/) return 60
+            if (p ~ /hour/) return 3600
+            n = 1
+            if (match(p, /[0-9]+/)) n = substr(p, RSTART, RLENGTH) + 0
+            if (p ~ /day/) return n * 86400
+            if (p ~ /week/) return n * 7 * 86400
+            if (p ~ /month/) return n * 30 * 86400
+            if (p ~ /year/) return n * 365 * 86400
+            return -1
+        }
+        BEGIN { in_cache = 0; old_sum = 0; all_sum = 0 }
+        /^Build cache usage:/ { total = to_bytes($4); if (total < 0) exit 1; in_cache = 1; next }
+        !in_cache { next }
+        NF < 8 { next }
+        {
+            if ($NF != "true" && $NF != "false") next
+            if ($(NF - 1) !~ /^[0-9]+$/) next
+            sz = to_bytes($3)
+            if (sz < 0) next
+            all_sum += sz
+            if ($2 == "internal" || $2 == "frontend") next
+            date = ""
+            for (i = 4; i <= NF - 2; i++) date = date (i == 4 ? "" : " ") $i
+            parts = split(date, seg, "ago")
+            if (parts < 2) next
+            last = seg[parts - 1]
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", last)
+            age = age_seconds(last)
+            if (age < 0 || age < 7 * 86400) next
+            old_sum += sz
+        }
+        END {
+            if (!in_cache) exit 1
+            if (total <= 0 || all_sum <= 0) { print 0; exit 0 }
+            printf "%.0f\n", total * old_sum / all_sum
+        }
+    ') || return 1
+    if [[ -z ${estimate:-} ]]; then
+        return 1
+    fi
+    echo "$estimate"
+}
+
+# --- Durum ve sayaçlar ----------------------------------------------------
+SUMMARY=()
+SUMMARY_BYTES=()
+JSON_ENTRIES=()
+TOTAL_BYTES=0
+RESULTS=()
+OK_COUNT=0
+SKIPPED_COUNT=0
+FAILED_COUNT=0
+
+LOG_FILE=""
+TOTAL_GAIN=""
+
+# Döndürme: temizlik.log -> temizlik.log.1 (tek yedek, üzerine yazılır) ve yeni
+# günlük boş başlar. Başarısız olursa günlük büyümeye devam eder, çalışma durmaz.
+rotate_log() {
+    local size
+    [[ -n $LOG_FILE && -f $LOG_FILE ]] || return 0
+    size=$(wc -c <"$LOG_FILE" 2>/dev/null) || return 0
+    [[ $size =~ ^[0-9]+$ ]] || return 0
+    (( size >= LOG_MAX_BYTES )) || return 0
+    mv -f -- "$LOG_FILE" "$LOG_FILE.1" 2>/dev/null || true
+    return 0
+}
+
+setup_log() {
+    local state_dir
+    state_dir=${XDG_STATE_HOME:-$HOME/.local/state}
+    LOG_FILE="$state_dir/guvenli-temizlik/temizlik.log"
+    if ! mkdir -p "$state_dir/guvenli-temizlik" 2>/dev/null; then
+        echo "Uyarı: günlük klasörü oluşturulamadı; günlük tutulmayacak."
+        LOG_FILE=""
+        return 0
+    fi
+    rotate_log
+    if ! : >>"$LOG_FILE" 2>/dev/null; then
+        echo "Uyarı: günlük dosyasına yazılamıyor; günlük tutulmayacak."
+        LOG_FILE=""
+    fi
+}
+
+log_line() {
+    if [[ -z $LOG_FILE ]]; then
+        return 0
+    fi
+    printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG_FILE" || true
+}
+
+# --- Sinyal yönetimi ------------------------------------------------------
+# Ctrl-C / SIGTERM'de yarım kalan iş sessizce bitmesin: hangi adımda kesildiği
+# stderr'e ve günlüğe yazılır; çıkış kodu 130 (SIGINT) ya da 143 (SIGTERM) olur.
+CURRENT_STEP=""
+
+on_signal() {
+    local signal=$1 code=$2
+    echo >&2
+    if [[ -n $CURRENT_STEP ]]; then
+        echo "Kesildi ($signal); kesilen adım: $CURRENT_STEP" >&2
+        log_line "=== Kesildi ($signal); adım: $CURRENT_STEP ==="
+    else
+        echo "Kesildi ($signal)." >&2
+        log_line "=== Kesildi ($signal) ==="
+    fi
+    exit "$code"
+}
+
+trap 'on_signal SIGINT 130' INT
+trap 'on_signal SIGTERM 143' TERM
+
+gain_text() {
+    if [[ -z ${1:-} ]]; then
+        echo "ölçülemedi"
+        return 0
+    fi
+    printf '%s (%s bayt)' "$(human_bytes "$1")" "$1"
+}
+
+# Seçim dışı bırakılan adım: sorulmaz, işlem yapılmaz; özette "seçilmedi" görünür.
+skip_step() {
+    local label
+    label=$(step_label "$1")
+    SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+    if [[ $DRY_RUN -eq 1 ]]; then
+        SUMMARY+=("$label|seçilmedi")
+        SUMMARY_BYTES+=("0")
+        JSON_ENTRIES+=("{\"name\":\"$label\",\"estimate_bytes\":0,\"estimate\":\"seçilmedi\"}")
+    else
+        RESULTS+=("$label|seçilmedi (--sadece/--atla)")
+        log_line "$label: seçilmedi (--sadece/--atla)"
+    fi
+}
+
+# clean_step <ad> <ölçüm fn> <onay metni> <not> <ölçüm dayanağı> <temizlik fn> [--pahalı]
+# Ölçüm onaydan ÖNCE yapılır: boyut 0 B ise boş yere sorulmaz. Ölçüm pahalıysa
+# (ör. ev dizinini tarayan find) "--pahalı" verilir: ölçüm yalnızca onaydan sonra
+# çalışır, reddedilen adımda tarama yapılmaz; adım her zaman sorulur.
+clean_step() {
+    local name=$1 measure=$2 prompt=$3 note=$4 basis=$5 clean=$6
+    local defer=0
+    if [[ ${7:-} == "--pahalı" ]]; then
+        defer=1
+    fi
+    local measure_out="" bytes="" dynamic_note=""
+    if (( defer == 0 || DRY_RUN == 1 )); then
+        measure_out=$("$measure") || measure_out=""
+        bytes=${measure_out%%$'\t'*}
+        if [[ $measure_out == *$'\t'* ]]; then
+            dynamic_note=${measure_out#*$'\t'}
+        fi
+    fi
+    if [[ $DRY_RUN -eq 1 ]]; then
+        echo "  Kuru çalıştırma: $name temizlenirdi (işlem yapılmadı)."
+        if [[ -z $bytes ]]; then
+            echo "  Tahmini kazanç: ölçülemedi"
+            SUMMARY+=("$name|ölçülemedi")
+            SUMMARY_BYTES+=("")
+            JSON_ENTRIES+=("{\"name\":\"$name\",\"estimate_bytes\":null,\"estimate\":\"ölçülemedi\"}")
+        else
+            printf '  Tahmini kazanç: %s\n' "$(human_bytes "$bytes")"
+            TOTAL_BYTES=$((TOTAL_BYTES + bytes))
+            SUMMARY+=("$name|$(human_bytes "$bytes")")
+            SUMMARY_BYTES+=("$bytes")
+            JSON_ENTRIES+=("{\"name\":\"$name\",\"estimate_bytes\":$bytes,\"estimate\":\"$(human_bytes "$bytes")\"}")
+        fi
+        local note_text=${dynamic_note:-$note}
+        if [[ -n $note_text ]]; then
+            echo "  Not: $note_text"
+        fi
+        return 0
+    fi
+
+    echo
+    echo "======================================"
+    echo "$name"
+    echo "======================================"
+
+    # Boyut biliniyorsa karar ondan verilir: temizlenecek bir şey yoksa boş yere
+    # sorulmaz. Ölçülemediyse (boş çıktı) sormak doğrudur.
+    if [[ $bytes =~ ^[0-9]+$ ]]; then
+        if (( bytes == 0 )); then
+            echo "  Temizlenecek bir şey yok (0 B); sorulmadı."
+            SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+            RESULTS+=("$name|atlandı (temizlenecek bir şey yok)")
+            log_line "$name: 0 B, sorulmadı"
+            if [[ $DRY_RUN -eq 1 ]]; then
+                JSON_ENTRIES+=("{\"name\":\"$name\",\"estimate_bytes\":0,\"estimate\":\"0 B\"}")
+            fi
+            return 0
+        fi
+        if (( MIN_BYTES > 0 && bytes < MIN_BYTES )); then
+            printf '  %s var; --min eşiğinin (%s) altında, sorulmadı.\n' \
+                "$(human_bytes "$bytes")" "$(human_bytes "$MIN_BYTES")"
+            SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+            RESULTS+=("$name|atlandı (eşik altı: $(human_bytes "$bytes"))")
+            log_line "$name: $(human_bytes "$bytes"), --min altı, sorulmadı"
+            if [[ $DRY_RUN -eq 1 ]]; then
+                JSON_ENTRIES+=("{\"name\":\"$name\",\"estimate_bytes\":$bytes,\"estimate\":\"$(human_bytes "$bytes")\"}")
+            fi
+            return 0
+        fi
+        printf '  Ölçülen: %s\n' "$(human_bytes "$bytes")"
+    fi
+
+    # Kesinti mesajı hangi adımda kalındığını söyleyebilsin diye işaretlenir.
+    CURRENT_STEP=$name
+    if confirm "$prompt"; then
+        local before="" after="" gain="" status=0 status_text="" basis_text=""
+        if [[ -n $measure_out ]]; then
+            before=$bytes
+        else
+            measure_out=$("$measure") || measure_out=""
+            before=${measure_out%%$'\t'*}
+        fi
+        if [[ $measure_out == *$'\t'* ]]; then basis_text=${measure_out#*$'\t'}; fi
+        "$clean" || status=$?
+        measure_out=$("$measure") || measure_out=""
+        after=${measure_out%%$'\t'*}
+        if [[ $measure_out == *$'\t'* ]]; then basis_text=${measure_out#*$'\t'}; fi
+        if [[ -n $before && -n $after ]]; then
+            if (( after <= before )); then
+                gain=$((before - after))
+            else
+                gain=0
+            fi
+            if [[ -n $TOTAL_GAIN ]]; then
+                TOTAL_GAIN=$((TOTAL_GAIN + gain))
+            else
+                TOTAL_GAIN=$gain
+            fi
+        fi
+        if [[ $status -eq 0 ]]; then
+            OK_COUNT=$((OK_COUNT + 1))
+            status_text="başarılı"
+        else
+            FAILED_COUNT=$((FAILED_COUNT + 1))
+            status_text="başarısız (çıkış kodu $status)"
+            echo "HATA: \"$name\" adımı başarısız oldu (çıkış kodu $status). Sonraki adımlara geçiliyor."
+        fi
+        # Kazancın niteliği: temizlik adımları önce/sonra ölçümüyle belirlenir;
+        # Docker adımı 7 günden eski paya dayalı bir tahmin kullanır.
+        RESULTS+=("$name|$status_text; kazanç: $(gain_text "${gain:-}")")
+        log_line "$name: $status_text, kazanç $(gain_text "$gain"), ölçüm: ${basis_text:-$basis}"
+    else
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("$name|atlandı")
+        echo "Atlandı."
+        log_line "$name: atıldı"
+    fi
+    CURRENT_STEP=""
+}
+
+# Çalışma öncesi bağımlılık kontrolü: eksik temel araçlar tüm adımları etkiler;
+# eksik adım-özel araçlar ilgili adımı atlatır. Uyarılar stderr'e gider.
+check_dependencies() {
+    local missing=() tool
+    for tool in find du awk sort sha256sum cmp stat df timeout rm; do
+        command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+    done
+    if (( ${#missing[@]} > 0 )); then
+        echo "UYARI: temel araçlar eksik: ${missing[*]}" >&2
+        echo "Bazı adımlar eksik veya hatalı sonuç verebilir." >&2
+    fi
+}
+
+# sudo gerektiren adımlar için ön kontrol: sudo yoksa adım, anlaşılmaz bir
+# "command not found" çıktısı yerine açık bir mesajla başarısız olur.
+require_sudo() {
+    if ! command -v sudo >/dev/null 2>&1; then
+        echo "sudo bulunamadı; bu adım yönetici yetkisi gerektiriyor." >&2
+        return 1
+    fi
+}
+
+do_apt() {
+    require_sudo || return 1
+    if ! command -v apt >/dev/null 2>&1 && ! command -v apt-get >/dev/null 2>&1; then
+        echo "apt/apt-get bulunamadı." >&2
+        return 1
+    fi
+    local status=0
+    sudo apt clean || status=1
+    sudo apt autoclean || status=1
+    return $status
+}
+
+do_journal() {
+    require_sudo || return 1
+    if ! command -v journalctl >/dev/null 2>&1; then
+        echo "journalctl bulunamadı." >&2
+        return 1
+    fi
+    sudo journalctl --vacuum-time=14d
+}
+
+do_tmpfiles() {
+    require_sudo || return 1
+    if ! command -v systemd-tmpfiles >/dev/null 2>&1; then
+        echo "systemd-tmpfiles bulunamadı." >&2
+        return 1
+    fi
+    sudo systemd-tmpfiles --clean
+}
+
+do_npm() {
+    npm cache clean --force
+}
+
+# -f olmadan Docker ikinci kez onay ister; betik zaten kendi onayını aldığı için
+# bu, temizliği ikinci bir soruda asılı bırakıyordu.
+do_docker() {
+    docker builder prune -f --filter 'until=168h'
+}
+
+# --- Çalıştırma ------------------------------------------------------------
+check_dependencies
+
+section "TEMİZLİK ÖNCESİ DİSK DURUMU"
+df -h / || echo "Disk durumu okunamadı."
+
+echo "KORUMA:"
+echo "- Opera / Chrome / Chromium / Firefox profilleri"
+echo "- Kayıtlı site şifreleri ve Google hesap bilgileri"
+echo "- Çerezler, oturumlar ve tarayıcı geçmişi"
+echo "- Tarayıcı önbellekleri"
+echo "- Proje dosyaları ve Docker imajları"
+echo "- Python sanal ortamları (.venv) ve node_modules dizinleri"
+echo
+echo "Bu betik yukarıdaki verilere müdahale ETMEZ."
+
+if [[ $DRY_RUN -eq 1 ]]; then
+    echo
+    echo "KURU ÇALIŞTIRMA MODU: hiçbir dosya silinmez, onay sorulmaz."
+    echo "Her adımın tahmini kazanç miktarı raporlanır."
+    if (( MIN_BYTES > 0 )); then
+        echo "--min yalnızca gerçek çalıştırmada soruları filtreler; burada tüm adımlar raporlanır."
+    fi
+else
+    setup_log
+    log_line "=== Çalıştırma başladı ==="
+    # Seçenekler de günlüğe yazılır: sonradan "hangi ayarlarla çalıştı?" sorusu
+    # yalnızca günlükten yanıtlanabilsin.
+    log_line "Seçenekler: --min=${MIN_BYTES} bayt, --sadece=${ONLY:-yok}, --atla=${SKIP:-yok}, argümanlar: ${*:-yok}"
+fi
+
+if [[ -n $ONLY ]]; then echo "Adım seçimi (--sadece): $ONLY"; fi
+if [[ -n $SKIP ]]; then echo "Atlanacak adımlar (--atla): $SKIP"; fi
+
+if step_wanted apt; then
+    section "1. APT ÖNBELLEĞİ"
+    clean_step "APT paket önbelleği" measure_apt \
+        "APT indirilen paket önbelleğini temizleyelim mi?" "" \
+        "/var/cache/apt/archives boyutu" \
+        do_apt
+else
+    skip_step apt
+fi
+
+if step_wanted journal; then
+    section "2. ESKİ SİSTEM GÜNLÜKLERİ"
+    clean_step "14 günden eski systemd günlükleri" measure_journal \
+        "14 günden eski systemd günlüklerini temizleyelim mi?" \
+        "Üst sınır: tüm günlük dosyalarının boyutu; 14 günden yeni kayıtlar kalır." \
+        "/var/log/journal + /run/log/journal boyutu" \
+        do_journal
+else
+    skip_step journal
+fi
+
+if step_wanted tmpfiles; then
+    section "3. SİSTEM GEÇİCİ DOSYALARI"
+    clean_step "Süresi dolmuş geçici dosyalar" measure_tmpfiles \
+        "systemd tarafından süresi dolmuş geçici dosyaları temizleyelim mi?" \
+        "" \
+        "tmpfiles yaş hedefleri (yapılandırmadan okunan dizinler)" \
+        do_tmpfiles
+else
+    skip_step tmpfiles
+fi
+
+if step_wanted npm; then
+    section "4. NPM ÖNBELLEĞİ"
+    if command -v npm >/dev/null 2>&1; then
+        clean_step "NPM indirme önbelleği" measure_npm \
+            "NPM indirme önbelleğini temizleyelim mi?" "" \
+            "npm önbelleğindeki _cacache boyutu" \
+            do_npm
+    else
+        echo "NPM bulunamadı."
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("NPM indirme önbelleği|atlandı (npm bulunamadı)")
+        log_line "NPM indirme önbelleği: atlandı (npm bulunamadı)"
+    fi
+else
+    skip_step npm
+fi
+
+if step_wanted docker; then
+    section "5. DOCKER BUILD CACHE"
+    if command -v docker >/dev/null 2>&1; then
+        docker system df || echo "Docker alan kullanımı okunamadı."
+
+        echo
+        echo "Bu işlem eski ve kullanılmayan Docker derleme önbelleğini temizler."
+        echo "Docker imajları ve konteynerleri silinmez."
+        echo "Sonraki derlemeler yeniden önbellek oluşturabilir."
+        echo
+        echo "Sayfa önbelleği nedeniyle ölçüm sonuçları run-to-run değişebilir;"
+        echo "aynı çalıştırma içinde adımların görelilik korunur."
+
+        clean_step "Docker build cache (7 günden eski)" measure_docker \
+            "7 günden eski kullanılmayan Docker build cache temizlensin mi?" \
+            "7 günden eski girdilerin payı, önbelleğin gerçek disk kullanımına uygulandı; paylaşılan katmanlar tekrar sayılmaz." \
+            "build cache'te 7 günden eski girdilerin payı" \
+            do_docker
+    else
+        echo "Docker bulunamadı."
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("Docker build cache (7 günden eski)|atlandı (docker bulunamadı)")
+        log_line "Docker build cache (7 günden eski): atlandı (docker bulunamadı)"
+    fi
+else
+    skip_step docker
+fi
+
+if step_wanted pip; then
+    section "6. PYTHON PAKET ÖNBELLEKLERİ"
+    clean_step "pip ve uv paket önbellekleri" measure_python_cache \
+        "pip ve uv indirme önbelleklerini temizleyelim mi?" \
+        "Yalnızca indirme önbelleği silinir; kurulu paketler ve sanal ortamlar korunur." \
+        "~/.cache/pip ve ~/.cache/uv boyutu" \
+        do_python_cache
+else
+    skip_step pip
+fi
+
+if step_wanted pycache; then
+    section "7. PYTHON DERLEME ARTIKLARI"
+    clean_step "Python __pycache__ dizinleri" measure_pycache \
+        "Ev dizinindeki __pycache__ dizinlerini temizleyelim mi?" \
+        "Yalnızca __pycache__ dizinleri silinir; Python kaynak dosyalarına dokunulmaz. Boyut onaydan sonra ölçülür (ev dizini taraması pahalı olduğu için bu adım her zaman sorulur)." \
+        "ev dizinindeki __pycache__ dizinlerinin boyutu (maxdepth 6)" \
+        do_pycache --pahalı
+else
+    skip_step pycache
+fi
+
+if step_wanted dup; then
+    section "8. BİREBİR AYNI DOSYALAR"
+
+    echo "  10 MB ve üzeri, aynı içerikli dosyalar listelenir; her grup için ayrı onay istenir."
+    echo "  Gizli dizinler, .git, node_modules ve sanal ortamlar taranmaz."
+
+    dup_prune
+else
+    skip_step dup
+fi
+
+if step_wanted big; then
+    section "9. BÜYÜK DOSYALAR"
+
+    echo "  Ev dizinindeki en büyük dosyalar bilgi amaçlı listelenir."
+    echo "  10 MB ve üzeri, en fazla 15 dosya; gizli dizinler, .git, node_modules ve sanal ortamlar hariç."
+    echo "  Gerçek modda numarayla seçilenler silinir; seçim yapılmazsa hiçbir şey silinmez."
+    echo
+
+    report_big_files
+else
+    skip_step big
+fi
+
+if [[ $DRY_RUN -eq 1 ]]; then
+    section "KURU ÇALIŞTIRMA ÖZETİ"
+
+    print_table "ADIM" "TAHMİNİ KAZANÇ" "${SUMMARY[@]}"
+    echo
+    printf '%s %s\n' "$(pad "TOPLAM (ölçülebilen)" 38)" "$(human_bytes "$TOTAL_BYTES")"
+    echo
+    if [[ -n $JSON_FILE ]]; then
+        {
+            printf '{\n  "total_bytes": %s,\n  "total": "%s",\n  "steps": [\n' "$TOTAL_BYTES" "$(human_bytes "$TOTAL_BYTES")"
+            first=1
+            for entry in "${JSON_ENTRIES[@]}"; do
+                if (( first )); then first=0; else printf ',\n'; fi
+                printf '    %s' "$entry"
+            done
+            printf '\n  ]\n}\n'
+        } > "$JSON_FILE"
+        echo "JSON raporu yazıldı: $JSON_FILE"
+    fi
+    echo "Hiçbir dosya silinmedi. Gerçek temizlik için --dry-run olmadan çalıştır."
+else
+    section "TEMİZLİK SONRASI"
+
+    if [[ -n $TOTAL_GAIN ]]; then
+        printf '%s %s\n' "$(pad "TOPLAM KAZANÇ (ölçülen)" 38)" "$(human_bytes "$TOTAL_GAIN")"
+    else
+        printf '%s %s\n' "$(pad "TOPLAM KAZANÇ (ölçülen)" 38)" "ölçülemedi"
+    fi
+    echo
+    print_table "ADIM" "DURUM" "${RESULTS[@]}"
+    echo
+    echo "  Not: kazançlar önce/sonra ölçümüyle belirlenir; Docker adımı tahmine dayalıdır."
+    printf '  Başarılı: %s, atlandı: %s, başarısız: %s\n' \
+        "$OK_COUNT" "$SKIPPED_COUNT" "$FAILED_COUNT"
+    log_line "=== Özet: başarılı $OK_COUNT, atlandı $SKIPPED_COUNT, başarısız $FAILED_COUNT, kazanç $(gain_text "${TOTAL_GAIN:-}") ==="
+    if [[ -n $LOG_FILE ]]; then
+        echo "  Günlük: $LOG_FILE"
+    fi
+    echo
+    df -h / || echo "Disk durumu okunamadı."
+fi
+
+# Başarısız adım varsa çıkış kodu 0 olmamalı: betiği bir zamanlayıcıdan ya da
+# başka bir betikten çağıran, "0" görünce temizliğin tamamlandığını sanmasın.
+if (( FAILED_COUNT > 0 )); then
+    echo "Bazı adımlar başarısız oldu (başarısız: $FAILED_COUNT); çıkış kodu 1." >&2
+    exit 1
+fi
+
+
+
+
+
+
