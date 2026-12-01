@@ -33,6 +33,7 @@ set -Eeuo pipefail
 # (tarama stub'ı kullanılmadan) doğrudan çalıştırılır.
 SRC_DIR=$(cd "$(dirname "$0")" && pwd)
 SRC="$SRC_DIR/guvenli-temizlik.sh"
+SAFE_DELETE="$SRC_DIR/guvenli-temizlik-safe-delete.py"
 
 TEST_HOME="$(mktemp -d)"
 TEST_STATE="$TEST_HOME/.local/state"
@@ -657,6 +658,150 @@ with open(out_path) as f:
 assert 'TOPLAM (ölçülebilen)' in text
 PY
 echo "PASS: --json geçerli JSON üretiyor, metin çıktı korunuyor" >&2
+
+# --- Seçili ev dosyalarının güvenli silinmesi -------------------------------
+DELETE_HOME="$TEST_HOME/delete-home"
+DELETE_OUTSIDE="$TEST_HOME/delete-outside"
+mkdir -p "$DELETE_HOME/nested" "$DELETE_OUTSIDE"
+
+snapshot_file() {
+    python3 "$SAFE_DELETE" snapshot "$1" "$2"
+}
+
+delete_snapshot() {
+    local home=$1 path=$2 snapshot=$3 keeper=${4:-}
+    local home_device home_inode size device inode mtime ctime links
+    IFS=$'\t' read -r home_device home_inode size device inode mtime ctime links <<<"$snapshot"
+    if [[ -n $keeper ]]; then
+        python3 "$SAFE_DELETE" delete "$home" "$path" \
+            "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links" "$keeper"
+    else
+        python3 "$SAFE_DELETE" delete "$home" "$path" \
+            "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links"
+    fi
+}
+
+EXPECTED_FILE="$DELETE_HOME/expected.bin"
+printf 'expected' > "$EXPECTED_FILE"
+EXPECTED_SNAPSHOT=$(snapshot_file "$DELETE_HOME" "$EXPECTED_FILE") || exit 1
+delete_snapshot "$DELETE_HOME" "$EXPECTED_FILE" "$EXPECTED_SNAPSHOT" \
+    2>"$TEST_HOME/safe-delete-expected.err" || {
+    echo "FAIL: unchanged selected file was not deleted" >&2
+    exit 1
+}
+if [[ -e $EXPECTED_FILE ]]; then
+    echo "FAIL: unchanged selected file still exists" >&2
+    exit 1
+fi
+
+REPLACED_FILE="$DELETE_HOME/replaced.bin"
+printf 'original' > "$REPLACED_FILE"
+REPLACED_SNAPSHOT=$(snapshot_file "$DELETE_HOME" "$REPLACED_FILE") || exit 1
+mv "$REPLACED_FILE" "$REPLACED_FILE.old"
+printf 'replaced' > "$REPLACED_FILE"
+if delete_snapshot "$DELETE_HOME" "$REPLACED_FILE" "$REPLACED_SNAPSHOT" \
+    2>"$TEST_HOME/safe-delete-replaced.err"; then
+    echo "FAIL: a replaced selected file was deleted" >&2
+    exit 1
+fi
+if [[ ! -f $REPLACED_FILE ]] || ! grep -Fxq 'replaced' "$REPLACED_FILE"; then
+    echo "FAIL: replacement file was lost" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/safe-delete-replaced.err" "değişmiş veya değiştirilmiş" || exit 1
+
+KEEP_FILE="$DELETE_HOME/keep.bin"
+CHANGED_DUP="$DELETE_HOME/changed-duplicate.bin"
+printf 'same' > "$KEEP_FILE"
+printf 'same' > "$CHANGED_DUP"
+CHANGED_SNAPSHOT=$(snapshot_file "$DELETE_HOME" "$CHANGED_DUP") || exit 1
+printf 'nope' > "$CHANGED_DUP"
+if delete_snapshot "$DELETE_HOME" "$CHANGED_DUP" "$CHANGED_SNAPSHOT" "$KEEP_FILE" \
+    2>"$TEST_HOME/safe-delete-changed.err"; then
+    echo "FAIL: changed duplicate was deleted" >&2
+    exit 1
+fi
+if [[ ! -f $CHANGED_DUP ]]; then
+    echo "FAIL: changed duplicate was lost" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/safe-delete-changed.err" "değişmiş veya değiştirilmiş" || exit 1
+
+MISMATCH_SNAPSHOT=$(snapshot_file "$DELETE_HOME" "$CHANGED_DUP") || exit 1
+if delete_snapshot "$DELETE_HOME" "$CHANGED_DUP" "$MISMATCH_SNAPSHOT" "$KEEP_FILE" \
+    2>"$TEST_HOME/safe-delete-mismatch.err"; then
+    echo "FAIL: file no longer matching its keeper was deleted" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/safe-delete-mismatch.err" "aday dosya tutulan dosyayla artık aynı değil" || exit 1
+
+GOOD_DUP="$DELETE_HOME/good-duplicate.bin"
+printf 'same' > "$GOOD_DUP"
+GOOD_SNAPSHOT=$(snapshot_file "$DELETE_HOME" "$GOOD_DUP") || exit 1
+delete_snapshot "$DELETE_HOME" "$GOOD_DUP" "$GOOD_SNAPSHOT" "$KEEP_FILE" \
+    2>"$TEST_HOME/safe-delete-good-duplicate.err" || {
+    echo "FAIL: unchanged duplicate matching the retained file was not deleted" >&2
+    exit 1
+}
+if [[ -e $GOOD_DUP || ! -f $KEEP_FILE ]]; then
+    echo "FAIL: duplicate cleanup removed the wrong file" >&2
+    exit 1
+fi
+
+OUTSIDE_FILE="$DELETE_OUTSIDE/outside.bin"
+printf 'outside' > "$OUTSIDE_FILE"
+OUTSIDE_GUARD="$DELETE_HOME/outside-guard.bin"
+printf 'guard' > "$OUTSIDE_GUARD"
+OUTSIDE_SNAPSHOT=$(snapshot_file "$DELETE_HOME" "$OUTSIDE_GUARD") || exit 1
+if delete_snapshot "$DELETE_HOME" "$OUTSIDE_FILE" "$OUTSIDE_SNAPSHOT" \
+    2>"$TEST_HOME/safe-delete-outside.err"; then
+    echo "FAIL: out-of-HOME file was deleted" >&2
+    exit 1
+fi
+if [[ ! -f $OUTSIDE_FILE ]]; then
+    echo "FAIL: out-of-HOME file was lost" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/safe-delete-outside.err" "HOME dizininin dışında" || exit 1
+
+SWAPPED_FILE="$DELETE_HOME/nested/swapped.bin"
+SWAPPED_OUTSIDE="$DELETE_OUTSIDE/swapped.bin"
+printf 'inside' > "$SWAPPED_FILE"
+printf 'outside' > "$SWAPPED_OUTSIDE"
+SWAPPED_SNAPSHOT=$(snapshot_file "$DELETE_HOME" "$SWAPPED_FILE") || exit 1
+mv "$DELETE_HOME/nested" "$DELETE_HOME/nested-original"
+ln -s "$DELETE_OUTSIDE" "$DELETE_HOME/nested"
+if delete_snapshot "$DELETE_HOME" "$SWAPPED_FILE" "$SWAPPED_SNAPSHOT" \
+    2>"$TEST_HOME/safe-delete-symlink.err"; then
+    echo "FAIL: file behind a swapped symlink parent was deleted" >&2
+    exit 1
+fi
+if [[ ! -f $SWAPPED_OUTSIDE || ! -f "$DELETE_HOME/nested-original/swapped.bin" ]]; then
+    echo "FAIL: symlink-swap test lost a file" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/safe-delete-symlink.err" "Silinmedi:" || exit 1
+echo "PASS: changed, replaced, out-of-HOME, and symlink-swapped files are preserved; valid targets delete" >&2
+
+ROOT_SWAP_HOME="$TEST_HOME/root-swap-home"
+ROOT_SWAP_FILE="$ROOT_SWAP_HOME/same-inode.bin"
+mkdir -p "$ROOT_SWAP_HOME"
+printf 'anchored' > "$ROOT_SWAP_FILE"
+ROOT_SWAP_SNAPSHOT=$(snapshot_file "$ROOT_SWAP_HOME" "$ROOT_SWAP_FILE") || exit 1
+mv "$ROOT_SWAP_HOME" "$ROOT_SWAP_HOME.original"
+mkdir "$ROOT_SWAP_HOME"
+ln "$ROOT_SWAP_HOME.original/same-inode.bin" "$ROOT_SWAP_FILE"
+if delete_snapshot "$ROOT_SWAP_HOME" "$ROOT_SWAP_FILE" "$ROOT_SWAP_SNAPSHOT" \
+    2>"$TEST_HOME/safe-delete-home-swap.err"; then
+    echo "FAIL: file under a replaced HOME directory was deleted" >&2
+    exit 1
+fi
+if [[ ! -f $ROOT_SWAP_FILE || ! -f "$ROOT_SWAP_HOME.original/same-inode.bin" ]]; then
+    echo "FAIL: HOME-swap test lost a file" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/safe-delete-home-swap.err" "HOME dizini seçildikten sonra değiştirilmiş" || exit 1
+echo "PASS: selected HOME directory identity is pinned" >&2
 
 echo "PASS: Üçlü eşleşme doğrulandı (idempotentlik + timeout yönetimi)" >&2
 exit 0

@@ -4,6 +4,9 @@ set -Eeuo pipefail
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
 
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+SAFE_DELETE_HELPER="$SCRIPT_DIR/guvenli-temizlik-safe-delete.py"
+
 DRY_RUN=0
 MIN_BYTES=0
 JSON_FILE=""
@@ -575,6 +578,30 @@ home_files() {
     printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" 'NF == 3 && $1 >= min { print }'
 }
 
+snapshot_home_file() {
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "python3 bulunamadı; ev dizini dosyası güvenli biçimde doğrulanamıyor." >&2
+        return 1
+    fi
+    python3 "$SAFE_DELETE_HELPER" snapshot "$HOME" "$1"
+}
+
+remove_selected_home_file() {
+    local path=$1 home_device=$2 home_inode=$3 size=$4 device=$5 inode=$6
+    local mtime=$7 ctime=$8 links=$9 keeper=${10:-}
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "python3 bulunamadı; ev dizini dosyası güvenli biçimde silinemedi." >&2
+        return 1
+    fi
+    if [[ -n $keeper ]]; then
+        python3 "$SAFE_DELETE_HELPER" delete "$HOME" "$path" \
+            "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links" "$keeper"
+    else
+        python3 "$SAFE_DELETE_HELPER" delete "$HOME" "$path" \
+            "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links"
+    fi
+}
+
 # Tarama sonucu ana kabukta bir kez saklanır, iki adım aynı anlık görüntüyü
 # kullanır. Komut ikamesi alt kabukta çalıştığı için dolum ana kabukta yapılır.
 SCAN_FILES=""
@@ -710,8 +737,9 @@ dup_prune() {
     fi
 
     local size keep rest path potential=0 deleted_here=0
-    local groups_seen=0 groups_pruned=0 files_deleted=0 candidate links
-    local -a rest_list=() deletable=() pruned_paths=()
+    local groups_seen=0 groups_pruned=0 files_deleted=0 candidate snapshot
+    local snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links i
+    local -a rest_list=() deletable=() rest_snapshots=() deletable_snapshots=() pruned_paths=()
 
     # Grup listesi FD 3'ten okunur; stdin serbest kalır ki onay istemi terminalden okusun.
     while IFS=$'\t' read -r -u 3 size keep rest; do
@@ -723,26 +751,40 @@ dup_prune() {
 
         # Sert bağlantılar silinmez: aynı inode'a başka bir ad kalır, alan da kazanılmaz.
         deletable=()
+        deletable_snapshots=()
         for candidate in "${rest_list[@]}"; do
             # Ev dizini dışındaki yollar hiç silinmez (report_big_files ile aynı kural).
             if [[ $candidate != "$HOME"/* ]]; then
                 printf '    ev dizini dışında, silinmeyecek: %s\n' "$candidate"
                 continue
             fi
-            # Silme anında yeniden doğrulama: yol değişmiş, taşınmış, sembolik
-            # bağlantıya dönüştürülmüş ya da silinmiş olabilir.
-            if [[ ! -f $candidate || -L $candidate ]]; then
-                printf '    artık normal bir dosya değil, silinmeyecek: %s\n' "$candidate"
+            if [[ $DRY_RUN -eq 1 ]]; then
+                if [[ ! -f $candidate || -L $candidate ]]; then
+                    printf '    artık normal bir dosya değil, silinmeyecek: %s\n' "$candidate"
+                    continue
+                fi
+                if [[ $(stat -c %h -- "$candidate" 2>/dev/null) != 1 ]]; then
+                    printf '    sert bağlantı, silinmeyecek: %s\n' "$candidate"
+                    continue
+                fi
+                deletable+=("$candidate")
                 continue
             fi
-            links=$(stat -c %h -- "$candidate" 2>/dev/null) || links=1
-            if [[ $links -eq 1 ]]; then
-                deletable+=("$candidate")
-            else
-                printf '    sert bağlantı, silinmeyecek: %s\n' "$candidate"
+            snapshot=$(snapshot_home_file "$candidate") || continue
+            IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links <<<"$snapshot"
+            if [[ $snap_size != "$size" ]]; then
+                printf '    tarama sonrasında boyutu değişmiş, silinmeyecek: %s\n' "$candidate"
+                continue
             fi
+            if [[ $snap_links != 1 ]]; then
+                printf '    sert bağlantı, silinmeyecek: %s\n' "$candidate"
+                continue
+            fi
+            deletable+=("$candidate")
+            deletable_snapshots+=("$snapshot")
         done
         rest_list=("${deletable[@]}")
+        rest_snapshots=("${deletable_snapshots[@]}")
         if (( ${#rest_list[@]} == 0 )); then
             continue
         fi
@@ -763,35 +805,19 @@ dup_prune() {
 
         if confirm "Bu gruptaki $(( ${#rest_list[@]} )) kopyayı silip yukarıdakini tutayım mı?"; then
             deleted_here=0
-            for path in "${rest_list[@]}"; do
-                # Onaydan sonra birebir doğrulama: ön eleme yalnızca ilk/son 64 KB'a
-                # baktığı için silmeden önce dosyalar tam olarak karşılaştırılır.
-                # Silmeden hemen önce son savunma: yol ev dizininin altında olmalı.
-                if [[ $path != "$HOME"/* ]]; then
-                    echo "    Ev dizini dışında, silinmedi: $path"
-                    continue
-                fi
-                # Silmeden hemen önce son savunma: yol hâlâ normal bir dosya olmalı
-                # ve boyutu tarama anındakiyle aynı kalmalı.
-                if [[ ! -f $path || -L $path ]]; then
-                    echo "    Yol artık normal bir dosya değil, silinmedi: $path"
-                    continue
-                fi
-                if [[ $(stat -c %s -- "$path" 2>/dev/null) != "$size" ]]; then
-                    echo "    Dosya taramadan bu yana değişmiş (boyut), silinmedi: $path"
-                    continue
-                fi
-                if ! cmp -s -- "$keep" "$path"; then
-                    echo "    İçerik birebir aynı değil, silinmedi: $path"
-                    continue
-                fi
-                if rm -f -- "$path"; then
+            for i in "${!rest_list[@]}"; do
+                path=${rest_list[i]}
+                IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links \
+                    <<<"${rest_snapshots[i]}"
+                if remove_selected_home_file "$path" "$snap_home_device" "$snap_home_inode" \
+                    "$snap_size" "$snap_device" "$snap_inode" "$snap_mtime" "$snap_ctime" \
+                    "$snap_links" "$keep"; then
                     pruned_paths+=("$path")
                     deleted_here=$((deleted_here + 1))
                     files_deleted=$((files_deleted + 1))
                     TOTAL_GAIN=$((${TOTAL_GAIN:-0} + size))
                 else
-                    echo "    Silinemedi: $path"
+                    echo "    Dosya silinmedi: $path"
                 fi
             done
             if (( deleted_here > 0 )); then
@@ -866,15 +892,33 @@ report_big_files() {
         return 0
     fi
 
-    local -a sizes=() paths=()
-    local size path
+    local -a sizes=() paths=() snapshots=()
+    local size path snapshot snap_home_device snap_home_inode snap_size snap_device snap_inode
+    local snap_mtime snap_ctime snap_links
     while IFS=$'\t' read -r size path; do
         if [[ -z $path ]]; then
             continue
         fi
+        snapshot=""
+        if [[ $DRY_RUN -eq 0 ]]; then
+            snapshot=$(snapshot_home_file "$path") || continue
+            IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links <<<"$snapshot"
+            if [[ $snap_size != "$size" ]]; then
+                printf '  Tarama sonrasında boyutu değişmiş, listelenmedi: %s\n' "$path"
+                continue
+            fi
+        fi
         sizes+=("$size")
         paths+=("$path")
+        snapshots+=("$snapshot")
     done <<<"$list"
+
+    if (( ${#paths[@]} == 0 )); then
+        echo "  Güvenli biçimde doğrulanabilecek dosya kalmadı."
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("Büyük dosyalar|atlandı (doğrulanacak dosya yok)")
+        return 0
+    fi
 
     local i total=0
     for i in "${!paths[@]}"; do
@@ -922,25 +966,15 @@ report_big_files() {
     local deleted=0 deleted_bytes=0
     for idx in "${selected[@]}"; do
         path=${paths[idx]}
-        if [[ $path != "$HOME"/* ]]; then
-            echo "  Ev dizini dışında, silinmedi: $path"
-            continue
-        fi
-        # Silmeden önce yeniden doğrulama: yol değişmiş/taşınmış olabilir.
-        if [[ ! -f $path || -L $path ]]; then
-            echo "  Yol artık normal bir dosya değil, silinmedi: $path"
-            continue
-        fi
-        if [[ $(stat -c %s -- "$path" 2>/dev/null) != "${sizes[idx]}" ]]; then
-            echo "  Dosya taramadan bu yana değişmiş (boyut), silinmedi: $path"
-            continue
-        fi
-        if rm -f -- "$path"; then
+        IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links \
+            <<<"${snapshots[idx]}"
+        if remove_selected_home_file "$path" "$snap_home_device" "$snap_home_inode" \
+            "${sizes[idx]}" "$snap_device" "$snap_inode" "$snap_mtime" "$snap_ctime" "$snap_links"; then
             deleted=$((deleted + 1))
             deleted_bytes=$((deleted_bytes + ${sizes[idx]}))
             printf '  Silindi: %s\n' "$path"
         else
-            printf '  Silinemedi: %s\n' "$path"
+            printf '  Dosya silinmedi: %s\n' "$path"
         fi
     done
 
