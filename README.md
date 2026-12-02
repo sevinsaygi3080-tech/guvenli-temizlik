@@ -121,7 +121,7 @@ $EDITOR /tmp/temizlik.plani                         # planı gözden geçir
 olarak silinmez; her çalıştırma için tarih-saat ve PID'den oluşan bir oturum
 dizini (`cop-kutusu/<oturum>/`) oluşturulur, dosyalar ev dizinine göreli yolları
 korunarak oraya taşınır ve `manifest.tsv`'ye özgün yol, çöp kutusu yolu, boyut,
-mtime, aygıt ve inode kaydedilir. Geri almak için:
+mtime, aygıt, inode ve içerik SHA-256 hash'i kaydedilir. Geri almak için:
 
 ```bash
 ./guvenli-temizlik.sh --geri-al /yol/cop-kutusu/<oturum>
@@ -130,7 +130,7 @@ mtime, aygıt ve inode kaydedilir. Geri almak için:
 ```
 
 Geri alma yalnızca çöp kutusundaki dosya manifest ile birebir aynıysa (boyut,
-mtime, aygıt, inode) yapılır; hedefte zaten bir dosya varsa atlanır. Çöp kutusu
+mtime, aygıt, inode ve içerik hash'i) yapılır; hedefte zaten bir dosya varsa atlanır. Çöp kutusu
 dizini `HOME` altındaysa taramaya dahil edilmez. Sistem önbellekleri (apt,
 journal, tmpfiles, npm, docker, pip, pycache) çöp kutusuna alınmaz; bunlar
 yeniden üretilebilir olduğundan kalıcı silinir.

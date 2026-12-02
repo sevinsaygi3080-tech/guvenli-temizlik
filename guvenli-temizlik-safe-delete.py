@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import hashlib
 import os
 import shutil
 import stat
@@ -247,15 +248,18 @@ def trash(home, path, expected, quarantine_root, keeper=None):
             dest = f"{base}.{index}{ext}"
 
         # Pinned dosya tanımlayıcısından kopyala (yol yeniden çözülmez).
+        hasher = hashlib.sha256()
         os.lseek(candidate_fd, 0, os.SEEK_SET)
         with open(dest, "wb") as out:
             while True:
                 chunk = os.read(candidate_fd, 65536)
                 if not chunk:
                     break
+                hasher.update(chunk)
                 out.write(chunk)
             out.flush()
             os.fsync(out.fileno())
+        content_hash = hasher.hexdigest()
 
         os.utime(dest, ns=(candidate_info.st_mtime_ns, candidate_info.st_mtime_ns))
         dest_info = os.stat(dest)
@@ -288,6 +292,7 @@ def trash(home, path, expected, quarantine_root, keeper=None):
                         dest_info.st_ino,
                         root_stat.st_dev,
                         root_stat.st_ino,
+                        content_hash,
                     )
                 )
                 + "\n"
@@ -305,6 +310,17 @@ def trash(home, path, expected, quarantine_root, keeper=None):
         if candidate_parent is not None:
             os.close(candidate_parent)
         os.close(root_fd)
+
+
+def _sha256_file(path):
+    hasher = hashlib.sha256()
+    with open(path, "rb") as source:
+        while True:
+            chunk = source.read(65536)
+            if not chunk:
+                break
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def restore(home, session_dir):
@@ -325,7 +341,7 @@ def restore(home, session_dir):
                 if not line:
                     continue
                 fields = line.split("\t")
-                if len(fields) != 9:
+                if len(fields) not in (9, 10):
                     print("Geçersiz manifest satırı, atlandı.", file=sys.stderr)
                     failed += 1
                     continue
@@ -342,6 +358,7 @@ def restore(home, session_dir):
                     print("Geçersiz manifest satırı, atlandı.", file=sys.stderr)
                     failed += 1
                     continue
+                expected_hash = fields[9] if len(fields) == 10 else None
 
                 if (root_info.st_dev, root_info.st_ino) != (expected_root_dev, expected_root_ino):
                     print("Farklı ev dizini, atlandı: " + original_path, file=sys.stderr)
@@ -370,6 +387,17 @@ def restore(home, session_dir):
                     print("Çöp kutusu dosyası değişmiş, atlandı: " + original_path, file=sys.stderr)
                     skipped += 1
                     continue
+                if expected_hash is not None:
+                    try:
+                        actual_hash = _sha256_file(quarantine_path)
+                    except OSError:
+                        print("Çöp kutusu dosyası okunamadı: " + original_path, file=sys.stderr)
+                        skipped += 1
+                        continue
+                    if actual_hash != expected_hash:
+                        print("Çöp kutusu dosyası hash'i değişmiş, atlandı: " + original_path, file=sys.stderr)
+                        skipped += 1
+                        continue
                 if os.path.lexists(original_path):
                     print("Hedef zaten var, atlandı: " + original_path, file=sys.stderr)
                     skipped += 1
