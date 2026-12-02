@@ -1,7 +1,7 @@
 import './style.css';
 import './app.css';
 
-import {DryRunCleanup, GetScriptPath, GetAvailableSteps} from '../wailsjs/go/main/App';
+import {DryRunCleanup, GetAvailableSteps} from '../wailsjs/go/main/App';
 
 document.querySelector('#app').innerHTML = `
   <div class="container">
@@ -36,9 +36,6 @@ document.querySelector('#app').innerHTML = `
 
     <pre class="output" id="output">Çıktı burada görünecek...</pre>
 
-    <footer>
-      <small id="script-path">Betik yolu yükleniyor...</small>
-    </footer>
   </div>
 `;
 
@@ -46,21 +43,10 @@ const statusEl = document.getElementById("status");
 const outputEl = document.getElementById("output");
 const btnDryRun = document.getElementById("btn-dryrun");
 const btnClear = document.getElementById("btn-clear");
-const scriptPathEl = document.getElementById("script-path");
 const stepsGrid = document.getElementById("steps-grid");
 
 let availableSteps = [];
 
-// Load script path
-GetScriptPath()
-  .then((path) => {
-    scriptPathEl.innerText = path
-      ? `Betik: ${path}`
-      : "Uyarı: guvenli-temizlik.sh bulunamadı";
-  })
-  .catch(() => {
-    scriptPathEl.innerText = "Betik yolu alınamadı";
-  });
 
 // Load and render steps
 GetAvailableSteps()

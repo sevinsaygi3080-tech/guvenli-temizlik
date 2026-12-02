@@ -11,7 +11,6 @@ import (
 
 // App struct
 type App struct {
-	ctx        context.Context
 	scriptPath string
 }
 
@@ -20,21 +19,20 @@ func NewApp() *App {
 	return &App{}
 }
 
-// startup is called when the app starts. The context is saved
-// so we can call the runtime methods
+// startup resolves the cleanup script path.
 func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
-
 	// Script is expected one level above the UI project (parent of guvenli-temizlik-ui)
 	exe, err := os.Executable()
 	if err != nil {
 		a.scriptPath = ""
 		return
 	}
-	// Development: look relative to working directory / source
+	// Development: relative to working dir; production: relative to the binary.
+	// A build places the binary in build/bin, so climb three levels to the
+	// project root's parent.
 	candidates := []string{
 		filepath.Join("..", "guvenli-temizlik.sh"),
-		filepath.Join(filepath.Dir(exe), "..", "guvenli-temizlik.sh"),
+		filepath.Join(filepath.Dir(exe), "..", "..", "..", "guvenli-temizlik.sh"),
 	}
 	for _, c := range candidates {
 		if abs, err := filepath.Abs(c); err == nil {
@@ -76,22 +74,18 @@ func (a *App) DryRunCleanup(steps []string) (string, error) {
 	}
 
 	args := []string{a.scriptPath, "--dry-run"}
-	if len(steps) > 0 {
-		// Filter empty / whitespace
-		clean := make([]string, 0, len(steps))
-		for _, s := range steps {
-			s = strings.TrimSpace(s)
-			if s != "" {
-				clean = append(clean, s)
-			}
+	var clean []string
+	for _, s := range steps {
+		if s = strings.TrimSpace(s); s != "" {
+			clean = append(clean, s)
 		}
-		if len(clean) > 0 {
-			args = append(args, "--sadece", strings.Join(clean, ","))
-		}
+	}
+	if len(clean) > 0 {
+		args = append(args, "--sadece", strings.Join(clean, ","))
 	}
 
 	cmd := exec.Command("bash", args...)
-	cmd.Env = append(os.Environ(), "LANG=C.UTF-8")
+	cmd.Env = append(append([]string{}, os.Environ()...), "LANG=C.UTF-8")
 
 	output, err := cmd.CombinedOutput()
 	outStr := strings.TrimSpace(string(output))
@@ -101,9 +95,4 @@ func (a *App) DryRunCleanup(steps []string) (string, error) {
 		return outStr, fmt.Errorf("betik hata ile bitti: %v\n\n%s", err, outStr)
 	}
 	return outStr, nil
-}
-
-// GetScriptPath returns the resolved path of the cleanup script (for debugging).
-func (a *App) GetScriptPath() string {
-	return a.scriptPath
 }
