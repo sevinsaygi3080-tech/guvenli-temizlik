@@ -347,6 +347,11 @@ if [[ -r $CONFIG_FILE ]]; then
                     TRASH_RETENTION_DAYS=$cfg_value
                 fi
                 ;;
+            KORUNAN)
+                if [[ -z ${KORUNAN+x} ]]; then
+                    KORUNAN=$cfg_value
+                fi
+                ;;
         esac
     done < "$CONFIG_FILE"
 fi
@@ -755,8 +760,17 @@ home_files() {
     fi
     local out rc=0
     local trash_exclude=()
+    local protected_exclude=()
     if [[ -n ${TRASH_DIR:-} && $TRASH_DIR == "$HOME"/* ]]; then
         trash_exclude=(-not -path "$TRASH_DIR/*" -not -path "$TRASH_DIR")
+    fi
+    if [[ -n ${KORUNAN:-} ]]; then
+        local _p _expanded
+        for _p in ${KORUNAN//,/ }; do
+            [[ -n $_p ]] || continue
+            _expanded=${_p/#\~/$HOME}
+            protected_exclude+=(-not -path "$_expanded" -not -path "$_expanded/*")
+        done
     fi
     out=$(timeout "$SCAN_TIMEOUT" find "$HOME" -xdev -maxdepth "$SCAN_DEPTH" -type f \
         -not -path "*/.*" \
@@ -765,6 +779,7 @@ home_files() {
         -not -path "*/.venv/*" \
         -not -path "*/venv/*" \
         "${trash_exclude[@]}" \
+        "${protected_exclude[@]}" \
         -printf '%s\t%T@\t%p\n' 2>/dev/null) || rc=$?
     if (( rc == 124 )); then
         return 2
@@ -1863,11 +1878,12 @@ settings_menu() {
         echo "  3) ATLA listesinden adım çıkar / listeyi sıfırla"
         echo "  4) Karar geçmişini temizle"
         echo "  5) Çöp kutusunu temizle (${TRASH_RETENTION_DAYS} günden eski oturumlar)"
-        echo "  6) Çıkış"
-        printf '  Seçim [6]: '
+        echo "  6) Korunan yolları yönet (KORUNAN)"
+        echo "  7) Çıkış"
+        printf '  Seçim [7]: '
         choice=""
         IFS= read -r choice || choice=""
-        choice=${choice:-6}
+        choice=${choice:-7}
         case $choice in
             1)
                 printf '  Yeni eşik (ör. 100M, 1G, 0 = sınır yok): '
@@ -1928,7 +1944,28 @@ settings_menu() {
                     echo '  Çöp kutusu kökü bulunamadı.'
                 fi
                 ;;
-            6 | q | Q)
+            6)
+                printf '  Korunan yollar (boşluk/virgülle ayrılmış, boş bırakırsanız temizlenir):\n'
+                printf '  Mevcut: %s\n' "${KORUNAN:-yok}"
+                printf '  Yeni liste (Enter = değiştirme): '
+                value=""
+                IFS= read -r value || value=""
+                if [[ -z $value ]]; then
+                    continue
+                fi
+                if [[ $value == "-" || $value == "temizle" ]]; then
+                    value=""
+                fi
+                if write_config_setting KORUNAN "$value"; then
+                    KORUNAN=$value
+                    if [[ -z $value ]]; then
+                        echo '  Korunan yollar listesi temizlendi.'
+                    else
+                        printf '  Korunan yollar kaydedildi: %s\n' "$value"
+                    fi
+                fi
+                ;;
+            7 | q | Q)
                 return 0
                 ;;
             *)

@@ -84,6 +84,11 @@ Ekrandan yapılabilecekler:
    vazgeçer). Değişiklik yapılandırma dosyasına yazılır, diğer satırlar korunur;
    liste boşalırsa `ATLA=` olarak kalır.
 4. **Karar geçmişini temizle** — karar dosyasını boşaltır.
+5. **Çöp kutusunu temizle** — `${TRASH_RETENTION_DAYS}` günden eski oturumları
+   temizler.
+6. **Korunan yolları yönet** — taramadan hariç tutulacak yolları (KORUNAN)
+   görüntüleyip düzenler; boş bırakırsanız liste temizlenir.
+7. **Çıkış**.
 
 Kararlar `$XDG_STATE_HOME/guvenli-temizlik/kararlar.tsv` (varsayılan
 `~/.local/state/...`) altında `zaman<TAB>adım<TAB>karar` satırları olarak
@@ -159,6 +164,8 @@ yeniden üretilebilir olduğundan kalıcı silinir.
   kökü (varsayılan `$XDG_STATE_HOME/guvenli-temizlik/cop-kutusu`).
 - `TRASH_RETENTION_DAYS` — çöp kutusu oturumlarının saklama süresi, gün
   (varsayılan 30; 1–3650).
+- `KORUNAN` — taramadan hariç tutulacak yollar (boşluk/virgülle ayrılmış);
+  ev dizinine göreli ya da mutlak yol olabilir (`~` desteklenir).
 
 `SAMPLE_BYTES` sabittir (65536).
 
@@ -177,7 +184,7 @@ döndürülür. Seçenekler de günlüğe yazılır.
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
 anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES,
-SCAN_DEPTH, SCAN_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
+SCAN_DEPTH, SCAN_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, KORUNAN). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
 `ATLA` virgül ya da boşlukla ayrılmış adım adlarıdır (`apt`, `dup`, `big`, …);
 `--atla` ile birleşir; `--ayarlar` ekranı bu listeye ekleme, adım çıkarma ve
 sıfırlama yapabilir.

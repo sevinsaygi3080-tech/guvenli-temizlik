@@ -1408,7 +1408,7 @@ fi
 require_text "$AYAR_NOTTY_ERR" "bir uçbirim (TTY) gerektirir" || exit 1
 
 # 1) eşik yaz, 2) "hayır" denilen adımı ATLA'ya ekle, 4) geçmişi temizle, 5) çık.
-run_real "$AYAR_OUT" $'1\n100M\n2\n4\n6\n' \
+run_real "$AYAR_OUT" $'1\n100M\n2\n4\n7\n' \
     env HOME="$AYAR_HOME" XDG_CONFIG_HOME="$AYAR_CONF" XDG_STATE_HOME="$AYAR_STATE" \
     "$TEST_HOME/guvenli-temizlik.sh" --ayarlar || true
 require_text "$AYAR_OUT" "Python __pycache__ dizinleri (1 kez)" || exit 1
