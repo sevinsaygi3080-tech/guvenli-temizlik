@@ -40,6 +40,43 @@ def open_parent_at_home(root_fd, home, path):
         raise
 
 
+def open_directory_parent(path, create=False):
+    """Verilen yolun üst dizinini bileşen bileşen ve O_NOFOLLOW ile açar.
+
+    open_parent_at_home ile aynı yaklaşım: her ara bileşen sembolik bağ
+    olmadan (O_NOFOLLOW) açılır; eksik bileşenler create=True ise oluşturulur.
+    Ara bileşende sembolik bağ takası algılanırsa hata yükseltir.
+    Dönen değer: (üst_dizin_fd, son_bileşen_adı).
+    """
+    path = os.path.abspath(path)
+    components = [part for part in path.split(os.sep) if part]
+    if not components:
+        return os.open(
+            "/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
+        ), ""
+    current_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for component in components[:-1]:
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            try:
+                next_fd = os.open(component, flags, dir_fd=current_fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                os.mkdir(component, 0o777, dir_fd=current_fd)
+                next_fd = os.open(component, flags, dir_fd=current_fd)
+            info = os.fstat(next_fd)
+            if not stat.S_ISDIR(info.st_mode):
+                os.close(next_fd)
+                raise SafetyError("geçersiz dizin bileşeni")
+            os.close(current_fd)
+            current_fd = next_fd
+        return current_fd, components[-1]
+    except BaseException:
+        os.close(current_fd)
+        raise
+
+
 def open_regular_at_home(root_fd, home, path):
     parent_fd, name = open_parent_at_home(root_fd, home, path)
     try:
@@ -250,16 +287,29 @@ def trash(home, path, expected, quarantine_root, keeper=None):
         if relative == "." or any(part in ("", ".", "..") for part in parts):
             raise SafetyError("geçersiz HOME alt yolu")
 
-        # Çöp kutusu kökünü sembolik bağ yarışına karşı sabitle: gerçek bir
-        # dizin olmalı, sembolik bağ kabul edilmez.
+        # Çöp kutusu kökünü sembolik bağ yarışına karşı sabitle: ara
+        # bileşenler de O_NOFOLLOW ile bileşen bileşen doğrulanır; böylece
+        # ara dizindeki sembolik bağ takası takip edilmez.
         try:
-            os.makedirs(quarantine_root, exist_ok=True)
-        except OSError:
+            quarantine_parent_fd, quarantine_name = open_directory_parent(
+                quarantine_root, create=True
+            )
+        except (OSError, SafetyError):
             raise SafetyError("çöp kutusu dizini oluşturulamadı")
         try:
-            quarantine_fd = os.open(
-                quarantine_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-            )
+            try:
+                quarantine_fd = os.open(
+                    quarantine_name,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                    dir_fd=quarantine_parent_fd,
+                )
+            except FileNotFoundError:
+                os.mkdir(quarantine_name, 0o777, dir_fd=quarantine_parent_fd)
+                quarantine_fd = os.open(
+                    quarantine_name,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                    dir_fd=quarantine_parent_fd,
+                )
         except OSError:
             raise SafetyError("çöp kutusu dizini açılamadı")
         try:
@@ -268,20 +318,38 @@ def trash(home, path, expected, quarantine_root, keeper=None):
                 raise SafetyError("çöp kutusu dizini geçerli değil")
         finally:
             os.close(quarantine_fd)
+            os.close(quarantine_parent_fd)
 
         dest = os.path.join(quarantine_root, relative)
         dest_parent = os.path.dirname(dest) or "."
+        # Hedef üst dizini de ara bileşenler O_NOFOLLOW ile doğrulanarak açılır.
         try:
-            os.makedirs(dest_parent, exist_ok=True)
-        except OSError:
+            dest_parent_parent_fd, dest_parent_name = open_directory_parent(
+                dest_parent, create=True
+            )
+        except (OSError, SafetyError):
             raise SafetyError("çöp kutusu hedef dizini oluşturulamadı")
         try:
-            dest_parent_fd = os.open(
-                dest_parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-            )
+            try:
+                dest_parent_fd = os.open(
+                    dest_parent_name,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                    dir_fd=dest_parent_parent_fd,
+                )
+            except FileNotFoundError:
+                os.mkdir(
+                    dest_parent_name, 0o777, dir_fd=dest_parent_parent_fd
+                )
+                dest_parent_fd = os.open(
+                    dest_parent_name,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                    dir_fd=dest_parent_parent_fd,
+                )
         except OSError:
+            os.close(dest_parent_parent_fd)
             raise SafetyError("çöp kutusu hedef dizini açılamadı")
         os.close(dest_parent_fd)
+        os.close(dest_parent_parent_fd)
 
         if os.path.lexists(dest):
             base, ext = os.path.splitext(dest)
