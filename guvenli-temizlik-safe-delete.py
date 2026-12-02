@@ -250,9 +250,39 @@ def trash(home, path, expected, quarantine_root, keeper=None):
         if relative == "." or any(part in ("", ".", "..") for part in parts):
             raise SafetyError("geçersiz HOME alt yolu")
 
-        os.makedirs(quarantine_root, exist_ok=True)
+        # Çöp kutusu kökünü sembolik bağ yarışına karşı sabitle: gerçek bir
+        # dizin olmalı, sembolik bağ kabul edilmez.
+        try:
+            os.makedirs(quarantine_root, exist_ok=True)
+        except OSError:
+            raise SafetyError("çöp kutusu dizini oluşturulamadı")
+        try:
+            quarantine_fd = os.open(
+                quarantine_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            )
+        except OSError:
+            raise SafetyError("çöp kutusu dizini açılamadı")
+        try:
+            quarantine_info = os.fstat(quarantine_fd)
+            if not stat.S_ISDIR(quarantine_info.st_mode):
+                raise SafetyError("çöp kutusu dizini geçerli değil")
+        finally:
+            os.close(quarantine_fd)
+
         dest = os.path.join(quarantine_root, relative)
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        dest_parent = os.path.dirname(dest) or "."
+        try:
+            os.makedirs(dest_parent, exist_ok=True)
+        except OSError:
+            raise SafetyError("çöp kutusu hedef dizini oluşturulamadı")
+        try:
+            dest_parent_fd = os.open(
+                dest_parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            )
+        except OSError:
+            raise SafetyError("çöp kutusu hedef dizini açılamadı")
+        os.close(dest_parent_fd)
+
         if os.path.lexists(dest):
             base, ext = os.path.splitext(dest)
             index = 1
@@ -260,11 +290,24 @@ def trash(home, path, expected, quarantine_root, keeper=None):
                 index += 1
             dest = f"{base}.{index}{ext}"
 
-        temp = dest + ".part"
+        # Geçici dosya adı O_EXCL ile atomik biçimde ayrılır; böylece aynı ada
+        # sonradan yerleştirilmiş bir sembolik bağ takip edilmez.
+        temp = None
+        temp_fd = None
         temp_index = 0
-        while os.path.lexists(temp):
-            temp_index += 1
-            temp = f"{dest}.part.{temp_index}"
+        while True:
+            candidate_temp = dest + ".part" if temp_index == 0 else f"{dest}.part.{temp_index}"
+            try:
+                temp_fd = os.open(
+                    candidate_temp,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                    0o600,
+                )
+            except FileExistsError:
+                temp_index += 1
+                continue
+            temp = candidate_temp
+            break
 
         # Çöp kutusu her zaman kopyalama ile çalışır; böylece kaynak ve hedef
         # farklı dosya sistemlerinde olsa bile yarım kalmış taşıma oluşmaz.
@@ -273,7 +316,8 @@ def trash(home, path, expected, quarantine_root, keeper=None):
         hasher = hashlib.sha256()
         os.lseek(candidate_fd, 0, os.SEEK_SET)
         try:
-            with open(temp, "wb") as out:
+            with os.fdopen(temp_fd, "wb") as out:
+                temp_fd = None
                 while True:
                     chunk = os.read(candidate_fd, 65536)
                     if not chunk:
@@ -291,6 +335,12 @@ def trash(home, path, expected, quarantine_root, keeper=None):
             os.replace(temp, dest)
             temp = None
         except BaseException:
+            if temp_fd is not None:
+                try:
+                    os.close(temp_fd)
+                except OSError:
+                    pass
+                temp_fd = None
             if temp is not None:
                 try:
                     os.unlink(temp)
@@ -413,16 +463,25 @@ def restore(home, session_dir):
                     print("Ev dizini dışında, atlandı: " + original_path, file=sys.stderr)
                     skipped += 1
                     continue
-                if not os.path.isfile(quarantine_path):
+                # Çöp kutusu dosyasını sembolik bağ takip etmeden aç ve sabitle.
+                try:
+                    quarantine_fd = os.open(
+                        quarantine_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+                    )
+                except OSError:
                     print("Çöp kutusunda yok, atlandı: " + original_path, file=sys.stderr)
                     skipped += 1
                     continue
                 try:
-                    quarantined = os.stat(quarantine_path)
+                    quarantined = os.fstat(quarantine_fd)
+                    if not stat.S_ISREG(quarantined.st_mode):
+                        raise OSError("not regular")
                 except OSError:
                     print("Çöp kutusu dosyası okunamadı: " + original_path, file=sys.stderr)
                     skipped += 1
+                    os.close(quarantine_fd)
                     continue
+                os.close(quarantine_fd)
                 if (
                     quarantined.st_size != expected_size
                     or quarantined.st_mtime_ns != expected_mtime
@@ -453,20 +512,33 @@ def restore(home, session_dir):
                 # dosya kalmaz; hata olursa çöp kutusu kopyası korunur.
                 parent = os.path.dirname(original_path) or "."
                 temp_path = None
+                fd = -1
                 try:
                     os.makedirs(parent, exist_ok=True)
                     fd, temp_path = tempfile.mkstemp(
                         prefix=".guvenli-temizlik-restore.", dir=parent
                     )
-                    os.close(fd)
-                    with open(quarantine_path, "rb") as source, open(temp_path, "wb") as target:
-                        while True:
-                            chunk = source.read(65536)
-                            if not chunk:
-                                break
-                            target.write(chunk)
-                        target.flush()
-                        os.fsync(target.fileno())
+                    # Geçici dosyayı yeniden yola göre açmak yerine mkstemp'in
+                    # verdiği tanımlayıcıyı kullan; böylece aradaki sembolik bağ
+                    # takası dosya tanıtıcısını etkileyemez.
+                    try:
+                        with os.fdopen(fd, "wb") as target:
+                            fd = -1
+                            with open(quarantine_path, "rb") as source:
+                                while True:
+                                    chunk = source.read(65536)
+                                    if not chunk:
+                                        break
+                                    target.write(chunk)
+                            target.flush()
+                            os.fsync(target.fileno())
+                    except BaseException:
+                        if fd != -1:
+                            try:
+                                os.close(fd)
+                            except OSError:
+                                pass
+                        raise
                     temp_info = os.stat(temp_path)
                     if temp_info.st_size != expected_size:
                         raise SafetyError("geri alma kopyası doğrulanamadı")
