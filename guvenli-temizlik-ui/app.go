@@ -35,7 +35,6 @@ func (a *App) startup(ctx context.Context) {
 	candidates := []string{
 		filepath.Join("..", "guvenli-temizlik.sh"),
 		filepath.Join(filepath.Dir(exe), "..", "guvenli-temizlik.sh"),
-		"/home/workdir/artifacts/güvenli-temizlik/guvenli-temizlik.sh",
 	}
 	for _, c := range candidates {
 		if abs, err := filepath.Abs(c); err == nil {
