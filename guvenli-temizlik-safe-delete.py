@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 import hashlib
 import os
-import shutil
 import stat
 import sys
+import tempfile
 
 
 class SafetyError(Exception):
@@ -74,6 +74,19 @@ def unchanged(opened_fd, original):
         and current.st_ctime_ns == original.st_ctime_ns
         and current.st_nlink == original.st_nlink
     )
+
+
+def _fsync_dir(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def equal_contents(left_fd, right_fd):
@@ -247,23 +260,52 @@ def trash(home, path, expected, quarantine_root, keeper=None):
                 index += 1
             dest = f"{base}.{index}{ext}"
 
-        # Pinned dosya tanımlayıcısından kopyala (yol yeniden çözülmez).
+        temp = dest + ".part"
+        temp_index = 0
+        while os.path.lexists(temp):
+            temp_index += 1
+            temp = f"{dest}.part.{temp_index}"
+
+        # Çöp kutusu her zaman kopyalama ile çalışır; böylece kaynak ve hedef
+        # farklı dosya sistemlerinde olsa bile yarım kalmış taşıma oluşmaz.
+        # Önce geçici dosyaya yazılır, doğrulanır, sonra atomik olarak yerine
+        # konur; kaynak yalnızca bu noktadan sonra silinir.
         hasher = hashlib.sha256()
         os.lseek(candidate_fd, 0, os.SEEK_SET)
-        with open(dest, "wb") as out:
-            while True:
-                chunk = os.read(candidate_fd, 65536)
-                if not chunk:
-                    break
-                hasher.update(chunk)
-                out.write(chunk)
-            out.flush()
-            os.fsync(out.fileno())
-        content_hash = hasher.hexdigest()
+        try:
+            with open(temp, "wb") as out:
+                while True:
+                    chunk = os.read(candidate_fd, 65536)
+                    if not chunk:
+                        break
+                    hasher.update(chunk)
+                    out.write(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            content_hash = hasher.hexdigest()
+            os.chmod(temp, candidate_info.st_mode & 0o7777)
+            if _sha256_file(temp) != content_hash:
+                raise SafetyError("çöp kutusuna kopyalama doğrulanamadı")
+            os.utime(temp, ns=(candidate_info.st_mtime_ns, candidate_info.st_mtime_ns))
+            _fsync_dir(os.path.dirname(dest) or ".")
+            os.replace(temp, dest)
+            temp = None
+        except BaseException:
+            if temp is not None:
+                try:
+                    os.unlink(temp)
+                except FileNotFoundError:
+                    pass
+            raise
 
-        os.utime(dest, ns=(candidate_info.st_mtime_ns, candidate_info.st_mtime_ns))
         dest_info = os.stat(dest)
         if dest_info.st_size != candidate_info.st_size:
+            try:
+                os.unlink(dest)
+            except OSError:
+                pass
+            raise SafetyError("çöp kutusuna kopyalama doğrulanamadı")
+        if _sha256_file(dest) != content_hash:
             try:
                 os.unlink(dest)
             except OSError:
@@ -297,6 +339,9 @@ def trash(home, path, expected, quarantine_root, keeper=None):
                 )
                 + "\n"
             )
+            manifest_file.flush()
+            os.fsync(manifest_file.fileno())
+        _fsync_dir(quarantine_root)
 
         print(dest)
         return 0
@@ -387,33 +432,70 @@ def restore(home, session_dir):
                     print("Çöp kutusu dosyası değişmiş, atlandı: " + original_path, file=sys.stderr)
                     skipped += 1
                     continue
-                if expected_hash is not None:
-                    try:
-                        actual_hash = _sha256_file(quarantine_path)
-                    except OSError:
-                        print("Çöp kutusu dosyası okunamadı: " + original_path, file=sys.stderr)
-                        skipped += 1
-                        continue
-                    if actual_hash != expected_hash:
-                        print("Çöp kutusu dosyası hash'i değişmiş, atlandı: " + original_path, file=sys.stderr)
-                        skipped += 1
-                        continue
+                try:
+                    quarantine_hash = _sha256_file(quarantine_path)
+                except OSError:
+                    print("Çöp kutusu dosyası okunamadı: " + original_path, file=sys.stderr)
+                    skipped += 1
+                    continue
+                if expected_hash is not None and quarantine_hash != expected_hash:
+                    print("Çöp kutusu dosyası hash'i değişmiş, atlandı: " + original_path, file=sys.stderr)
+                    skipped += 1
+                    continue
                 if os.path.lexists(original_path):
                     print("Hedef zaten var, atlandı: " + original_path, file=sys.stderr)
                     skipped += 1
                     continue
+
+                # Geri alma her zaman hedef dizinde geçici bir dosya oluşturup
+                # doğruladıktan sonra atomik os.replace ile yapar. Böylece çöp
+                # kutusu farklı bir dosya sisteminde olsa bile hedefte yarım
+                # dosya kalmaz; hata olursa çöp kutusu kopyası korunur.
+                parent = os.path.dirname(original_path) or "."
+                temp_path = None
                 try:
-                    os.makedirs(os.path.dirname(original_path), exist_ok=True)
-                    if quarantined.st_dev == os.stat(os.path.dirname(original_path)).st_dev:
-                        os.rename(quarantine_path, original_path)
-                    else:
-                        shutil.move(quarantine_path, original_path)
-                except OSError as error:
+                    os.makedirs(parent, exist_ok=True)
+                    fd, temp_path = tempfile.mkstemp(
+                        prefix=".guvenli-temizlik-restore.", dir=parent
+                    )
+                    os.close(fd)
+                    with open(quarantine_path, "rb") as source, open(temp_path, "wb") as target:
+                        while True:
+                            chunk = source.read(65536)
+                            if not chunk:
+                                break
+                            target.write(chunk)
+                        target.flush()
+                        os.fsync(target.fileno())
+                    temp_info = os.stat(temp_path)
+                    if temp_info.st_size != expected_size:
+                        raise SafetyError("geri alma kopyası doğrulanamadı")
+                    if _sha256_file(temp_path) != quarantine_hash:
+                        raise SafetyError("geri alma kopyası doğrulanamadı")
+                    os.chmod(temp_path, quarantined.st_mode & 0o7777)
+                    os.utime(temp_path, ns=(expected_mtime, expected_mtime))
+                    _fsync_dir(parent)
+                    os.replace(temp_path, original_path)
+                    temp_path = None
+                    try:
+                        os.unlink(quarantine_path)
+                    except OSError as error:
+                        print(
+                            "Çöp kutusu kopyası silinemedi, geri alma tamamlandı: "
+                            + original_path + " (" + str(error) + ")",
+                            file=sys.stderr,
+                        )
+                    print("Geri alındı: " + original_path)
+                    restored += 1
+                except (OSError, ValueError, SafetyError) as error:
+                    if temp_path is not None:
+                        try:
+                            os.unlink(temp_path)
+                        except FileNotFoundError:
+                            pass
                     print("Geri alınamadı: " + original_path + " (" + str(error) + ")", file=sys.stderr)
                     failed += 1
                     continue
-                print("Geri alındı: " + original_path)
-                restored += 1
         print("Geri alınan: %d, atlanan: %d, başarısız: %d" % (restored, skipped, failed))
         return 0 if failed == 0 else 1
     finally:

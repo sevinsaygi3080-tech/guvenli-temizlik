@@ -1834,3 +1834,102 @@ then
     exit 1
 fi
 echo "PASS: güvenlik property testleri (10 senaryo)" >&2
+
+# --- Çöp kutusu: çapraz dosya sistemi / güvenli geri alma testleri ------------
+CROSSFS_TEST_HOME="$TEST_HOME/crossfs-test"
+rm -rf "$CROSSFS_TEST_HOME"
+mkdir -p "$CROSSFS_TEST_HOME"
+python3 - "$SAFE_DELETE" "$CROSSFS_TEST_HOME" <<'PY'
+import contextlib
+import importlib.util
+import io
+import os
+import sys
+
+helper_path, test_home = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location("safe_delete", helper_path)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+home = os.path.join(test_home, "trash-home")
+state = os.path.join(test_home, "trash-state")
+os.makedirs(home, exist_ok=True)
+os.makedirs(state, exist_ok=True)
+
+# 1) Kopya doğrulanamazsa kaynak dosya silinmez ve çöp kutusu temizlenir.
+source = os.path.join(home, "data.bin")
+with open(source, "wb") as handle:
+    handle.write(b"cross-filesystem-trash-data")
+snapshot_buffer = io.StringIO()
+with contextlib.redirect_stdout(snapshot_buffer):
+    assert module.snapshot(home, source) == 0
+snapshot = tuple(int(value) for value in snapshot_buffer.getvalue().strip().split("\t"))
+session = os.path.join(state, "guvenli-temizlik", "cop-kutusu", "crossfs-1")
+os.makedirs(session, exist_ok=True)
+
+original_hash = module._sha256_file
+module._sha256_file = lambda path: "0" * 64
+try:
+    result = module.trash(home, source, snapshot, session)
+except Exception:
+    result = 1
+finally:
+    module._sha256_file = original_hash
+assert result != 0, "bozuk kopya kabul edildi"
+assert os.path.exists(source), "kopya doğrulanamadı ama kaynak silindi"
+assert not os.path.exists(os.path.join(session, "data.bin")), "bozuk geçici kopya kaldı"
+
+# 2) Geri alma sırasında atomik taşıma başarısız olursa çöp kutusu korunur.
+source2 = os.path.join(home, "restore.bin")
+with open(source2, "wb") as handle:
+    handle.write(b"restore-me")
+snapshot_buffer = io.StringIO()
+with contextlib.redirect_stdout(snapshot_buffer):
+    assert module.snapshot(home, source2) == 0
+snapshot2 = tuple(int(value) for value in snapshot_buffer.getvalue().strip().split("\t"))
+session2 = os.path.join(state, "guvenli-temizlik", "cop-kutusu", "crossfs-2")
+os.makedirs(session2, exist_ok=True)
+try:
+    _trash_result = module.trash(home, source2, snapshot2, session2)
+except Exception:
+    _trash_result = 1
+assert _trash_result == 0, "trash başarısız"
+quarantine = os.path.join(session2, "restore.bin")
+assert not os.path.exists(source2)
+assert os.path.exists(quarantine)
+
+original_replace = os.replace
+os.replace = lambda *args, **kwargs: (_ for _ in ()).throw(OSError("simulated cross-filesystem failure"))
+try:
+    result = module.restore(home, session2)
+except Exception:
+    result = 1
+finally:
+    os.replace = original_replace
+assert result != 0, "başarısız geri alma başarılı sayıldı"
+assert not os.path.exists(source2), "başarısız geri almada hedef oluşturuldu"
+assert os.path.exists(quarantine), "başarısız geri almada çöp kutusu silindi"
+parent = os.path.dirname(source2)
+assert not any(
+    name.startswith(".guvenli-temizlik-restore.")
+    for name in os.listdir(parent)
+), "başarısız geri almada geçici dosya kaldı"
+
+# 3) Normal geri alma yine çalışır.
+try:
+    _restore_result = module.restore(home, session2)
+except Exception:
+    _restore_result = 1
+assert _restore_result == 0, "normal geri alma başarısız"
+assert os.path.exists(source2)
+with open(source2, "rb") as handle:
+    assert handle.read() == b"restore-me"
+assert not os.path.exists(quarantine)
+print("PASS: çöp kutusu çapraz dosya sistemi / güvenli geri alma testleri")
+PY
+rc=$?
+if (( rc != 0 )); then
+    echo "FAIL: çöp kutusu çapraz dosya sistemi / güvenli geri alma testleri" >&2
+    exit 1
+fi
+echo "PASS: çöp kutusu çapraz dosya sistemi / güvenli geri alma testleri" >&2
