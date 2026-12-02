@@ -1642,4 +1642,195 @@ if [[ ! -d "$NEW_SESSION" ]]; then
 fi
 echo "PASS: --cop-kutusu-temizle eski oturumu siliyor, güncel olanı koruyor" >&2
 
-exit 0
+# --- Güvenlik property testleri (safe-delete.py) ----------------------------
+# Geçici HOME/XDG_STATE_HOME altında çalışır; gerçek ev dizinine dokunmaz.
+SEC_PROP_OUT="$TEST_HOME/security-properties.out"
+if ! python3 - "$SAFE_DELETE" "$TEST_HOME" >"$SEC_PROP_OUT" 2>&1 <<'PY'
+import os
+import subprocess
+import sys
+import tempfile
+
+safe = sys.argv[1]
+test_home = sys.argv[2]
+python = sys.executable
+
+def run(*args):
+    return subprocess.run([python, safe, *args], capture_output=True, text=True)
+
+failures = []
+scenario_count = 0
+
+def scenario(name, fn):
+    global scenario_count
+    scenario_count += 1
+    try:
+        fn()
+    except Exception as error:
+        failures.append(f"{name}: {error}")
+
+def make_home():
+    tmp = tempfile.mkdtemp(dir=test_home)
+    home = os.path.join(tmp, "home")
+    state = os.path.join(tmp, "state")
+    os.makedirs(home)
+    os.makedirs(state)
+    return tmp, home, state
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+# 1. Normal dosya snapshot'u 8 alan döndürür.
+def s1():
+    _, home, _ = make_home()
+    path = os.path.join(home, "a.txt")
+    write(path, b"abc")
+    result = run("snapshot", home, path)
+    assert result.returncode == 0, result.stderr
+    fields = result.stdout.strip().split("\t")
+    assert len(fields) == 8, fields
+    for value in fields:
+        int(value)
+scenario("snapshot regular file", s1)
+
+# 2. Sembolik bağlantı snapshot'ta reddedilir.
+def s2():
+    _, home, _ = make_home()
+    link = os.path.join(home, "link")
+    os.symlink("/etc/hostname", link)
+    result = run("snapshot", home, link)
+    assert result.returncode != 0, "symlink accepted"
+scenario("snapshot symlink rejected", s2)
+
+# 3. Ev dizini dışına çıkan yol reddedilir.
+def s3():
+    _, home, _ = make_home()
+    result = run("snapshot", home, "../outside.txt")
+    assert result.returncode != 0, "traversal accepted"
+scenario("snapshot traversal rejected", s3)
+
+# 4. Trash + restore turu başarılı olur.
+def s4():
+    _, home, state = make_home()
+    path = os.path.join(home, "roundtrip.txt")
+    write(path, b"roundtrip-content")
+    snap = run("snapshot", home, path).stdout.strip().split("\t")
+    session = os.path.join(state, "guvenli-temizlik", "cop-kutusu", "s1")
+    os.makedirs(session, exist_ok=True)
+    trashed = run("trash", home, path, *snap, session)
+    assert trashed.returncode == 0, trashed.stderr
+    assert not os.path.exists(path)
+    restored = run("restore", home, session)
+    assert restored.returncode == 0, restored.stderr
+    assert os.path.exists(path)
+    with open(path, "rb") as handle:
+        assert handle.read() == b"roundtrip-content"
+scenario("trash and restore roundtrip", s4)
+
+# 5. Hash'i değiştirilmiş çöp kutusu dosyası geri alınmaz.
+def s5():
+    _, home, state = make_home()
+    path = os.path.join(home, "tamper.txt")
+    write(path, b"original")
+    snap = run("snapshot", home, path).stdout.strip().split("\t")
+    session = os.path.join(state, "guvenli-temizlik", "cop-kutusu", "s2")
+    os.makedirs(session, exist_ok=True)
+    run("trash", home, path, *snap, session)
+    trash_file = os.path.join(session, "tamper.txt")
+    stat = os.stat(trash_file)
+    write(trash_file, b"tampered")
+    os.utime(trash_file, ns=(stat.st_mtime_ns, stat.st_mtime_ns))
+    # Boyutu eşit tutmak için aynı uzunlukta veri yaz.
+    write(trash_file, b"tampered"[:len(b"original")].ljust(len(b"original"), b"x"))
+    os.utime(trash_file, ns=(stat.st_mtime_ns, stat.st_mtime_ns))
+    restored = run("restore", home, session)
+    assert "hash" in restored.stderr.lower() or "değişmiş" in restored.stderr
+    assert not os.path.exists(path)
+scenario("tampered trash hash skipped", s5)
+
+# 6. Farklı ev dizininde geri alma atlanır.
+def s6():
+    _, home1, state1 = make_home()
+    _, home2, _ = make_home()
+    path = os.path.join(home1, "moved.txt")
+    write(path, b"moved")
+    snap = run("snapshot", home1, path).stdout.strip().split("\t")
+    session = os.path.join(state1, "guvenli-temizlik", "cop-kutusu", "s3")
+    os.makedirs(session, exist_ok=True)
+    run("trash", home1, path, *snap, session)
+    restored = run("restore", home2, session)
+    assert "atlandı" in restored.stderr or "Farklı" in restored.stderr
+    assert not os.path.exists(os.path.join(home2, "moved.txt"))
+scenario("restore different home skipped", s6)
+
+# 7. Hedef zaten varsa geri alma atlanır.
+def s7():
+    _, home, state = make_home()
+    path = os.path.join(home, "exists.txt")
+    write(path, b"exists")
+    snap = run("snapshot", home, path).stdout.strip().split("\t")
+    session = os.path.join(state, "guvenli-temizlik", "cop-kutusu", "s4")
+    os.makedirs(session, exist_ok=True)
+    run("trash", home, path, *snap, session)
+    write(path, b"new-file")
+    restored = run("restore", home, session)
+    assert "zaten var" in restored.stderr or "atlandı" in restored.stderr
+scenario("restore existing target skipped", s7)
+
+# 8. Snapshot sonrası değişen dosya trash'te reddedilir.
+def s8():
+    _, home, state = make_home()
+    path = os.path.join(home, "mutated.txt")
+    write(path, b"before")
+    snap = run("snapshot", home, path).stdout.strip().split("\t")
+    write(path, b"after-mutation")
+    session = os.path.join(state, "guvenli-temizlik", "cop-kutusu", "s5")
+    os.makedirs(session, exist_ok=True)
+    result = run("trash", home, path, *snap, session)
+    assert result.returncode != 0, "mutated file accepted"
+scenario("mutated file rejected", s8)
+
+# 9. Hardlink (nlink > 1) trash'te reddedilir.
+def s9():
+    _, home, state = make_home()
+    path = os.path.join(home, "hardlink.txt")
+    alias = os.path.join(home, "hardlink-alias.txt")
+    write(path, b"hardlinked")
+    os.link(path, alias)
+    snap = run("snapshot", home, path).stdout.strip().split("\t")
+    session = os.path.join(state, "guvenli-temizlik", "cop-kutusu", "s6")
+    os.makedirs(session, exist_ok=True)
+    result = run("trash", home, path, *snap, session)
+    assert result.returncode != 0, "hardlinked file accepted"
+scenario("hardlink rejected", s9)
+
+# 10. Uyumsuz keeper içeriği trash'te reddedilir.
+def s10():
+    _, home, state = make_home()
+    path = os.path.join(home, "candidate.txt")
+    keeper = os.path.join(home, "keeper.txt")
+    write(path, b"candidate")
+    write(keeper, b"different-keeper")
+    snap = run("snapshot", home, path).stdout.strip().split("\t")
+    session = os.path.join(state, "guvenli-temizlik", "cop-kutusu", "s7")
+    os.makedirs(session, exist_ok=True)
+    result = run("trash", home, path, *snap, session, keeper)
+    assert result.returncode != 0, "mismatched keeper accepted"
+scenario("mismatched keeper rejected", s10)
+
+if failures:
+    print("FAIL: güvenlik property testleri")
+    for failure in failures:
+        print(" - " + failure)
+    sys.exit(1)
+print(f"PASS: güvenlik property testleri ({scenario_count} senaryo)")
+PY
+then
+    echo "FAIL: güvenlik property testleri" >&2
+    exit 1
+fi
+echo "PASS: güvenlik property testleri (10 senaryo)" >&2
