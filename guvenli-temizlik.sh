@@ -13,6 +13,13 @@ JSON_FILE=""
 ONLY=""
 SKIP=""
 
+# --plan/--apply dosyaları. Plan modunda dup adımında ele alınan yollar büyük
+# dosya adımında yinelenmez: aksi hâlde --apply tutulacak kopyayı silebilirdi.
+PLAN_FILE=""
+APPLY_FILE=""
+PLAN_COUNT=0
+declare -A PLAN_DUP_PATHS=()
+
 # "100M", "512k", "10MB" ya da düz bayt ("1048576") değerini bayta çevirir.
 # Tam sayı kabul edilir; ondalık için bayt olarak yazılmalı (ör. 1500000000).
 parse_size() {
@@ -83,6 +90,11 @@ parse_step_list() {
 }
 
 step_wanted() {
+    # Plan modu yalnızca dosya adımlarını (dup, big) çalıştırır; diğer adımlar
+    # plana yazılamaz. Kural tek yerde durur, her adım kapısında yinelenmez.
+    if [[ -n $PLAN_FILE && $1 != dup && $1 != big ]]; then
+        return 1
+    fi
     if [[ -n $ONLY && " $ONLY " != *" $1 "* ]]; then
         return 1
     fi
@@ -97,14 +109,17 @@ step_wanted() {
 usage() {
     local fd=${1:-2}
     {
-        echo "Kullanım: $0 [--dry-run] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]"
+        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]"
         echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
         echo "  --min BOYUT       yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. 100M, 512k, 1048576)"
         echo "  --sadece ADIMLAR  yalnızca bu adımlar çalışır (virgül ya da boşlukla)"
         echo "  --atla ADIMLAR    bu adımlar sorulmadan geçilir"
         echo "  --json DOSYA      kuru çalıştırmada makinece okunabilir JSON raporu yazar (metin çıktıya dokunmaz)"
+        echo "  --plan DOSYA      adayları ve dosya özetlerini DOSYA'ya yazar; hiçbir şey silinmez"
+        echo "  --apply DOSYA     yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler"
         echo "  --help, --yardim  bu metni gösterir"
-        echo "  Gerçek mod onayları stdin'den okur; etkileşimli bir uçbirim (TTY) ister."
+        echo "  Etkileşimli mod onayları stdin'den okur; bir uçbirim (TTY) ister."
+        echo "  --dry-run, --plan ve --apply etkileşimsizdir; TTY istemez."
     } >&"$fd"
 }
 
@@ -157,6 +172,19 @@ parse_args() {
                 if [[ $opt == "--sadece" ]]; then ONLY=$value; else SKIP=$value; fi
                 continue
                 ;;
+            --plan | --apply)
+                if (( $# < 2 )); then
+                    echo "$1 için dosya yolu gerekli." >&2
+                    usage
+                    exit 1
+                fi
+                if [[ $1 == "--plan" ]]; then
+                    PLAN_FILE=$2
+                else
+                    APPLY_FILE=$2
+                fi
+                shift
+                ;;
             *)
                 echo "Bilinmeyen seçenek: $1" >&2
                 usage
@@ -167,6 +195,17 @@ parse_args() {
     done
 }
 parse_args "$@"
+
+# Plan yazma ile plan uygulama ayrı işlerdir; --dry-run ise hiçbir dosyaya
+# dokunmayan rapor modudur.
+if [[ -n $PLAN_FILE && -n $APPLY_FILE ]]; then
+    echo "--plan ve --apply birlikte kullanılamaz." >&2
+    exit 1
+fi
+if [[ $DRY_RUN -eq 1 && ( -n $PLAN_FILE || -n $APPLY_FILE ) ]]; then
+    echo "--dry-run, --plan ya da --apply ile birlikte kullanılamaz." >&2
+    exit 1
+fi
 
 if [[ $EUID -eq 0 ]]; then
     echo "Bu betiği sudo ile değil, normal kullanıcı olarak çalıştır." >&2
@@ -204,13 +243,49 @@ if [[ $HOME == */ ]]; then
     HOME=${HOME%/}
 fi
 
-# Gerçek moddaki onaylar stdin'den okunur. stdin bir uçbirim değilse (ör. cron,
-# </dev/null) hiçbir onay okunamaz ve tüm adımlar sessizce "Atlandı." olurdu;
-# kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata verilir.
-if [[ $DRY_RUN -eq 0 && ! -t 0 ]]; then
-    echo "Gerçek mod etkileşimli bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
-    echo "Etkileşimsiz kullanım için --dry-run ile çalıştır ya da betiği bir uçbirimde başlat." >&2
+# Etkileşimli moddaki onaylar stdin'den okunur. stdin bir uçbirim değilse (ör.
+# cron, </dev/null) hiçbir onay okunamaz ve tüm adımlar sessizce "Atlandı."
+# olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
+# verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez.
+if [[ $DRY_RUN -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && ! -t 0 ]]; then
+    echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
+    echo "Etkileşimsiz kullanım için --dry-run, --plan ya da --apply kullan." >&2
     exit 1
+fi
+
+# --- İsteğe bağlı yapılandırma dosyası ---------------------------------------
+# Öncelik: CLI > ortam değişkeni > yapılandırma dosyası > varsayılan.
+# Dosya: ${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf
+# Yalnızca bilinen anahtarlar okunur; ortamda zaten tanımlı değerler korunur.
+CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf"
+if [[ -r $CONFIG_FILE ]]; then
+    while IFS='=' read -r cfg_key cfg_value || [[ -n ${cfg_key:-} ]]; do
+        cfg_key=${cfg_key%%#*}
+        cfg_value=${cfg_value%%#*}
+        cfg_key=${cfg_key//[[:space:]]/}
+        cfg_value=${cfg_value#"${cfg_value%%[![:space:]]*}"}
+        cfg_value=${cfg_value%"${cfg_value##*[![:space:]]}"}
+        [[ -z $cfg_key ]] && continue
+        case $cfg_key in
+            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|SCAN_DEPTH|SCAN_TIMEOUT)
+                if [[ -z ${!cfg_key+x} ]]; then
+                    printf -v "$cfg_key" '%s' "$cfg_value"
+                fi
+                ;;
+        esac
+    done < "$CONFIG_FILE"
+fi
+
+# --- Eşzamanlı çalışmayı önleyen kilit ---------------------------------------
+# Aynı HOME üzerinde iki temizlik süreci tarama/silme yarışına girerdi.
+# flock varsa süreç başına tek örnek çalışır; yoksa sessizce atlanır.
+LOCK_FILE="${TMPDIR:-/tmp}/guvenli-temizlik-${UID:-$(id -u)}.lock"
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"$LOCK_FILE"
+    if ! flock -n 9; then
+        echo "Başka bir guvenli-temizlik süreci çalışıyor; eşzamanlı çalıştırma güvenli değil." >&2
+        exit 1
+    fi
 fi
 
 confirm() {
@@ -547,8 +622,8 @@ do_pycache() {
 # dizinler, .git, node_modules, __pycache__ ve sanal ortamlar hariç, en fazla
 # 5 dizin derinliği, en fazla 60 s. Çıktı: "boyut<TAB>değişiklik<TAB>yol".
 # Dönüş: 0 başarılı, 2 zaman aşımı. Sekme içeren adlar (NF != 3) elenir.
-SCAN_TIMEOUT=60
-SCAN_DEPTH=5
+SCAN_TIMEOUT=${SCAN_TIMEOUT:-60}
+SCAN_DEPTH=${SCAN_DEPTH:-5}
 # Eşikler ortam değişkeniyle ayarlanabilir; varsayılanlar değişmedi.
 MIN_FILE_BYTES=${MIN_FILE_BYTES:-10485760}
 BIG_LIST_LIMIT=${BIG_LIST_LIMIT:-15}
@@ -559,6 +634,37 @@ LOG_MAX_BYTES=${LOG_MAX_BYTES:-1048576}
 # ayarlanabilir bir eşik değildir (normal çalıştırmada tarama eşiği 10 MB olduğundan
 # buradaki dal pratikte yalnızca düşük eşikle test edilir).
 SAMPLE_BYTES=65536
+
+# --- Ayar doğrulaması -------------------------------------------------------
+# Değerler ortam değişkeninden ya da yapılandırma dosyasından gelebilir. Sayısal
+# olmayan bir değer sessizce tehlikeli davranışa dönüşürdü: MIN_FILE_BYTES=abc
+# awk karşılaştırmasında 0 sayılıp TÜM dosyaları listeler, SCAN_TIMEOUT=abc ise
+# timeout'u hata verdirip taramayı "başarısız" gösterirdi. Aralık yalnızca
+# anlamlı olduğu ayarlarda verilir; bayt eşiklerinde alt sınır zaten 0'dır.
+require_int_setting() {
+    local name=$1 value=$2 min=${3:-} max=${4:-} number
+    if [[ ! $value =~ ^[0-9]{1,15}$ ]]; then
+        printf '%s tam sayı olmalı (şu an: "%s").\n' "$name" "$value" >&2
+        return 1
+    fi
+    [[ -n $min ]] || return 0
+    number=$((10#$value))
+    if (( number < min || number > max )); then
+        printf '%s %s ile %s arasında olmalı (şu an: %s).\n' "$name" "$min" "$max" "$value" >&2
+        return 1
+    fi
+}
+
+SETTINGS_OK=1
+require_int_setting MIN_FILE_BYTES "$MIN_FILE_BYTES" || SETTINGS_OK=0
+require_int_setting BIG_LIST_LIMIT "$BIG_LIST_LIMIT" 1 100000 || SETTINGS_OK=0
+require_int_setting LOG_MAX_BYTES "$LOG_MAX_BYTES" || SETTINGS_OK=0
+require_int_setting SCAN_DEPTH "$SCAN_DEPTH" 0 64 || SETTINGS_OK=0
+require_int_setting SCAN_TIMEOUT "$SCAN_TIMEOUT" 1 86400 || SETTINGS_OK=0
+if (( SETTINGS_OK == 0 )); then
+    echo "Ayar hatası: yukarıdaki değerleri düzeltip tekrar dene (kaynak: ortam değişkeni ya da $CONFIG_FILE)." >&2
+    exit 1
+fi
 
 home_files() {
     if [[ -z ${HOME:-} || ! -d $HOME ]]; then
@@ -574,6 +680,10 @@ home_files() {
         -printf '%s\t%T@\t%p\n' 2>/dev/null) || rc=$?
     if (( rc == 124 )); then
         return 2
+    fi
+    if (( rc != 0 )); then
+        printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" 'NF == 3 && $1 >= min { print }'
+        return 3
     fi
     printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" 'NF == 3 && $1 >= min { print }'
 }
@@ -602,10 +712,58 @@ remove_selected_home_file() {
     fi
 }
 
+require_safe_delete_runtime() {
+    if (( DRY_RUN == 1 )); then
+        return 0
+    fi
+    if ! command -v python3 >/dev/null 2>&1 || ! python3 --version >/dev/null 2>&1; then
+        echo "Bu adım için çalışır durumda Python 3 gerekli (dosya özeti ve güvenli silme); Python 3'ü kurup tekrar dene." >&2
+        return 1
+    fi
+    if [[ ! -f $SAFE_DELETE_HELPER || ! -r $SAFE_DELETE_HELPER ]]; then
+        echo "Güvenli silme yardımcısı bulunamadı veya okunamıyor: $SAFE_DELETE_HELPER" >&2
+        echo "guvenli-temizlik-safe-delete.py dosyasını guvenli-temizlik.sh ile aynı dizine koy." >&2
+        return 1
+    fi
+}
+
+# --- Plan dosyası ----------------------------------------------------------
+# --plan adayları ve dosya özetlerini sekmeyle ayrılmış satırlar hâlinde yazar:
+#   home<TAB><ev dizini>       (--apply sırasında HOME ile karşılaştırılır)
+#   created<TAB><zaman>
+#   dup<TAB><tutulacak><TAB><yol><TAB><dosya özeti>
+#   big<TAB>-<TAB><yol><TAB><dosya özeti>
+# Dosya özeti güvenli silme yardımcısının "snapshot" çıktısıdır: HOME aygıt/inode,
+# boyut, aygıt/inode, mtime, ctime ve bağlantı sayısı. --apply bu özetle "hâlâ
+# değişmemiş mi?" kontrolünü yapar; eskimiş ya da elle düzenlenmiş satırlar
+# eşleşmez ve o yol silinmez.
+plan_begin() {
+    (
+        umask 077
+        {
+            printf '# guvenli-temizlik plan v1\n'
+            printf 'home\t%s\n' "$HOME"
+            printf 'created\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+        } >"$PLAN_FILE"
+    )
+}
+
+plan_add() {
+    local step=$1 keeper=$2 path=$3 snapshot=$4
+    local -a fields=()
+    IFS=$'\t' read -r -a fields <<<"$snapshot"
+    if (( ${#fields[@]} != 8 )); then
+        echo "Dosya özeti beklenen biçimde değil, plana yazılmadı: $path" >&2
+        return 1
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$step" "$keeper" "$path" "$snapshot" >>"$PLAN_FILE" || return 1
+    PLAN_COUNT=$((PLAN_COUNT + 1))
+}
+
 # Tarama sonucu ana kabukta bir kez saklanır, iki adım aynı anlık görüntüyü
 # kullanır. Komut ikamesi alt kabukta çalıştığı için dolum ana kabukta yapılır.
 SCAN_FILES=""
-SCAN_STATUS=-1  # -1: henüz taranmadı, aksi hâlde home_files çıkış kodu
+SCAN_STATUS=-1  # -1: not run, 0: complete, 2: timed out, 3: failed with possible partial output
 
 scan_home_files() {
     if (( SCAN_STATUS < 0 )); then
@@ -623,18 +781,21 @@ scan_home_files() {
 scan_status_text() {
     case ${SCAN_STATUS:-0} in
         0) echo "tamamlandı" ;;
-        2) echo "zaman aşımı (kısmi sonuç)" ;;
-        *) echo "hata (kısmi sonuç)" ;;
+        2) echo "zaman aşımı; sonuçlar kısmi olabilir" ;;
+        *) echo "tarama başarısız; sonuçlar kısmi olabilir" ;;
     esac
 }
 
 # Tarama kapsamını ve sınırlarını tek satırda özetler; kullanıcı yanlış güven
 # duymasın diye eksik kalan noktalar açıkça söylenir.
 scan_scope_note() {
-    echo "  Tarama kapsamı: ev dizini, en fazla $SCAN_DEPTH derinlik, $SCAN_TIMEOUT s sınır."
-    echo "  Dışarıda: gizli dizinler, .git, node_modules, sanal ortamlar (.venv/venv), __pycache__."
+    echo "  Tarama kapsamı: HOME altında normal dosyalar; aynı dosya sistemi, en fazla $SCAN_DEPTH dizin derinliği, $SCAN_TIMEOUT s sınır."
+    echo "  Boyut eşiği: en az $(human_bytes "$MIN_FILE_BYTES"); daha küçük dosyalar taramaya dahil değil."
+    echo "  Dışarıda: gizli yollar, .git, node_modules, __pycache__, .venv/venv ve diğer dosya sistemleri."
+    echo "  Sekme veya satır sonu içeren dosya adları sonuç biçimi nedeniyle atlanır."
+    echo "  Tarama durumu: ${SCAN_STATUS_TEXT:-$(scan_status_text)}."
     if (( SCAN_STATUS != 0 )); then
-        echo "  UYARI: tarama ${SCAN_STATUS_TEXT:-$(scan_status_text)} ile bitti; sonuçlar eksik olabilir."
+        echo "  UYARI: eksik sonuçlarla dosya listelenmez veya silinmez."
     fi
 }
 
@@ -649,8 +810,8 @@ scan_scope_note() {
 dup_groups() {
     local files sized rc=0
     files=$(scan_home_files) || rc=$?
-    if (( rc == 2 )); then
-        return 2
+    if (( rc != 0 )); then
+        return "$rc"
     fi
     if [[ -z $files ]]; then
         return 0
@@ -714,6 +875,11 @@ dup_groups() {
 # Her grup için ayrı onay ister; kuru çalıştırmada yalnızca listeler.
 dup_prune() {
     local groups rc=0
+    if ! require_safe_delete_runtime; then
+        FAILED_COUNT=$((FAILED_COUNT + 1))
+        RESULTS+=("Birebir aynı dosyalar|başarısız (güvenli silme gereksinimi eksik)")
+        return 0
+    fi
     # Tarama burada (ana kabukta) doldurulur; 9. adım yeniden taramaz.
     scan_home_files >/dev/null || true
     scan_scope_note
@@ -725,13 +891,17 @@ dup_prune() {
         return 0
     fi
     if (( rc != 0 )); then
-        echo "  Kopya taraması yapılamadı."
-        FAILED_COUNT=$((FAILED_COUNT + 1))
-        RESULTS+=("Birebir aynı dosyalar|başarısız (tarama hatası)")
+        echo "  Ev dizini taraması başarısız oldu; eksik sonuçlarla kopyalar işlenmedi."
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("Birebir aynı dosyalar|atlandı (tarama hatası)")
         return 0
     fi
     if [[ -z $groups ]]; then
-        echo "  Birebir aynı dosya bulunamadı."
+        if [[ -z $SCAN_FILES ]]; then
+            echo "  Tarama kapsamı ve boyut eşiği içinde uygun dosya bulunamadı."
+        else
+            echo "  Birebir aynı dosya bulunamadı."
+        fi
         RESULTS+=("Birebir aynı dosyalar|kopya bulunamadı")
         return 0
     fi
@@ -803,6 +973,20 @@ dup_prune() {
             continue
         fi
 
+        # Plan modu: onay sorulmaz, hiçbir şey silinmez. Adaylar ve dosya özetleri
+        # plana yazılır; aynı yollar büyük dosya adımında yinelenmez.
+        if [[ -n $PLAN_FILE ]]; then
+            PLAN_DUP_PATHS["$keep"]=1
+            for i in "${!rest_list[@]}"; do
+                PLAN_DUP_PATHS["${rest_list[i]}"]=1
+                if ! plan_add dup "$keep" "${rest_list[i]}" "${rest_snapshots[i]}"; then
+                    echo "Plan dosyasına yazılamadı: $PLAN_FILE" >&2
+                    exit 1
+                fi
+            done
+            continue
+        fi
+
         if confirm "Bu gruptaki $(( ${#rest_list[@]} )) kopyayı silip yukarıdakini tutayım mı?"; then
             deleted_here=0
             for i in "${!rest_list[@]}"; do
@@ -840,10 +1024,19 @@ dup_prune() {
             <(printf '%s\n' "${pruned_paths[@]}") <(printf '%s\n' "$SCAN_FILES"))
     fi
 
+    if [[ -n $PLAN_FILE ]]; then
+        if (( groups_seen == 0 )); then
+            echo "  Plana yazılacak kopya bulunamadı."
+        fi
+        SUMMARY+=("Birebir aynı dosyalar ($groups_seen grup)|$(human_bytes "$potential")")
+        TOTAL_BYTES=$((TOTAL_BYTES + potential))
+        return 0
+    fi
+
     if [[ $DRY_RUN -eq 1 ]]; then
         SUMMARY+=("Birebir aynı dosyalar ($groups_seen grup)|$(human_bytes "$potential")")
-    SUMMARY_BYTES+=("$potential")
-    JSON_ENTRIES+=("{\"name\":\"Birebir aynı dosyalar\",\"estimate_bytes\":$potential,\"estimate\":\"$(human_bytes "$potential")\"}")
+        SUMMARY_BYTES+=("$potential")
+        JSON_ENTRIES+=("{\"name\":\"Birebir aynı dosyalar\",\"estimate_bytes\":$potential,\"estimate\":\"$(human_bytes "$potential")\"}")
         TOTAL_BYTES=$((TOTAL_BYTES + potential))
         return 0
     fi
@@ -865,8 +1058,8 @@ dup_prune() {
 big_file_list() {
     local files rc=0
     files=$(scan_home_files) || rc=$?
-    if (( rc == 2 )); then
-        return 2
+    if (( rc != 0 )); then
+        return "$rc"
     fi
     if [[ -z $files ]]; then
         return 0
@@ -877,6 +1070,11 @@ big_file_list() {
 
 report_big_files() {
     local list rc=0
+    if ! require_safe_delete_runtime; then
+        FAILED_COUNT=$((FAILED_COUNT + 1))
+        RESULTS+=("Büyük dosyalar|başarısız (güvenli silme gereksinimi eksik)")
+        return 0
+    fi
     scan_home_files >/dev/null || true
     scan_scope_note
     list=$(big_file_list) || rc=$?
@@ -884,6 +1082,12 @@ report_big_files() {
         echo "  Tarama ${SCAN_TIMEOUT} saniyede tamamlanmadı; liste gösterilmedi."
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
         RESULTS+=("Büyük dosyalar|atlandı (tarama süresi aşıldı)")
+        return 0
+    fi
+    if (( rc != 0 )); then
+        echo "  Ev dizini taraması başarısız oldu; eksik sonuçlarla dosyalar listelenmedi."
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("Büyük dosyalar|atlandı (tarama hatası)")
         return 0
     fi
     if [[ -z $list ]]; then
@@ -894,7 +1098,7 @@ report_big_files() {
 
     local -a sizes=() paths=() snapshots=()
     local size path snapshot snap_home_device snap_home_inode snap_size snap_device snap_inode
-    local snap_mtime snap_ctime snap_links
+    local snap_mtime snap_ctime snap_links written=0 written_bytes=0
     while IFS=$'\t' read -r size path; do
         if [[ -z $path ]]; then
             continue
@@ -925,6 +1129,29 @@ report_big_files() {
         total=$((total + ${sizes[i]}))
         printf '  %2d) %10s  %s\n' "$((i + 1))" "$(human_bytes "${sizes[i]}")" "${paths[i]}"
     done
+
+    # Plan modu: listedeki adaylar plana yazılır. dup adımında ele alınan yollar
+    # (tutulacak kopya ve silinecek eşleri) burada yinelenmez.
+    if [[ -n $PLAN_FILE ]]; then
+        for i in "${!paths[@]}"; do
+            if [[ -n ${PLAN_DUP_PATHS["${paths[i]}"]:-} ]]; then
+                printf '  Kopya adımında ele alındığı için plana yazılmadı: %s\n' "${paths[i]}"
+                continue
+            fi
+            if ! plan_add big - "${paths[i]}" "${snapshots[i]}"; then
+                echo "Plan dosyasına yazılamadı: $PLAN_FILE" >&2
+                exit 1
+            fi
+            written=$((written + 1))
+            written_bytes=$((written_bytes + ${sizes[i]}))
+        done
+        printf '  Liste toplamı: %s; %s dosya plan dosyasına yazıldı.\n' \
+            "$(human_bytes "$total")" "$written"
+        SUMMARY+=("Büyük dosyalar (${written} dosya)|$(human_bytes "$written_bytes")")
+        TOTAL_BYTES=$((TOTAL_BYTES + written_bytes))
+        return 0
+    fi
+
     echo "  Liste toplamı: $(human_bytes "$total"); bu adım yalnızca bilgi verir."
 
     if [[ $DRY_RUN -eq 1 ]]; then
@@ -934,11 +1161,14 @@ report_big_files() {
     fi
 
     local answer="" token idx
-    local -a selected=()
+    local -a selected=() tokens=()
     local -A picked=()
     printf "  Silmek için numara(lar), örn. 1,3 (hiçbiri için Enter): "
     IFS= read -r answer || answer=""
-    for token in ${answer/,/ }; do
+    # Virgül de ayırıcıdır: yalnızca boşluğa göre bölmek "1,3,5" girdisini tek
+    # parça sayar ve seçilen dosyalar sessizce atlanırdı.
+    IFS=$' \t,' read -ra tokens <<<"$answer"
+    for token in "${tokens[@]}"; do
         if [[ ! $token =~ ^[0-9]+$ ]]; then
             echo "  Geçersiz numara, atlandı: $token"
             continue
@@ -1143,7 +1373,7 @@ skip_step() {
     local label
     label=$(step_label "$1")
     SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
-    if [[ $DRY_RUN -eq 1 ]]; then
+    if [[ $DRY_RUN -eq 1 || -n $PLAN_FILE ]]; then
         SUMMARY+=("$label|seçilmedi")
         SUMMARY_BYTES+=("0")
         JSON_ENTRIES+=("{\"name\":\"$label\",\"estimate_bytes\":0,\"estimate\":\"seçilmedi\"}")
@@ -1334,8 +1564,143 @@ do_docker() {
     docker builder prune -f --filter 'until=168h'
 }
 
+# --- Plan uygulama ---------------------------------------------------------
+# --apply yalnızca plan dosyasındaki yolları işler. Her yol silinmeden hemen önce
+# plan özetiyle yeniden karşılaştırılır: plan yazıldıktan sonra değişmiş,
+# taşınmış ya da silinmiş yollar atlanır. Son karar güvenli silme yardımcısında
+# verilir; kontrol ile silme arasında dosya değişirse de silinmez.
+apply_plan() {
+    local file=$1
+    if [[ ! -r $file ]]; then
+        echo "Plan dosyası okunamıyor: $file" >&2
+        return 1
+    fi
+    local plan_home
+    plan_home=$(LC_ALL=C awk -F'\t' '$1 == "home" { print $2; exit }' "$file")
+    if [[ -z $plan_home ]]; then
+        echo "Plan dosyası geçersiz: 'home' satırı yok ($file)." >&2
+        return 1
+    fi
+    if [[ $plan_home != "$HOME" ]]; then
+        echo "Plan başka bir ev dizini için yazılmış: $plan_home (şu anki HOME: $HOME)." >&2
+        return 1
+    fi
+    if ! require_safe_delete_runtime; then
+        return 1
+    fi
+
+    # Aynı planda tutulacak dosya olarak geçen bir yol big satırında ayrıca
+    # silinemez: dup satırı o dosyayı korumak için vardır.
+    local -A keepers=()
+    local keeper_path
+    while IFS= read -r keeper_path; do
+        if [[ -n $keeper_path ]]; then
+            keepers["$keeper_path"]=1
+        fi
+    done < <(LC_ALL=C awk -F'\t' '$1 == "dup" { print $2 }' "$file")
+
+    setup_log
+    log_line "=== Plan uygulanıyor: $file ==="
+    section "PLAN UYGULANMASI"
+    printf '  Plan dosyası: %s\n' "$file"
+    echo "  Yalnızca plandaki yollar işlenir; her yol silinmeden hemen önce yeniden doğrulanır."
+
+    local line step keeper path snapshot current keeper_arg f
+    local -a fields=()
+    local planned=0 deleted=0 skipped=0 failed=0 deleted_bytes=0 invalid
+    while IFS= read -r line; do
+        case $line in
+            "" | "#"*) continue ;;
+            "home"$'\t'* | "created"$'\t'*) continue ;;
+        esac
+        # Satır: <adım> <tutulacak> <yol> <8 alanlı dosya özeti>. Son alan,
+        # aradaki sekmelerle birlikte tek parça olarak okunur.
+        IFS=$'\t' read -r step keeper path snapshot <<<"$line"
+        IFS=$'\t' read -r -a fields <<<"$snapshot"
+        invalid=0
+        if (( ${#fields[@]} != 8 )); then
+            invalid=1
+        fi
+        for f in "${fields[@]}"; do
+            [[ $f =~ ^[0-9]+$ ]] || invalid=1
+        done
+        if [[ ! $step =~ ^(dup|big)$ || -z $path ]] || (( invalid )); then
+            printf '  Geçersiz plan satırı, atlandı: %s\n' "$line" >&2
+            failed=$((failed + 1))
+            continue
+        fi
+        planned=$((planned + 1))
+        if [[ $path != "$HOME"/* ]]; then
+            printf '  Ev dizini dışında, silinmedi: %s\n' "$path"
+            skipped=$((skipped + 1))
+            continue
+        fi
+        keeper_arg=""
+        if [[ $keeper != "-" ]]; then
+            if [[ $keeper != "$HOME"/* ]]; then
+                printf '  Tutulacak dosya ev dizini dışında, silinmedi: %s\n' "$path"
+                skipped=$((skipped + 1))
+                continue
+            fi
+            keeper_arg=$keeper
+        elif [[ $step == "dup" ]]; then
+            printf '  Plan satırında tutulacak dosya yok, silinmedi: %s\n' "$path"
+            skipped=$((skipped + 1))
+            continue
+        fi
+        if [[ $step == "big" && -n ${keepers["$path"]:-} ]]; then
+            printf '  Aynı planda tutulacak dosya olarak geçiyor, silinmedi: %s\n' "$path"
+            skipped=$((skipped + 1))
+            continue
+        fi
+        if ! current=$(snapshot_home_file "$path"); then
+            printf '  Artık doğrulanamıyor (silinmiş ya da erişilemiyor), silinmedi: %s\n' "$path"
+            skipped=$((skipped + 1))
+            continue
+        fi
+        if [[ $current != "$snapshot" ]]; then
+            printf '  Plandan sonra değişmiş, silinmedi: %s\n' "$path"
+            skipped=$((skipped + 1))
+            log_line "plan: plandan sonra değişmiş, silinmedi: $path"
+            continue
+        fi
+        if remove_selected_home_file "$path" "${fields[@]}" "$keeper_arg"; then
+            printf '  Silindi: %s\n' "$path"
+            deleted=$((deleted + 1))
+            deleted_bytes=$((deleted_bytes + 10#${fields[2]}))
+            log_line "plan: silindi: $path ($(human_bytes "${fields[2]}"))"
+        else
+            printf '  Silinemedi: %s\n' "$path" >&2
+            failed=$((failed + 1))
+            log_line "plan: silinemedi: $path"
+        fi
+    done < "$file"
+
+    echo
+    if (( deleted > 0 )); then
+        printf '  Silinen: %s dosya (%s)\n' "$deleted" "$(human_bytes "$deleted_bytes")"
+    else
+        echo "  Silinen dosya yok."
+    fi
+    printf '  Plandaki satır: %s, atlanan: %s, başarısız: %s\n' "$planned" "$skipped" "$failed"
+    echo "  Not: plandan sonra değişmiş ya da doğrulanamayan yollar silinmez."
+    log_line "=== Plan özeti: silinen $deleted, atlanan $skipped, başarısız $failed ==="
+    if (( failed > 0 )); then
+        echo "Plan uygulanırken bazı satırlar işlenemedi (başarısız: $failed); çıkış kodu 1." >&2
+        return 1
+    fi
+    return 0
+}
+
 # --- Çalıştırma ------------------------------------------------------------
 check_dependencies
+
+# --apply yalnızca plan dosyasındaki yolları işler; tarama, ölçüm ve onay
+# adımları çalışmaz.
+if [[ -n $APPLY_FILE ]]; then
+    apply_plan "$APPLY_FILE" || exit 1
+    exit 0
+fi
 
 section "TEMİZLİK ÖNCESİ DİSK DURUMU"
 df -h / || echo "Disk durumu okunamadı."
@@ -1363,6 +1728,17 @@ else
     # Seçenekler de günlüğe yazılır: sonradan "hangi ayarlarla çalıştı?" sorusu
     # yalnızca günlükten yanıtlanabilsin.
     log_line "Seçenekler: --min=${MIN_BYTES} bayt, --sadece=${ONLY:-yok}, --atla=${SKIP:-yok}, argümanlar: ${*:-yok}"
+fi
+
+if [[ -n $PLAN_FILE ]]; then
+    if ! plan_begin; then
+        echo "Plan dosyası yazılamadı: $PLAN_FILE" >&2
+        exit 1
+    fi
+    echo
+    echo "PLAN MODU: hiçbir dosya silinmez; adaylar ve dosya özetleri $PLAN_FILE dosyasına yazılır."
+    echo "Plan modunda yalnızca dosya adımları (dup, big) çalışır; diğer adımlar plana yazılamaz."
+    echo "DİKKAT: büyük dosya adımındaki tüm adaylar plana yazılır; --apply bunların hepsini siler."
 fi
 
 if [[ -n $ONLY ]]; then echo "Adım seçimi (--sadece): $ONLY"; fi
@@ -1500,7 +1876,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
     echo
     if [[ -n $JSON_FILE ]]; then
         {
-            printf '{\n  "total_bytes": %s,\n  "total": "%s",\n  "steps": [\n' "$TOTAL_BYTES" "$(human_bytes "$TOTAL_BYTES")"
+            printf '{\n  "schema_version": 1,\n  "total_bytes": %s,\n  "total": "%s",\n  "steps": [\n' "$TOTAL_BYTES" "$(human_bytes "$TOTAL_BYTES")"
             first=1
             for entry in "${JSON_ENTRIES[@]}"; do
                 if (( first )); then first=0; else printf ',\n'; fi
@@ -1511,6 +1887,19 @@ if [[ $DRY_RUN -eq 1 ]]; then
         echo "JSON raporu yazıldı: $JSON_FILE"
     fi
     echo "Hiçbir dosya silinmedi. Gerçek temizlik için --dry-run olmadan çalıştır."
+elif [[ -n $PLAN_FILE ]]; then
+    section "PLAN ÖZETİ"
+
+    print_table "ADIM" "PLANLANAN" "${SUMMARY[@]}"
+    echo
+    printf '  Plan dosyası: %s\n' "$PLAN_FILE"
+    printf '  Plandaki aday: %s dosya, toplam %s\n' "$PLAN_COUNT" "$(human_bytes "$TOTAL_BYTES")"
+    echo "  Hiçbir dosya silinmedi; plan modu yalnızca adayları ve dosya özetlerini yazar."
+    if (( PLAN_COUNT == 0 )); then
+        echo "  Plana yazılacak aday bulunamadı."
+    else
+        printf '  Uygulamak için: %s --apply %q\n' "$0" "$PLAN_FILE"
+    fi
 else
     section "TEMİZLİK SONRASI"
 

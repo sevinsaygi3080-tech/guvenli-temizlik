@@ -1,0 +1,130 @@
+# Güvenli Temizlik (Safe Disk Cleanup)
+
+Türkçe, güvenli ve öngörülebilir bir Linux disk temizlik betiği ve ona eşlik
+eden test betikleri.
+
+## Gereksinimler
+
+- GNU/Linux, Bash 4 veya üzeri, GNU findutils/coreutils, `awk`, `sed` ve
+  `grep`.
+- Etkileşimli modda ve `--plan`/`--apply` ile `dup` ve `big` adımlarının dosya
+  özeti alabilmesi ve dosya silebilmesi için Python 3 ve
+  `guvenli-temizlik-safe-delete.py` yardımcısı ana betikle aynı dizinde olmalı.
+  Bu adımlar çalışmadan önce ikisi de kontrol edilir; eksik gereksinim halinde
+  açık hata verilir ve hiçbir dosya silinmez. `--dry-run` bu gereksinimi istemez.
+- `journalctl`, `systemd-tmpfiles`, `sudo`, `npm` ve `docker` yalnızca ilgili
+  sistem temizliği adımlarında kullanılır.
+
+## Dosyalar
+
+- `guvenli-temizlik.sh` — ana temizlik betiği.
+- `guvenli-temizlik-safe-delete.py` — ev dizinindeki dosyaları güvenli biçimde
+  (yeniden doğrulayarak) silen Python yardımcı.
+- `guvenli-temizlik-test.sh` — ana betiğin birim/entegrasyon testleri.
+- `guvenli-temizlik-docker-test.sh` — Docker ölçüm fonksiyonunun fixture testleri.
+
+## Kullanım
+
+```bash
+./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
+```
+
+- `--dry-run` — hiçbir şey silinmez, tahmini kazanç raporlanır.
+- `--plan DOSYA` — adayları ve dosya özetlerini DOSYA'ya yazar; hiçbir şey silinmez, TTY gerekmez.
+- `--apply DOSYA` — yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler; TTY gerekmez.
+- `--min BOYUT` — yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. `100M`, `512k`, `1048576`).
+- `--sadece ADIMLAR` — yalnızca bu adımlar çalışır (virgül ya da boşlukla).
+- `--atla ADIMLAR` — bu adımlar atlanır.
+- `--json DOSYA` — kuru çalıştırmada makinece okunabilir JSON raporu yazar.
+- `--help`, `--yardim` — yardım metnini stdout'a yazar (çıkış 0).
+
+Adım adları: `apt`, `journal`, `tmpfiles`, `npm`, `docker`, `pip`, `pycache`,
+`dup`, `big`.
+
+Etkileşimli mod onayları stdin'den okunur ve bir uçbirim (TTY) ister; `--dry-run`,
+`--plan` ve `--apply` TTY istemez.
+
+## Plan / uygula
+
+```bash
+./guvenli-temizlik.sh --plan /tmp/temizlik.plani   # adayları yaz, hiçbir şey silme
+$EDITOR /tmp/temizlik.plani                         # planı gözden geçir
+./guvenli-temizlik.sh --apply /tmp/temizlik.plani  # yalnızca değişmemiş yolları sil
+```
+
+- `--plan` yalnızca dosya yolu üreten adımları (`dup`, `big`) çalıştırır; her
+  adayın yolu ve dosya özeti (HOME aygıt/inode, boyut, aygıt, inode, mtime,
+  ctime, bağlantı sayısı) plana yazılır. Plan dosyası `0600` izinleriyle
+  oluşturulur; diğer adımlar (apt, journal, tmpfiles, npm, docker, pip,
+  pycache) plana yazılamaz ve plan modunda çalışmaz.
+- `--apply` planı yalnızca aynı ev dizini için kabul eder (`home` satırı `HOME`
+  ile eşleşmeli). Her yol silinmeden hemen önce plan özetiyle karşılaştırılır;
+  plan yazıldıktan sonra değişmiş, taşınmış ya da silinmiş yollar atlanır. Son
+  karar güvenli silme yardımcısında verilir.
+- `dup` adımında tutulacak dosya `big` adımında aday olarak yinelenmez; elle
+  düzenlenmiş bir planda aynı yol hem tutulan hem silinecek olarak geçiyorsa
+  `--apply` o yolu silmez.
+- `big` adımında listedeki **tüm** adaylar plana yazılır ve `--apply` bunların
+  hepsini siler; planı uygulamadan önce gözden geçir. Kapsamı değiştirmek için
+  planı `--sadece`/`--atla` ile yeniden üret.
+- Plan biçimi sekmeyle ayrılmıştır ve elle düzenlemek için tasarlanmamıştır;
+  değiştirilen satırların özeti eşleşmeyeceği için o yollar silinmez.
+
+## Güvenlik
+
+- Tarayıcı profillerine, şifrelere, çerezlere, oturumlara ve tarayıcı verilerine
+  dokunmaz; proje dosyaları, Docker imajları ve sanal ortamlar korunur.
+- `HOME` boş, göreli, kök (`/`) ya da var olmayan bir dizin ise betik durur.
+- `HOME` sondaki `/` karakteri normalleştirilir.
+- sudo gerektiren adımlar (`apt`, `journal`, `tmpfiles`) sudo yoksa açık bir
+  mesajla başarısız olur.
+- Ev dizini dosyaları silinmeden önce Python yardımcısıyla yeniden doğrulanır:
+  boyut, aygıt, inode, mtime, ctime, bağlantı sayısı ve (birebir aynı dosyalarda)
+  içerik karşılaştırılır; sembolik bağlantıya dönüştürülmüş ya da taşınmış
+  hedefler silinmez.
+- Sinyaller (SIGINT/SIGTERM) yakalanır; hangi adımda kesildiği raporlanır.
+
+## Ortam değişkenleri
+
+- `MIN_FILE_BYTES` — büyük dosya eşiği (varsayılan 10485760).
+- `BIG_LIST_LIMIT` — listelenecek büyük dosya sayısı (varsayılan 15).
+- `LOG_MAX_BYTES` — günlük döndürme eşiği (varsayılan 1048576).
+- `SCAN_TIMEOUT`, `SCAN_DEPTH` — tarama sınırları.
+
+`SAMPLE_BYTES` sabittir (65536).
+
+Ayarlar çalışma başlamadan doğrulanır: tam sayı olmayan ya da aralık dışı bir
+değer (ör. `MIN_FILE_BYTES=abc`, `BIG_LIST_LIMIT=0`) açık hata verip betiği
+durdurur. `MIN_FILE_BYTES` ve `LOG_MAX_BYTES` negatif olamaz (en çok 15 hane);
+`BIG_LIST_LIMIT` 1–100000, `SCAN_DEPTH` 0–64, `SCAN_TIMEOUT` 1–86400.
+
+## Günlük
+
+`$XDG_STATE_HOME/guvenli-temizlik/temizlik.log` (varsayılan
+`~/.local/state/...`). 1 MiB'ı geçince tek yedek (`temizlik.log.1`) olarak
+döndürülür. Seçenekler de günlüğe yazılır.
+
+## Yapılandırma
+
+İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
+anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES,
+SCAN_DEPTH, SCAN_TIMEOUT). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
+
+## Eşzamanlı Çalışma
+
+Aynı kullanıcı için aynı anda yalnızca bir süreç çalışır (flock). İkincisi açık
+mesajla çıkar.
+
+## Testler
+
+```bash
+bash -n guvenli-temizlik.sh guvenli-temizlik-test.sh guvenli-temizlik-docker-test.sh
+bash ./guvenli-temizlik-test.sh
+bash ./guvenli-temizlik-docker-test.sh
+```
+
+Testler için de Python 3, GNU/Linux araçları ve util-linux `script` gerekir.
+Test betikleri gerçek `$HOME`'a dokunmaz; geçici HOME ve stub PATH kullanır.
+Gerçek mod testleri bir PTY (`script`) içinde çalıştırılır. `unshare` varsa
+root-koruması testi de denenir; kullanıcı ad alanları kullanılamıyorsa bu test
+atlanır.

@@ -39,10 +39,11 @@ TEST_HOME="$(mktemp -d)"
 TEST_STATE="$TEST_HOME/.local/state"
 mkdir -p "$TEST_STATE/guvenli-temizlik"
 
-# Stub home_files: exit 124 verir → home_files "timeout" olarak algılar ve exit 2 döndürür
+# Stub home_files: testler SCAN_STUB_STATUS ve SCAN_STUB_OUTPUT ile sonucu ayarlar.
 cat > "$TEST_HOME/stub-home-files" <<'STUBEOF'
 #!/usr/bin/env bash
-exit 124
+printf '%s' "${SCAN_STUB_OUTPUT:-}"
+exit "${SCAN_STUB_STATUS:-124}"
 STUBEOF
 chmod +x "$TEST_HOME/stub-home-files"
 
@@ -62,7 +63,16 @@ cat > "$TEST_HOME/stub-bin/df" <<'STUBEOF'
 printf 'Dosya sistemi  Boyut  Dolu   Boş Kullanım%% Bağlanılan yer\n'
 printf '/dev/stub        100G   50G   50G       50%% /\n'
 STUBEOF
-chmod +x "$TEST_HOME/stub-bin/docker" "$TEST_HOME/stub-bin/df"
+cat > "$TEST_HOME/stub-bin/du" <<'STUBEOF'
+#!/bin/sh
+for a in "$@"; do
+    case "$a" in
+        *apt/archives*) printf '12345678\t%s\n' "$a"; exit 0 ;;
+    esac
+done
+exec /usr/bin/du "$@"
+STUBEOF
+chmod +x "$TEST_HOME/stub-bin/docker" "$TEST_HOME/stub-bin/df" "$TEST_HOME/stub-bin/du"
 export PATH="$TEST_HOME/stub-bin:$PATH"
 
 # Gerçek mod etkileşimli bir uçbirim (TTY) ister: stdin bir uçbirim değilse betik
@@ -83,13 +93,14 @@ run_real() {
 
 # Kopya ve değiştir: home_files içindeki timeout find çağrısını stub-home-files çağrısına dönüştür
 cp "$SRC" "$TEST_HOME/guvenli-temizlik.sh"
+cp "$SAFE_DELETE" "$TEST_HOME/guvenli-temizlik-safe-delete.py"
 sed -i "s|timeout \"\$SCAN_TIMEOUT\" find|\"$TEST_HOME/stub-home-files\"|g" "$TEST_HOME/guvenli-temizlik.sh"
 
 # Test çıktısını üç dosyaya ayır; cleanup ile temizlenecek
 OUT1=$(mktemp)
 OUT2=$(mktemp)
 OUT3=$(mktemp)
-trap 'rm -f "$OUT1" "$OUT2" "$OUT3"; rm -rf "$TEST_HOME"' EXIT
+trap 'rm -f "$OUT1" "$OUT2" "$OUT3"; rm -rf "$TEST_HOME" "$REAL_HOME" "$REAL_OUT"' EXIT
 
 export HOME="$TEST_HOME"
 export XDG_STATE_HOME="$TEST_STATE"
@@ -191,6 +202,89 @@ else
     printf '%s\n' "$STEP8_9_2" >&2
     exit 1
 fi
+
+# Başarılı boş tarama, zaman aşımı ve kısmi çıktıyla başarısız tarama farklı
+# raporlanmalı; zaman aşımı/hata halinde kısmi yollar hiçbir zaman işlenmemeli.
+EMPTY_SCAN_OUT="$TEST_HOME/empty-scan.out"
+LC_ALL=C env SCAN_STUB_STATUS=0 SCAN_STUB_OUTPUT="" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece big >"$EMPTY_SCAN_OUT" 2>&1 || true
+require_text "$EMPTY_SCAN_OUT" "Tarama durumu: tamamlandı." || exit 1
+require_text "$EMPTY_SCAN_OUT" "10.5 MB ve üzeri dosya bulunamadı." || exit 1
+require_text "$EMPTY_SCAN_OUT" "Boyut eşiği: en az 10.5 MB" || exit 1
+echo "PASS: başarılı boş tarama tamamlandı olarak raporlanıyor" >&2
+
+PARTIAL_SCAN_PATH="$TEST_HOME/partial-scan.bin"
+PARTIAL_SCAN_ROW=$'20000000\t1\t'"$PARTIAL_SCAN_PATH"$'\n'
+TIMEOUT_SCAN_OUT="$TEST_HOME/timeout-scan.out"
+LC_ALL=C env SCAN_STUB_STATUS=124 SCAN_STUB_OUTPUT="$PARTIAL_SCAN_ROW" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece big >"$TIMEOUT_SCAN_OUT" 2>&1 || true
+require_text "$TIMEOUT_SCAN_OUT" "zaman aşımı; sonuçlar kısmi olabilir" || exit 1
+require_text "$TIMEOUT_SCAN_OUT" "Tarama 60 saniyede tamamlanmadı; liste gösterilmedi." || exit 1
+if grep -Fq "$PARTIAL_SCAN_PATH" "$TIMEOUT_SCAN_OUT"; then
+    echo "FAIL: timeout partial output was treated as a complete result" >&2
+    exit 1
+fi
+
+FAILED_SCAN_OUT="$TEST_HOME/failed-scan.out"
+LC_ALL=C env SCAN_STUB_STATUS=7 SCAN_STUB_OUTPUT="$PARTIAL_SCAN_ROW" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece big >"$FAILED_SCAN_OUT" 2>&1 || true
+require_text "$FAILED_SCAN_OUT" "tarama başarısız; sonuçlar kısmi olabilir" || exit 1
+require_text "$FAILED_SCAN_OUT" "Ev dizini taraması başarısız oldu; eksik sonuçlarla dosyalar listelenmedi." || exit 1
+if grep -Fq "$PARTIAL_SCAN_PATH" "$FAILED_SCAN_OUT"; then
+    echo "FAIL: failed partial output was treated as a complete result" >&2
+    exit 1
+fi
+echo "PASS: timeout and nonzero partial scans are distinguished and not processed" >&2
+
+# Gerçek silme adımları, tarama veya seçim isteminden önce Python 3 ve yardımcının
+# varlığını doğrulamalı; eksiklikte dosyalar yerinde kalmalı ve hata yol gösterici olmalı.
+PREFLIGHT_HOME="$TEST_HOME/preflight-home"
+PREFLIGHT_STATE="$TEST_HOME/preflight-state"
+MISSING_HELPER_DIR="$TEST_HOME/missing-helper"
+mkdir -p "$PREFLIGHT_HOME" "$PREFLIGHT_STATE" "$MISSING_HELPER_DIR"
+printf 'same' > "$PREFLIGHT_HOME/keep.bin"
+printf 'same' > "$PREFLIGHT_HOME/duplicate.bin"
+printf 'large' > "$PREFLIGHT_HOME/large.bin"
+cp "$SRC" "$MISSING_HELPER_DIR/guvenli-temizlik.sh"
+
+for step in dup big; do
+    PREFLIGHT_OUT="$TEST_HOME/missing-helper-$step.out"
+    run_real "$PREFLIGHT_OUT" "" env HOME="$PREFLIGHT_HOME" \
+        XDG_STATE_HOME="$PREFLIGHT_STATE" MIN_FILE_BYTES=1 \
+        "$MISSING_HELPER_DIR/guvenli-temizlik.sh" --sadece "$step" || true
+    require_text "$PREFLIGHT_OUT" "Güvenli silme yardımcısı bulunamadı veya okunamıyor" || exit 1
+    require_text "$PREFLIGHT_OUT" "dosyasını guvenli-temizlik.sh ile aynı dizine koy" || exit 1
+    if grep -Fq "Silmek için numara" "$PREFLIGHT_OUT" || grep -Fq "Bu gruptaki" "$PREFLIGHT_OUT"; then
+        echo "FAIL: $step deletion prompt appeared without its helper" >&2
+        exit 1
+    fi
+    if [[ ! -f $PREFLIGHT_HOME/keep.bin || ! -f $PREFLIGHT_HOME/duplicate.bin || ! -f $PREFLIGHT_HOME/large.bin ]]; then
+        echo "FAIL: $step preflight deleted a file without the helper" >&2
+        exit 1
+    fi
+done
+
+NO_PYTHON_BIN="$TEST_HOME/no-python-bin"
+mkdir -p "$NO_PYTHON_BIN"
+cat > "$NO_PYTHON_BIN/python3" <<'STUBEOF'
+#!/usr/bin/env bash
+exit 127
+STUBEOF
+chmod +x "$NO_PYTHON_BIN/python3"
+NO_PYTHON_OUT="$TEST_HOME/no-python.out"
+PATH="$NO_PYTHON_BIN:$PATH" run_real "$NO_PYTHON_OUT" "" env HOME="$PREFLIGHT_HOME" \
+    XDG_STATE_HOME="$PREFLIGHT_STATE" MIN_FILE_BYTES=1 \
+    "$SRC" --sadece big || true
+require_text "$NO_PYTHON_OUT" "çalışır durumda Python 3 gerekli" || exit 1
+if grep -Fq "Silmek için numara" "$NO_PYTHON_OUT"; then
+    echo "FAIL: big deletion prompt appeared without a working Python 3" >&2
+    exit 1
+fi
+if [[ ! -f $PREFLIGHT_HOME/large.bin ]]; then
+    echo "FAIL: Python preflight deleted a file" >&2
+    exit 1
+fi
+echo "PASS: missing helper/Python failures are actionable before deletion" >&2
 
 # Kontrol: pahalı ölçüm (ev dizini taraması) onaydan ÖNCE çalışmamalı.
 # pycache adımı "--pahalı" olarak işaretli; gerçek modda stdin kapalıyken (onay
@@ -344,8 +438,9 @@ else
     echo "SKIP: root uyarısı testi (kullanıcı ad alanı kullanılamıyor)" >&2
 fi
 
-# Kontrol: gerçek mod, stdin bir uçbirim değilken erken ve açık hata vermeli.
-# Aksi hâlde hiçbir onay okunamaz ve her adım sessizce "Atlandı." olurdu.
+# Kontrol: etkileşimli mod, stdin bir uçbirim değilken erken ve açık hata
+# vermeli. Aksi hâlde hiçbir onay okunamaz ve her adım sessizce "Atlandı."
+# olurdu. (--dry-run, --plan ve --apply bu kapıya takılmaz; onlar onay sormaz.)
 NOTTY_OUT="$TEST_HOME/notty.out"
 NOTTY_ERR="$TEST_HOME/notty.err"
 if "$TEST_HOME/guvenli-temizlik.sh" </dev/null >"$NOTTY_OUT" 2>"$NOTTY_ERR"; then
@@ -356,7 +451,7 @@ if [[ -s $NOTTY_OUT ]]; then
     echo "FAIL: TTY hatası stdout'a yazıldı" >&2
     exit 1
 fi
-require_text "$NOTTY_ERR" "etkileşimli bir uçbirim (TTY) gerektirir" || exit 1
+require_text "$NOTTY_ERR" "bir uçbirim (TTY) gerektirir" || exit 1
 echo "PASS: gerçek mod TTY olmadan çalışmayı reddediyor" >&2
 
 # Kontrol: HOME boş ya da kök dizin ("\"/\") ise betik hiçbir ölçüm/silme
@@ -463,14 +558,14 @@ check_signal() {
     local sig=$1 expect_code=$2 out rc
     out="$TEST_HOME/sig-$sig.out"
     rc=$(PATH="$SLOW_BIN:$PATH" python3 - "$SRC" "$out" "$sig" <<'PY'
-import os, pty, signal, subprocess, sys, time
+import os, pty, select, signal, subprocess, sys, time
 src, out, name = sys.argv[1:4]
 master, slave = pty.openpty()
 with open(out, 'wb') as fo:
     p = subprocess.Popen([src, '--sadece', 'big'], stdin=slave, stdout=slave,
                          stderr=slave, start_new_session=True)
     os.close(slave)
-    time.sleep(2)
+    time.sleep(3)
     os.killpg(os.getpgid(p.pid), getattr(signal, 'SIG' + name))
     rc = p.wait()
     buf = b''
@@ -482,7 +577,10 @@ with open(out, 'wb') as fo:
         if not chunk:
             break
         buf += chunk
-    os.close(master)
+    try:
+        os.close(master)
+    except OSError:
+        pass
     fo.write(buf)
 sys.stdout.write(str(rc))
 PY
@@ -803,5 +901,472 @@ fi
 require_text "$TEST_HOME/safe-delete-home-swap.err" "HOME dizini seçildikten sonra değiştirilmiş" || exit 1
 echo "PASS: selected HOME directory identity is pinned" >&2
 
+# --- Gerçek mod silme güvenlik testleri (izole HOME) -----------------------
+# Bu bölüm betiği GERÇEK modda, geçici bir HOME üzerinde çalıştırır ve
+# tarama ile silme arasındaki mutasyonların atlandığını doğrular. Hiçbir
+# gerçek ev dizinine dokunulmaz.
+
+run_real_mutate() {
+    # $1: çıktı dosyası, $2: HOME, $3: adım, $4: prompt işareti, $5: mutasyon komutu, $6: gönderilecek metin
+    local out=$1 home=$2 step=$3 marker=$4 mutate=$5 send=$6
+    MIN_FILE_BYTES="${MIN_FILE_BYTES:-64}" python3 - "$SRC" "$out" "$home" "$step" "$marker" "$mutate" "$send" <<'PY'
+import os, pty, select, subprocess, sys, time
+src, outpath, home, step, marker, mutate, send = sys.argv[1:8]
+env = os.environ.copy()
+env['HOME'] = home
+master, slave = pty.openpty()
+p = subprocess.Popen([src, '--sadece', step], stdin=slave, stdout=slave, stderr=slave, start_new_session=True, env=env)
+os.close(slave)
+buf = b''
+deadline = time.time() + 20
+prompt_seen = False
+while time.time() < deadline and p.poll() is None:
+    r, _, _ = select.select([master], [], [], 0.2)
+    if r:
+        try:
+            chunk = os.read(master, 65536)
+        except OSError:
+            break
+        if not chunk:
+            break
+        buf += chunk
+        if marker.encode() in buf:
+            prompt_seen = True
+            break
+if prompt_seen and mutate:
+    os.system(mutate)
+    time.sleep(0.5)
+if send:
+    try:
+        os.write(master, send.encode())
+    except OSError:
+        pass
+deadline2 = time.time() + 20
+while time.time() < deadline2 and p.poll() is None:
+    r, _, _ = select.select([master], [], [], 0.2)
+    if r:
+        try:
+            chunk = os.read(master, 65536)
+        except OSError:
+            break
+        if not chunk:
+            break
+        buf += chunk
+time.sleep(0.5)
+while True:
+    r, _, _ = select.select([master], [], [], 0.3)
+    if not r:
+        break
+    try:
+        chunk = os.read(master, 65536)
+    except OSError:
+        break
+    if not chunk:
+        break
+    buf += chunk
+if p.poll() is None:
+    try:
+        os.killpg(os.getpgid(p.pid), 9)
+    except Exception:
+        pass
+    p.wait()
+rc = p.returncode
+with open(outpath, 'wb') as f:
+    f.write(buf)
+print(rc)
+PY
+}
+
+REAL_HOME=$(mktemp -d)
+REAL_OUT=$(mktemp -d)
+export MIN_FILE_BYTES=64
+
+check_real_case() {
+    local label=$1 out=$2 path=$3
+    if ! grep -Fq "Dosya silinmedi" "$out"; then
+        echo "FAIL: $label -> 'Dosya silinmedi' bulunamadı" >&2
+        cat "$out" >&2
+        return 1
+    fi
+    if [[ ! -e $path ]]; then
+        echo "FAIL: $label -> hedef dosya silindi/kayboldu: $path" >&2
+        return 1
+    fi
+    echo "PASS: $label (atlandı, dosya korundu)" >&2
+    return 0
+}
+
+# dup: boyut mutasyonu
+mkdir -p "$REAL_HOME/dupcase"
+head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/dupcase/keep.bin"
+cp "$REAL_HOME/dupcase/keep.bin" "$REAL_HOME/dupcase/dup.bin"
+DUP_OUT="$REAL_OUT/dup-size.out"
+run_real_mutate "$DUP_OUT" "$REAL_HOME/dupcase" dup "tutayım mı?" \
+    "printf 'X' >> \"$REAL_HOME/dupcase/dup.bin\"" $'e\n' >/dev/null 2>&1 || true
+check_real_case "dup boyut mutasyonu" "$DUP_OUT" "$REAL_HOME/dupcase/dup.bin" || exit 1
+
+# dup: sembolik bağlantı takası
+mkdir -p "$REAL_HOME/dupswap"
+head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/dupswap/keep.bin"
+cp "$REAL_HOME/dupswap/keep.bin" "$REAL_HOME/dupswap/dup.bin"
+DUP_SWAP_OUT="$REAL_OUT/dup-swap.out"
+run_real_mutate "$DUP_SWAP_OUT" "$REAL_HOME/dupswap" dup "tutayım mı?" \
+    "mv \"$REAL_HOME/dupswap/dup.bin\" \"$REAL_HOME/dupswap/dup.bin.real\" && ln -s \"$REAL_HOME/dupswap/dup.bin.real\" \"$REAL_HOME/dupswap/dup.bin\"" $'e\n' >/dev/null 2>&1 || true
+check_real_case "dup sembolik bağlantı takası" "$DUP_SWAP_OUT" "$REAL_HOME/dupswap/dup.bin" || exit 1
+if [[ ! -f "$REAL_HOME/dupswap/dup.bin.real" ]]; then
+    echo "FAIL: dup sembolik bağlantı takası -> orijinal dosya kayboldu" >&2
+    exit 1
+fi
+
+# dup: taşınmış hedef
+mkdir -p "$REAL_HOME/dupmove"
+head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/dupmove/keep.bin"
+cp "$REAL_HOME/dupmove/keep.bin" "$REAL_HOME/dupmove/dup.bin"
+DUP_MOVE_OUT="$REAL_OUT/dup-move.out"
+run_real_mutate "$DUP_MOVE_OUT" "$REAL_HOME/dupmove" dup "tutayım mı?" \
+    "mv \"$REAL_HOME/dupmove/dup.bin\" \"$REAL_HOME/dupmove/dup.bin.moved\"" $'e\n' >/dev/null 2>&1 || true
+check_real_case "dup taşınmış hedef" "$DUP_MOVE_OUT" "$REAL_HOME/dupmove/dup.bin.moved" || exit 1
+
+# big: boyut mutasyonu
+mkdir -p "$REAL_HOME/bigcase"
+head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/bigcase/big.bin"
+BIG_OUT="$REAL_OUT/big-size.out"
+run_real_mutate "$BIG_OUT" "$REAL_HOME/bigcase" big "Silmek için numara" \
+    "printf 'X' >> \"$REAL_HOME/bigcase/big.bin\"" $'1\n' >/dev/null 2>&1 || true
+check_real_case "big boyut mutasyonu" "$BIG_OUT" "$REAL_HOME/bigcase/big.bin" || exit 1
+
+# big: sembolik bağlantı takası
+mkdir -p "$REAL_HOME/bigswap"
+head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/bigswap/big.bin"
+BIG_SWAP_OUT="$REAL_OUT/big-swap.out"
+run_real_mutate "$BIG_SWAP_OUT" "$REAL_HOME/bigswap" big "Silmek için numara" \
+    "mv \"$REAL_HOME/bigswap/big.bin\" \"$REAL_HOME/bigswap/big.bin.real\" && ln -s \"$REAL_HOME/bigswap/big.bin.real\" \"$REAL_HOME/bigswap/big.bin\"" $'1\n' >/dev/null 2>&1 || true
+check_real_case "big sembolik bağlantı takası" "$BIG_SWAP_OUT" "$REAL_HOME/bigswap/big.bin" || exit 1
+
+# big: taşınmış hedef
+mkdir -p "$REAL_HOME/bigmove"
+head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/bigmove/big.bin"
+BIG_MOVE_OUT="$REAL_OUT/big-move.out"
+run_real_mutate "$BIG_MOVE_OUT" "$REAL_HOME/bigmove" big "Silmek için numara" \
+    "mv \"$REAL_HOME/bigmove/big.bin\" \"$REAL_HOME/bigmove/big.bin.moved\"" $'1\n' >/dev/null 2>&1 || true
+check_real_case "big taşınmış hedef" "$BIG_MOVE_OUT" "$REAL_HOME/bigmove/big.bin.moved" || exit 1
+
+# big: virgülle ayrılmış çoklu seçim (1,2,3) — üç dosya da silinmeli.
+# Yalnızca ilk virgülü ayırıcı sayan eski ayrıştırma "1,2,3" girdisinde
+# "2,3" parçasını geçersiz sayıp 2 ve 3'ü sessizce atlıyordu.
+mkdir -p "$REAL_HOME/bigmulti"
+for i in 1 2 3; do
+    head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/bigmulti/big$i.bin"
+done
+BIG_MULTI_OUT="$REAL_OUT/big-multi.out"
+run_real_mutate "$BIG_MULTI_OUT" "$REAL_HOME/bigmulti" big "Silmek için numara" "" $'1,2,3\n' >/dev/null 2>&1 || true
+deleted=$(grep -c 'Silindi:' "$BIG_MULTI_OUT" 2>/dev/null || true)
+if [[ ${deleted:-0} -ne 3 ]]; then
+    echo "FAIL: '1,2,3' seçiminde 3 dosya silinmeliydi (silinen: ${deleted:-0})" >&2
+    cat "$BIG_MULTI_OUT" >&2
+    exit 1
+fi
+if compgen -G "$REAL_HOME/bigmulti/*.bin" >/dev/null; then
+    echo "FAIL: çoklu seçim sonrası silinmemiş dosya kaldı" >&2
+    exit 1
+fi
+echo "PASS: büyük dosyalarda virgüllü çoklu seçim (1,2,3) tüm seçilenleri siliyor" >&2
+
+# cleanup
+rm -rf "$REAL_HOME" "$REAL_OUT"
+
+# --- Plan / uygula modu ------------------------------------------------------
+# --plan adayları ve dosya özetlerini yazar (hiçbir şey silmez), --apply yalnızca
+# plandaki ve hâlâ değişmemiş yolları siler. İkisi de TTY istemez; bu yüzden
+# testler stdin kapalı çalıştırılır (etkileşimli mod TTY olmadan durur).
+PLAN_HOME=$(mktemp -d)
+PLAN_STATE=$(mktemp -d)
+PLAN_A="$TEST_HOME/plan-a.txt"
+PLAN_B="$TEST_HOME/plan-b.txt"
+PLAN_ERR_OUT="$TEST_HOME/plan-fail.out"
+
+plan_run() {
+    local out=$1
+    shift
+    env HOME="$PLAN_HOME" XDG_STATE_HOME="$PLAN_STATE" MIN_FILE_BYTES=1024 \
+        "$SRC" "$@" </dev/null >"$out" 2>&1
+}
+
+mkdir -p "$PLAN_HOME/proje"
+head -c 4096 /dev/zero | tr '\0' 'a' > "$PLAN_HOME/proje/kopya-a.bin"
+cp "$PLAN_HOME/proje/kopya-a.bin" "$PLAN_HOME/proje/kopya-b.bin"
+head -c 8192 /dev/zero | tr '\0' 'b' > "$PLAN_HOME/proje/buyuk.bin"
+
+if ! plan_run "$TEST_HOME/plan-a.out" --plan "$PLAN_A"; then
+    echo "FAIL: --plan TTY olmadan çalışmadı" >&2
+    cat "$TEST_HOME/plan-a.out" >&2
+    exit 1
+fi
+if [[ ! -f $PLAN_A ]]; then
+    echo "FAIL: --plan plan dosyasını yazmadı" >&2
+    exit 1
+fi
+if [[ $(stat -c %a "$PLAN_A") != 600 ]]; then
+    echo "FAIL: plan dosyası 0600 izinleriyle yazılmadı" >&2
+    exit 1
+fi
+require_text "$PLAN_A" "# guvenli-temizlik plan v1" || exit 1
+require_text "$PLAN_A" $'home\t'"$PLAN_HOME" || exit 1
+if ! awk -F'\t' '
+    $1 == "dup" || $1 == "big" {
+        entries++
+        if (NF != 11) bad = 1
+        for (i = 4; i <= 11; i++) if ($i !~ /^[0-9]+$/) bad = 1
+    }
+    END { exit (bad || entries == 0) ? 1 : 0 }
+' "$PLAN_A"; then
+    echo "FAIL: plan satırları 11 alanlı ve 8 sayısal dosya özeti içermiyor" >&2
+    cat "$PLAN_A" >&2
+    exit 1
+fi
+dup_entries=$(awk -F'\t' '$1 == "dup"' "$PLAN_A" | wc -l)
+if [[ $dup_entries -ne 1 ]]; then
+    echo "FAIL: tek kopya grubu beklenirdi (bulunan: $dup_entries)" >&2
+    exit 1
+fi
+big_paths=$(awk -F'\t' '$1 == "big" { print $3 }' "$PLAN_A")
+if [[ $big_paths != "$PLAN_HOME/proje/buyuk.bin" ]]; then
+    echo "FAIL: kopya adımındaki dosyalar büyük dosya adımında yinelenmemeli: $big_paths" >&2
+    exit 1
+fi
+if [[ ! -f $PLAN_HOME/proje/kopya-a.bin || ! -f $PLAN_HOME/proje/kopya-b.bin \
+    || ! -f $PLAN_HOME/proje/buyuk.bin ]]; then
+    echo "FAIL: --plan bir dosya sildi" >&2
+    exit 1
+fi
+KEEPER=$(awk -F'\t' '$1 == "dup" { print $2 }' "$PLAN_A")
+DUP_PATH=$(awk -F'\t' '$1 == "dup" { print $3 }' "$PLAN_A")
+if [[ -z $KEEPER || -z $DUP_PATH || $KEEPER == "$DUP_PATH" ]] \
+    || [[ $KEEPER != "$PLAN_HOME"/* || $DUP_PATH != "$PLAN_HOME"/* ]]; then
+    echo "FAIL: plan dosyasındaki kopya satırı geçersiz (tutulan=$KEEPER silinecek=$DUP_PATH)" >&2
+    exit 1
+fi
+echo "PASS: --plan adayları ve dosya özetlerini yazıyor, hiçbir şey silmiyor" >&2
+
+# Plandan sonra değişen kopya silinmemeli; değişmeyen büyük dosya silinmeli.
+printf 'X' >> "$DUP_PATH"
+if ! plan_run "$TEST_HOME/plan-apply.out" --apply "$PLAN_A"; then
+    echo "FAIL: --apply TTY olmadan çalışmadı" >&2
+    cat "$TEST_HOME/plan-apply.out" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/plan-apply.out" "Plandan sonra değişmiş, silinmedi: $DUP_PATH" || exit 1
+require_text "$TEST_HOME/plan-apply.out" "Silindi: $PLAN_HOME/proje/buyuk.bin" || exit 1
+if [[ ! -f $DUP_PATH || ! -f $KEEPER ]]; then
+    echo "FAIL: --apply değişmiş kopyayı ya da tutulan dosyayı sildi" >&2
+    exit 1
+fi
+if [[ -e $PLAN_HOME/proje/buyuk.bin ]]; then
+    echo "FAIL: --apply plandaki değişmemiş büyük dosyayı silmedi" >&2
+    exit 1
+fi
+# Aynı plan ikinci kez uygulanınca hiçbir şey silinmemeli (artık eskimiş satırlar).
+if ! plan_run "$TEST_HOME/plan-apply2.out" --apply "$PLAN_A"; then
+    echo "FAIL: --apply ikinci kez eskimiş planla çalışmadı" >&2
+    cat "$TEST_HOME/plan-apply2.out" >&2
+    exit 1
+fi
+if grep -Fq "Silindi:" "$TEST_HOME/plan-apply2.out"; then
+    echo "FAIL: eskimiş plan ikinci uygulamada yeniden sildi" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/plan-apply2.out" "Artık doğrulanamıyor" || exit 1
+echo "PASS: --apply yalnızca plandaki ve hâlâ değişmemiş yolları işliyor" >&2
+
+# Kopya adımı: plan + uygula kopyayı silmeli, tutulan dosyayı korumalı.
+rm -rf "$PLAN_HOME/proje"
+mkdir -p "$PLAN_HOME/proje"
+head -c 4096 /dev/zero | tr '\0' 'c' > "$PLAN_HOME/proje/tut.bin"
+cp "$PLAN_HOME/proje/tut.bin" "$PLAN_HOME/proje/kopya.bin"
+if ! plan_run "$TEST_HOME/plan-b.out" --plan "$PLAN_B" --sadece dup; then
+    echo "FAIL: --plan --sadece dup çalışmadı" >&2
+    cat "$TEST_HOME/plan-b.out" >&2
+    exit 1
+fi
+KEEPER_B=$(awk -F'\t' '$1 == "dup" { print $2 }' "$PLAN_B")
+DUP_B=$(awk -F'\t' '$1 == "dup" { print $3 }' "$PLAN_B")
+if [[ -z $KEEPER_B || -z $DUP_B || $KEEPER_B == "$DUP_B" ]]; then
+    echo "FAIL: --sadece dup planı geçerli bir kopya satırı yazmadı" >&2
+    cat "$PLAN_B" >&2
+    exit 1
+fi
+if ! plan_run "$TEST_HOME/plan-b-apply.out" --apply "$PLAN_B"; then
+    echo "FAIL: --apply kopya planını uygulamadı" >&2
+    cat "$TEST_HOME/plan-b-apply.out" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/plan-b-apply.out" "Silindi: $DUP_B" || exit 1
+if [[ ! -f $KEEPER_B || -e $DUP_B ]]; then
+    echo "FAIL: --apply kopyayı silip tutulanı korumadı (tutulan=$KEEPER_B kopya=$DUP_B)" >&2
+    exit 1
+fi
+echo "PASS: --apply kopyayı siliyor, plandaki tutulan dosyayı koruyor" >&2
+
+# Plan/uygula argüman ve plan dosyası kapıları.
+plan_expect_fail() {
+    local label=$1 expect=$2
+    shift 2
+    local rc=0
+    set +e
+    env HOME="$PLAN_HOME" XDG_STATE_HOME="$PLAN_STATE" "$SRC" "$@" \
+        </dev/null >"$PLAN_ERR_OUT" 2>&1
+    rc=$?
+    set -e
+    if (( rc == 0 )); then
+        echo "FAIL: $label -> hata beklenirken 0 ile çıktı" >&2
+        cat "$PLAN_ERR_OUT" >&2
+        return 1
+    fi
+    require_text "$PLAN_ERR_OUT" "$expect" || return 1
+    echo "PASS: $label" >&2
+}
+
+plan_expect_fail "--plan dosyasız" "--plan için dosya yolu gerekli" --plan || exit 1
+plan_expect_fail "--plan + --apply" "--plan ve --apply birlikte kullanılamaz" \
+    --plan "$PLAN_B" --apply "$PLAN_B" || exit 1
+plan_expect_fail "--dry-run + --plan" "--dry-run, --plan ya da --apply ile birlikte kullanılamaz" \
+    --dry-run --plan "$PLAN_B" || exit 1
+plan_expect_fail "olmayan plan dosyası" "Plan dosyası okunamıyor" \
+    --apply "$TEST_HOME/olmayan-plan.txt" || exit 1
+awk -F'\t' 'BEGIN { OFS = "\t" } $1 == "home" { $2 = "/tmp/baska-ev" } { print }' \
+    "$PLAN_B" >"$TEST_HOME/plan-other-home.txt"
+plan_expect_fail "başka ev dizini için plan" "Plan başka bir ev dizini için yazılmış" \
+    --apply "$TEST_HOME/plan-other-home.txt" || exit 1
+
+rm -rf "$PLAN_HOME" "$PLAN_STATE" "$TEST_HOME/plan-other-home.txt"
+
+# --- Ayar doğrulaması -------------------------------------------------------
+# Sayısal olmayan ya da aralık dışı bir ayar sessizce tehlikeli davranışa
+# dönüşmemeli: MIN_FILE_BYTES=abc awk karşılaştırmasında 0 sayılıp tüm
+# dosyaları listelerdi. Betik çalışmaya başlamadan açık hata verip durmalı.
+BAD_HOME=$(mktemp -d)
+mkdir -p "$BAD_HOME/.config"
+BAD_OUT=$(mktemp)
+
+check_bad_setting() {
+    local label=$1 expected=$2
+    shift 2
+    local rc=0
+    : >"$BAD_OUT"
+    set +e
+    env HOME="$BAD_HOME" XDG_CONFIG_HOME="$BAD_HOME/.config" "$@" \
+        "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece big >"$BAD_OUT" 2>&1
+    rc=$?
+    set -e
+    if (( rc == 0 )); then
+        echo "FAIL: $label -> geçersiz ayarla betik 0 ile çıktı" >&2
+        cat "$BAD_OUT" >&2
+        return 1
+    fi
+    if ! grep -Fq "$expected" "$BAD_OUT"; then
+        echo "FAIL: $label -> beklenen mesaj yok: $expected" >&2
+        cat "$BAD_OUT" >&2
+        return 1
+    fi
+    if grep -Fq "Tahmini kazanç" "$BAD_OUT"; then
+        echo "FAIL: $label -> ayar hatasına rağmen adımlar çalıştı" >&2
+        return 1
+    fi
+    echo "PASS: $label" >&2
+}
+
+check_bad_setting "MIN_FILE_BYTES sayısal değil" \
+    "MIN_FILE_BYTES tam sayı olmalı" MIN_FILE_BYTES=abc || exit 1
+check_bad_setting "BIG_LIST_LIMIT aralık dışı" \
+    "BIG_LIST_LIMIT 1 ile 100000 arasında olmalı" BIG_LIST_LIMIT=0 || exit 1
+printf 'SCAN_TIMEOUT=dakika\n' > "$BAD_HOME/.config/guvenli-temizlik.conf"
+check_bad_setting "yapılandırma dosyasında SCAN_TIMEOUT sayısal değil" \
+    "SCAN_TIMEOUT tam sayı olmalı" || exit 1
+: > "$BAD_HOME/.config/guvenli-temizlik.conf"
+
+# Sınır değerler kabul edilmeli (0 bayt eşiği ve 0 derinlik geçerli).
+BAD_BOUNDARY_RC=0
+set +e
+env HOME="$BAD_HOME" XDG_CONFIG_HOME="$BAD_HOME/.config" \
+    MIN_FILE_BYTES=0 SCAN_DEPTH=0 SCAN_TIMEOUT=86400 \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece big >"$BAD_OUT" 2>&1
+BAD_BOUNDARY_RC=$?
+set -e
+if (( BAD_BOUNDARY_RC != 0 )); then
+    echo "FAIL: sınır değerler (MIN_FILE_BYTES=0, SCAN_DEPTH=0) reddedildi" >&2
+    cat "$BAD_OUT" >&2
+    exit 1
+fi
+echo "PASS: sınır ayar değerleri (0 bayt eşiği, 0 derinlik) kabul ediliyor" >&2
+
+rm -rf "$BAD_HOME" "$BAD_OUT"
+
+# --- Yapılandırma dosyası önceliği -------------------------------------------
+# Gerçek mod testleri MIN_FILE_BYTES'i ortama ihraç etmiş olabilir; yapılandırma
+# önceliği sınaması için bu ortam değişkenlerini temizle.
+unset MIN_FILE_BYTES SCAN_DEPTH BIG_LIST_LIMIT LOG_MAX_BYTES SCAN_TIMEOUT 2>/dev/null || true
+CFG_HOME=$(mktemp -d)
+mkdir -p "$CFG_HOME/.config"
+printf 'SCAN_DEPTH=2\nMIN_FILE_BYTES=1\n' > "$CFG_HOME/.config/guvenli-temizlik.conf"
+
+CFG_OUT=$(mktemp)
+HOME="$CFG_HOME" XDG_CONFIG_HOME="$CFG_HOME/.config" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece big >"$CFG_OUT" 2>&1 || true
+require_text "$CFG_OUT" "en fazla 2 dizin derinliği" || exit 1
+require_text "$CFG_OUT" "Boyut eşiği: en az 1 B" || exit 1
+echo "PASS: yapılandırma dosyası eşikleri ve tarama derinliğini uyguluyor" >&2
+
+CFG_OVERRIDE_OUT=$(mktemp)
+HOME="$CFG_HOME" XDG_CONFIG_HOME="$CFG_HOME/.config" SCAN_DEPTH=4 MIN_FILE_BYTES=10485760 \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece big >"$CFG_OVERRIDE_OUT" 2>&1 || true
+require_text "$CFG_OVERRIDE_OUT" "en fazla 4 dizin derinliği" || exit 1
+require_text "$CFG_OVERRIDE_OUT" "Boyut eşiği: en az 10,5 MB" || exit 1
+echo "PASS: ortam değişkeni yapılandırma dosyasını geçersiz kılıyor" >&2
+
+rm -rf "$CFG_HOME" "$CFG_OUT" "$CFG_OVERRIDE_OUT"
+
+# --- flock kilidi: ikinci süreç başarısız olur --------------------------------
+SLOW_STUB="$TEST_HOME/slow-home-files"
+cat > "$SLOW_STUB" <<'STUBEOF'
+#!/bin/sh
+sleep 2
+exit 124
+STUBEOF
+chmod +x "$SLOW_STUB"
+
+# Yavaş kopya, stub'lanmış kopyadan üretilmeli: doğrudan $SRC'den kopyalanınca
+# aşağıdaki sed hiçbir şeyle eşleşmiyor, ilk süreç yavaş stub'ı kullanmıyor ve
+# kilidi ikinci süreç denemeden önce bırakabiliyordu (aralıklı FAIL).
+cp "$TEST_HOME/guvenli-temizlik.sh" "$TEST_HOME/guvenli-temizlik-slow.sh"
+cp "$SAFE_DELETE" "$TEST_HOME/guvenli-temizlik-safe-delete.py"
+sed -i "s|\"$TEST_HOME/stub-home-files\"|\"$SLOW_STUB\"|g" "$TEST_HOME/guvenli-temizlik-slow.sh"
+if ! grep -Fq "$SLOW_STUB" "$TEST_HOME/guvenli-temizlik-slow.sh"; then
+    echo "FAIL: yavaş kopya stub'ı kullanmıyor; kilit testi güvenilir değil" >&2
+    exit 1
+fi
+
+LOCK_FIRST_OUT=$(mktemp)
+LOCK_SECOND_OUT=$(mktemp)
+HOME="$TEST_HOME" XDG_STATE_HOME="$TEST_STATE" \
+    timeout 10 "$TEST_HOME/guvenli-temizlik-slow.sh" --dry-run >"$LOCK_FIRST_OUT" 2>&1 &
+first_pid=$!
+sleep 1
+set +e
+HOME="$TEST_HOME" XDG_STATE_HOME="$TEST_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run >"$LOCK_SECOND_OUT" 2>&1
+second_rc=$?
+set -e
+wait "$first_pid" || true
+
+if (( second_rc != 1 )); then
+    echo "FAIL: kilitliyken ikinci süreç çıkış kodu 1 beklenirdi (bulunan: $second_rc)" >&2
+    exit 1
+fi
+require_text "$LOCK_SECOND_OUT" "Başka bir guvenli-temizlik süreci çalışıyor" || exit 1
+echo "PASS: kilitliyken ikinci süreç açık mesajla başarısız oluyor" >&2
+
+rm -f "$LOCK_FIRST_OUT" "$LOCK_SECOND_OUT" "$SLOW_STUB" "$TEST_HOME/guvenli-temizlik-slow.sh"
+
+echo "PASS: gerçek mod silme güvenlik testleri (mutasyon, symlink, taşınmış hedef) geçti" >&2
 echo "PASS: Üçlü eşleşme doğrulandı (idempotentlik + timeout yönetimi)" >&2
 exit 0
