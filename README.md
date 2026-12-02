@@ -26,7 +26,7 @@ eden test betikleri.
 ## Kullanım
 
 ```bash
-./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
+./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--dogrula] [--devam] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
 ```
 
 - `--dry-run` — hiçbir şey silinmez, tahmini kazanç raporlanır.

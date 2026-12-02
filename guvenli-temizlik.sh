@@ -9,6 +9,9 @@ SAFE_DELETE_HELPER="$SCRIPT_DIR/guvenli-temizlik-safe-delete.py"
 
 DRY_RUN=0
 SETTINGS_MODE=0
+VALIDATE_MODE=0
+RESUME_FLAG=0
+RESET_RESUME=0
 RESTORE_MODE=0
 TRASH_MODE=0
 TRASH_CLEAN_MODE=0
@@ -20,6 +23,8 @@ TRASH_MAX_BYTES=0
 TRASH_MAX_SESSIONS=0
 MIN_BYTES=0
 JSON_FILE=""
+HARIC="${HARIC:-${EXCLUDE:-}}"
+DUP_HASH="${DUP_HASH:-sample}"
 ONLY=""
 SKIP=""
 
@@ -111,6 +116,9 @@ step_wanted() {
     if [[ -n $SKIP && " $SKIP " == *" $1 "* ]]; then
         return 1
     fi
+    if [[ -n ${CHECKPOINT_FILE:-} ]]; then
+        printf '%s\n' "$1" >"$CHECKPOINT_FILE" 2>/dev/null || true
+    fi
     return 0
 }
 
@@ -128,6 +136,9 @@ usage() {
         echo "  --plan DOSYA      adayları ve dosya özetlerini DOSYA'ya yazar; hiçbir şey silinmez"
         echo "  --apply DOSYA     yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler"
         echo "  --ayarlar         ayarlar ekranı: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar"
+        echo "  --dogrula         yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz"
+        echo "  --devam           kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası)"
+        echo "  --devam-sifirla   devam noktasını siler"
         echo "  --cop-kutusu [D]  silinen ev dizini dosyalarını D dizinine (varsayılan: XDG state) taşıyıp manifest yazar; kalıcı silme yerine"
         echo "  --geri-al [D]     çöp kutusu oturumundaki dosyaları geri alır (varsayılan: en son oturum)"
         echo "  --cop-kutusu-temizle [D] [GÜN]  çöp kutusundaki GÜN'den (varsayılan: yapılandırma) eski oturumları temizler"
@@ -148,6 +159,15 @@ parse_args() {
                 ;;
             --ayarlar)
                 SETTINGS_MODE=1
+                ;;
+            --devam)
+                RESUME_FLAG=1
+                ;;
+            --devam-sifirla)
+                RESET_RESUME=1
+                ;;
+            --dogrula | --validate)
+                VALIDATE_MODE=1
                 ;;
             --cop-kutusu)
                 TRASH_MODE=1
@@ -252,6 +272,14 @@ if (( SETTINGS_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -e
     echo "--ayarlar, --dry-run/--plan/--apply ile birlikte kullanılamaz." >&2
     exit 1
 fi
+if (( VALIDATE_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 ]]; then
+    echo "--dogrula diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
+if (( RESUME_FLAG == 1 || RESET_RESUME == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $VALIDATE_MODE -eq 1 ]]; then
+    echo "--devam/--devam-sifirla diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
 if (( RESTORE_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 ]]; then
     echo "--geri-al diğer modlarla birlikte kullanılamaz." >&2
     exit 1
@@ -305,7 +333,7 @@ fi
 # cron, </dev/null) hiçbir onay okunamaz ve tüm adımlar sessizce "Atlandı."
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
 # verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez.
-if [[ $DRY_RUN -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && ! -t 0 ]]; then
+if [[ $DRY_RUN -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && ! -t 0 ]]; then
     echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
     echo "Etkileşimsiz kullanım için --dry-run, --plan ya da --apply kullan." >&2
     exit 1
@@ -362,6 +390,16 @@ if [[ -r $CONFIG_FILE ]]; then
             KORUNAN)
                 if [[ -z ${KORUNAN+x} ]]; then
                     KORUNAN=$cfg_value
+                fi
+                ;;
+            HARIC|EXCLUDE)
+                if [[ -z ${HARIC+x} ]]; then
+                    HARIC=$cfg_value
+                fi
+                ;;
+            DUP_HASH)
+                if [[ -z ${DUP_HASH+x} ]]; then
+                    DUP_HASH=$cfg_value
                 fi
                 ;;
         esac
@@ -770,6 +808,27 @@ if (( SETTINGS_OK == 0 )); then
     exit 1
 fi
 
+if (( VALIDATE_MODE == 1 )); then
+    echo "Yapılandırma doğrulama: OK"
+    echo "  Yapılandırma dosyası: $CONFIG_FILE"
+    if [[ -r $CONFIG_FILE ]]; then
+        echo "  Yapılandırma dosyası: okunabilir"
+    else
+        echo "  Yapılandırma dosyası: yok/okunamıyor (varsayılanlar kullanılıyor)"
+    fi
+    echo "  MIN_FILE_BYTES=$MIN_FILE_BYTES"
+    echo "  BIG_LIST_LIMIT=$BIG_LIST_LIMIT"
+    echo "  LOG_MAX_BYTES=$LOG_MAX_BYTES"
+    echo "  SCAN_DEPTH=$SCAN_DEPTH"
+    echo "  SCAN_TIMEOUT=$SCAN_TIMEOUT"
+    echo "  TRASH_RETENTION_DAYS=$TRASH_RETENTION_DAYS"
+    echo "  TRASH_MAX_BYTES=$TRASH_MAX_BYTES"
+    echo "  TRASH_MAX_SESSIONS=$TRASH_MAX_SESSIONS"
+    echo "  KORUNAN=${KORUNAN:-}"
+    echo "  ATLA=${ATLA:-}"
+    exit 0
+fi
+
 home_files() {
     if [[ -z ${HOME:-} || ! -d $HOME ]]; then
         return 0
@@ -777,6 +836,19 @@ home_files() {
     local out rc=0
     local trash_exclude=()
     local protected_exclude=()
+    local haric_exclude=()
+    if [[ -n ${HARIC:-} ]]; then
+        local _h _expanded_h
+        for _h in ${HARIC//,/ }; do
+            [[ -n $_h ]] || continue
+            _expanded_h=${_h/#\~/$HOME}
+            if [[ $_expanded_h == */* ]]; then
+                haric_exclude+=(-not -path "$_expanded_h")
+            else
+                haric_exclude+=(-not -name "$_expanded_h")
+            fi
+        done
+    fi
     if [[ -n ${TRASH_DIR:-} && $TRASH_DIR == "$HOME"/* ]]; then
         trash_exclude=(-not -path "$TRASH_DIR/*" -not -path "$TRASH_DIR")
     fi
@@ -796,6 +868,7 @@ home_files() {
         -not -path "*/venv/*" \
         "${trash_exclude[@]}" \
         "${protected_exclude[@]}" \
+        "${haric_exclude[@]}" \
         ! -path $'*\t*' \
         ! -path $'*\n*' \
         -printf '%s\t%T@\t%p\n' 2>/dev/null) || rc=$?
@@ -1108,7 +1181,9 @@ dup_groups() {
         if [[ -z $path ]]; then
             continue
         fi
-        if (( size <= SAMPLE_BYTES )); then
+        if [[ ${DUP_HASH:-sample} == full ]]; then
+            sample=$(sha256sum -- "$path" 2>/dev/null)
+        elif (( size <= SAMPLE_BYTES )); then
             sample=$(head -c "$SAMPLE_BYTES" -- "$path" 2>/dev/null | sha256sum)
         else
             sample=$({ head -c "$SAMPLE_BYTES" -- "$path" 2>/dev/null
@@ -2498,6 +2573,43 @@ if (( SETTINGS_MODE == 1 )); then
     exit 0
 fi
 
+CHECKPOINT_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/devam.nokta"
+
+if (( RESET_RESUME == 1 )); then
+    rm -f -- "$CHECKPOINT_FILE" 2>/dev/null || true
+    echo "Devam noktası silindi."
+    exit 0
+fi
+
+# --devam: kesintide kalan adımdan devam. Devam noktasındaki adımdan önceki
+# adımlar atlanır (kullanıcı --sadece vermediyse).
+if (( RESUME_FLAG == 1 )); then
+    if [[ -r $CHECKPOINT_FILE ]]; then
+        resume_step=$(cat "$CHECKPOINT_FILE" 2>/dev/null)
+        if [[ -n $resume_step ]]; then
+            echo "Devam noktası: $resume_step"
+            if [[ -z $ONLY ]]; then
+                # adımları sırayla topla, resume öncesi olanları SKIP'e ekle
+                resume_skip=""
+                for entry in "${STEP_TABLE[@]}"; do
+                    sid=${entry%%:*}
+                    [[ $sid == "$resume_step" ]] && break
+                    resume_skip="${resume_skip:+$resume_skip }$sid"
+                done
+                if [[ -n $resume_skip ]]; then
+                    if [[ -n $SKIP ]]; then
+                        SKIP="$SKIP $resume_skip"
+                    else
+                        SKIP="$resume_skip"
+                    fi
+                fi
+            fi
+        fi
+    else
+        echo "Devam noktası bulunamadı; normal çalıştırma." >&2
+    fi
+fi
+
 # --apply yalnızca plan dosyasındaki yolları işler; tarama, ölçüm ve onay
 # adımları çalışmaz.
 if [[ -n $APPLY_FILE ]]; then
@@ -2734,6 +2846,9 @@ if (( FAILED_COUNT > 0 )); then
     echo "Bazı adımlar başarısız oldu (başarısız: $FAILED_COUNT); çıkış kodu 1." >&2
     exit 1
 fi
+
+# Başarılı tamamlanma: devam noktası temizlenir.
+rm -f -- "${CHECKPOINT_FILE:-}" 2>/dev/null || true
 
 
 
