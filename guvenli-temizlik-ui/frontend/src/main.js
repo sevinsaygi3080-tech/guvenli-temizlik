@@ -1,13 +1,16 @@
 import './style.css';
 import './app.css';
 
-import {DryRunCleanup, GetAvailableSteps} from '../wailsjs/go/main/App';
+import {ApplyPlan, CreatePlan, DryRunCleanup, GetAvailableSteps} from '../wailsjs/go/main/App';
+
+// Only these steps can be written to a plan; the others clean system caches.
+const PLAN_STEPS = ['dup', 'big'];
 
 document.querySelector('#app').innerHTML = `
   <div class="container">
     <header>
       <h1>Güvenli Temizlik</h1>
-      <p class="subtitle">Linux disk temizliği — güvenli ve öngörülebilir</p>
+      <p class="subtitle">Planla, gözden geçir, onayladıktan sonra uygula</p>
     </header>
 
     <section class="steps-section">
@@ -21,32 +24,67 @@ document.querySelector('#app').innerHTML = `
       <div class="steps-grid" id="steps-grid">
         <!-- steps filled by JS -->
       </div>
+      <p class="hint">
+        Plan/uygula yalnızca dosya adımlarını (<code>dup</code>, <code>big</code>) kapsar.
+        APT, günlük, npm gibi sistem adımları uçbirimdeki betikle çalıştırılır; Dry-Run hepsini raporlar.
+      </p>
     </section>
 
     <div class="actions">
-      <button id="btn-dryrun" class="btn primary">
-        Dry-Run Başlat
-      </button>
-      <button id="btn-clear" class="btn secondary">
-        Temizle
-      </button>
+      <button id="btn-plan" class="btn primary">Plan Oluştur</button>
+      <button id="btn-apply" class="btn danger" disabled>Uygula</button>
+      <button id="btn-dryrun" class="btn secondary">Dry-Run</button>
     </div>
 
-    <div class="status" id="status">Hazır. Hiçbir dosya silinmez (dry-run).</div>
+    <div class="plan" id="plan" hidden>
+      <div class="plan-head">
+        <strong>Plan hazır</strong>
+        <span id="plan-summary"></span>
+      </div>
+      <ul class="plan-steps" id="plan-steps"></ul>
+    </div>
 
+    <div class="status" id="status">Hazır. Hiçbir dosya silinmez.</div>
+
+    <div class="output-header">
+      <span>Çıktı</span>
+      <button id="btn-clear" class="btn-link">Temizle</button>
+    </div>
     <pre class="output" id="output">Çıktı burada görünecek...</pre>
+  </div>
 
+  <div class="modal" id="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title">Temizliği uygula?</h2>
+      <p>Plandaki dosyalar kalıcı olarak silinecek. Bu işlem geri alınamaz.</p>
+      <ul class="modal-list" id="modal-list"></ul>
+      <p class="modal-warning">Her yol silinmeden hemen önce yeniden doğrulanır; plandan sonra değişen dosyalar atlanır.</p>
+      <div class="modal-actions">
+        <button id="btn-cancel-apply" class="btn secondary">Vazgeç</button>
+        <button id="btn-confirm-apply" class="btn danger">Onayla ve uygula</button>
+      </div>
+    </div>
   </div>
 `;
 
 const statusEl = document.getElementById("status");
 const outputEl = document.getElementById("output");
+const planEl = document.getElementById("plan");
+const planSummaryEl = document.getElementById("plan-summary");
+const planStepsEl = document.getElementById("plan-steps");
+const modalEl = document.getElementById("modal");
+const modalListEl = document.getElementById("modal-list");
+const stepsGrid = document.getElementById("steps-grid");
+const btnPlan = document.getElementById("btn-plan");
+const btnApply = document.getElementById("btn-apply");
 const btnDryRun = document.getElementById("btn-dryrun");
 const btnClear = document.getElementById("btn-clear");
-const stepsGrid = document.getElementById("steps-grid");
+const btnConfirmApply = document.getElementById("btn-confirm-apply");
+const btnCancelApply = document.getElementById("btn-cancel-apply");
 
 let availableSteps = [];
-
+let currentPlan = null;
+let busy = false;
 
 // Load and render steps
 GetAvailableSteps()
@@ -71,48 +109,201 @@ function renderSteps() {
   `).join("");
 }
 
+function stepLabel(id) {
+  const step = availableSteps.find((s) => s.id === id);
+  return step ? step.label : id;
+}
+
 function getSelectedSteps() {
   return Array.from(document.querySelectorAll(".step-cb:checked"))
     .map((cb) => cb.value);
 }
 
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return "0 B";
+  }
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
+function showStatus(text, kind = "") {
+  statusEl.innerText = text;
+  statusEl.className = kind ? `status ${kind}` : "status";
+}
+
+function setBusy(value) {
+  busy = value;
+  btnPlan.disabled = value;
+  btnDryRun.disabled = value;
+  btnApply.disabled = value || currentPlan === null;
+  btnConfirmApply.disabled = value;
+}
+
+// A changed selection makes the prepared plan stale: it must be rebuilt.
+function invalidatePlan() {
+  if (currentPlan === null) {
+    return;
+  }
+  currentPlan = null;
+  planEl.hidden = true;
+  btnApply.disabled = true;
+  showStatus("Adım seçimi değişti. Planı yeniden oluşturun.");
+}
+
+stepsGrid.addEventListener("change", (event) => {
+  if (event.target.classList.contains("step-cb")) {
+    invalidatePlan();
+  }
+});
+
 document.getElementById("btn-select-all").onclick = () => {
   document.querySelectorAll(".step-cb").forEach((cb) => (cb.checked = true));
+  invalidatePlan();
 };
 
 document.getElementById("btn-select-none").onclick = () => {
   document.querySelectorAll(".step-cb").forEach((cb) => (cb.checked = false));
+  invalidatePlan();
 };
+
+function renderPlan(plan) {
+  currentPlan = plan;
+  planEl.hidden = false;
+  planSummaryEl.innerText = `${plan.fileCount} dosya · ${formatBytes(plan.totalBytes)}`;
+  planStepsEl.innerHTML = (plan.steps || []).map((step) => `
+    <li>
+      <span>${step.id} — ${stepLabel(step.id)}</span>
+      <span>${step.count} dosya · ${formatBytes(step.bytes)}</span>
+    </li>
+  `).join("");
+  btnApply.disabled = busy || plan.fileCount === 0;
+}
+
+function openConfirm() {
+  if (currentPlan === null) {
+    return;
+  }
+  modalListEl.innerHTML = (currentPlan.steps || []).map((step) => `
+    <li>
+      <span>${step.id} — ${stepLabel(step.id)}</span>
+      <span>${step.count} dosya · ${formatBytes(step.bytes)}</span>
+    </li>
+  `).join("");
+  modalEl.hidden = false;
+  btnConfirmApply.focus();
+}
+
+function closeConfirm() {
+  modalEl.hidden = true;
+  btnApply.focus();
+}
+
+btnPlan.onclick = async () => {
+  const selected = getSelectedSteps();
+  if (selected.length === 0) {
+    showStatus("En az bir adım seçmelisiniz.", "error");
+    return;
+  }
+  if (!selected.some((id) => PLAN_STEPS.includes(id))) {
+    showStatus("Plan yalnızca dosya adımlarını kapsar (dup, big). Sistem adımları için Dry-Run kullanın.", "error");
+    return;
+  }
+
+  setBusy(true);
+  currentPlan = null;
+  planEl.hidden = true;
+  btnApply.disabled = true;
+  showStatus("Plan hazırlanıyor... hiçbir dosya silinmez", "running");
+  outputEl.innerText = "Bekleyin...";
+
+  try {
+    const plan = await CreatePlan(selected);
+    outputEl.innerText = plan.output || "(Boş çıktı)";
+    if (plan.fileCount === 0) {
+      planEl.hidden = true;
+      showStatus("Planda dosya yok; uygulanacak bir şey bulunamadı.", "error");
+    } else {
+      renderPlan(plan);
+      showStatus("Plan hazır. Uygulamak için “Uygula”ya basın.", "success");
+    }
+  } catch (err) {
+    outputEl.innerText = String(err);
+    showStatus("Plan oluşturulamadı (çıktıya bakın).", "error");
+  } finally {
+    setBusy(false);
+  }
+};
+
+btnApply.onclick = () => {
+  if (busy || currentPlan === null) {
+    return;
+  }
+  openConfirm();
+};
+
+btnCancelApply.onclick = closeConfirm;
+btnConfirmApply.onclick = async () => {
+  closeConfirm();
+  setBusy(true);
+  showStatus("Temizlik uygulanıyor...", "running");
+  outputEl.innerText = "Bekleyin...";
+
+  currentPlan = null;
+  planEl.hidden = true;
+
+  try {
+    const output = await ApplyPlan();
+    outputEl.innerText = output || "(Boş çıktı)";
+    showStatus("Uygulama tamamlandı. Ayrıntılar çıktıda.", "success");
+  } catch (err) {
+    outputEl.innerText = String(err);
+    showStatus("Uygulama sırasında hata oluştu (çıktıya bakın).", "error");
+  } finally {
+    setBusy(false);
+  }
+};
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !modalEl.hidden && !busy) {
+    closeConfirm();
+  }
+});
 
 btnDryRun.onclick = async () => {
   const selected = getSelectedSteps();
   if (selected.length === 0) {
-    statusEl.innerText = "En az bir adım seçmelisiniz.";
-    statusEl.className = "status error";
+    showStatus("En az bir adım seçmelisiniz.", "error");
     return;
   }
 
-  btnDryRun.disabled = true;
-  statusEl.innerText = `Dry-run çalışıyor (${selected.length} adım)... dosya silinmez`;
-  statusEl.className = "status running";
+  setBusy(true);
+  showStatus(`Dry-run çalışıyor (${selected.length} adım)... dosya silinmez`, "running");
   outputEl.innerText = "Bekleyin...";
 
   try {
     const result = await DryRunCleanup(selected);
     outputEl.innerText = result || "(Boş çıktı)";
-    statusEl.innerText = "Dry-run tamamlandı. Hiçbir dosya silinmedi.";
-    statusEl.className = "status success";
+    showStatus("Dry-run tamamlandı. Hiçbir dosya silinmedi.", "success");
   } catch (err) {
     outputEl.innerText = String(err);
-    statusEl.innerText = "Hata oluştu (çıktıya bakın)";
-    statusEl.className = "status error";
+    showStatus("Hata oluştu (çıktıya bakın)", "error");
   } finally {
-    btnDryRun.disabled = false;
+    setBusy(false);
   }
 };
 
 btnClear.onclick = () => {
   outputEl.innerText = "Çıktı burada görünecek...";
-  statusEl.innerText = "Hazır. Hiçbir dosya silinmez (dry-run).";
-  statusEl.className = "status";
+  if (currentPlan === null) {
+    showStatus("Hazır. Hiçbir dosya silinmez.");
+  } else {
+    showStatus("Plan hazır. Uygulamak için “Uygula”ya basın.", "success");
+  }
 };

@@ -5,6 +5,9 @@ Mevcut `guvenli-temizlik.sh` betiğini modern bir masaüstü uygulamasına dön�
 ## Özellikler (şu an)
 
 - **Adım seçimi**: apt, journal, tmpfiles, npm, docker, pip, pycache, dup, big
+- **Plan Oluştur**: Seçilen dosya adımlarını (`dup`, `big`) `--plan` + `--sadece` ile hazırlar; dosya sayısı ve toplam boyut gösterilir. **Hiçbir dosya silinmez.**
+- **Uygula**: Planı onay penceresinden sonra `--apply` ile uygular. Her yol silinmeden hemen önce yeniden doğrulanır; plandan sonra değişen dosyalar atlanır.
+- Sistem adımları (apt, journal, npm, ...) plan biçimine dahil değildir; uçbirimdeki betikle çalıştırılır.
 - **Dry-Run** butonu: Seçilen adımları `--dry-run` + `--sadece` ile çalıştırır. **Hiçbir dosya silinmez.**
 - Betik yolu otomatik bulunur (UI projesinin bir üst dizinindeki `guvenli-temizlik.sh`).
 
@@ -35,7 +38,7 @@ wails build
 
 ```
 guvenli-temizlik-ui/
-├── app.go          # Go backend (GetAvailableSteps, DryRunCleanup)
+├── app.go          # Go backend (GetAvailableSteps, DryRunCleanup, CreatePlan, ApplyPlan)
 ├── main.go         # Wails giriş noktası
 ├── frontend/       # Vanilla JS + Vite arayüz
 └── wails.json
@@ -43,7 +46,6 @@ guvenli-temizlik-ui/
 
 ## Sonraki adımlar
 
-1. Plan / Apply akışı (güvenli silme onayı)
-2. Çöp kutusu ve geri alma arayüzü
-3. Ayarlar ekranı
-4. Linux paketleme (AppImage / deb)
+1. Çöp kutusu ve geri alma arayüzü
+2. Ayarlar ekranı
+3. Linux paketleme (AppImage / deb)
