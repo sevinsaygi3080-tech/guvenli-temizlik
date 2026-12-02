@@ -5,5 +5,3 @@ import {main} from '../models';
 export function DryRunCleanup(arg1:Array<string>):Promise<string>;
 
 export function GetAvailableSteps():Promise<Array<main.StepInfo>>;
-
-export function GetScriptPath():Promise<string>;

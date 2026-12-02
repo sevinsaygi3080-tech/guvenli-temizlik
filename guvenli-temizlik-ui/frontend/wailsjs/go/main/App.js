@@ -9,7 +9,3 @@ export function DryRunCleanup(arg1) {
 export function GetAvailableSteps() {
   return window['go']['main']['App']['GetAvailableSteps']();
 }
-
-export function GetScriptPath() {
-  return window['go']['main']['App']['GetScriptPath']();
-}
