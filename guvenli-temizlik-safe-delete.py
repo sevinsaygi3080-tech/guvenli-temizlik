@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import shutil
 import stat
 import sys
 
@@ -114,7 +115,13 @@ def snapshot(home, path):
         os.close(root_fd)
 
 
-def remove(home, path, expected, keeper=None):
+def _verify(home, path, expected, keeper=None):
+    """Güvenlik doğrulamasını yapar; dosyalar açıkken döner.
+
+    Dönen değer: (root_fd, candidate_parent, candidate_name, candidate_fd,
+    candidate_info, keeper_parent, keeper_name, keeper_fd, keeper_info).
+    Çağıran bu tanımlayıcıların hepsini kapatmakla sorumludur.
+    """
     (
         expected_root_dev,
         expected_root_ino,
@@ -128,20 +135,24 @@ def remove(home, path, expected, keeper=None):
     home, root_fd = open_home(home)
     candidate_parent = candidate_fd = None
     keeper_parent = keeper_fd = None
+    candidate_name = None
+    keeper_name = None
+    candidate_info = None
+    keeper_info = None
     try:
         root_info = os.fstat(root_fd)
         if (root_info.st_dev, root_info.st_ino) != (expected_root_dev, expected_root_ino):
             raise SafetyError("HOME dizini seçildikten sonra değiştirilmiş")
-        candidate_parent, candidate_name, candidate_fd, candidate = open_regular_at_home(
+        candidate_parent, candidate_name, candidate_fd, candidate_info = open_regular_at_home(
             root_fd, home, path
         )
         snapshot_values = (
-            candidate.st_size,
-            candidate.st_dev,
-            candidate.st_ino,
-            candidate.st_mtime_ns,
-            candidate.st_ctime_ns,
-            candidate.st_nlink,
+            candidate_info.st_size,
+            candidate_info.st_dev,
+            candidate_info.st_ino,
+            candidate_info.st_mtime_ns,
+            candidate_info.st_ctime_ns,
+            candidate_info.st_nlink,
         )
         if snapshot_values != (
             expected_size,
@@ -152,31 +163,52 @@ def remove(home, path, expected, keeper=None):
             expected_nlink,
         ):
             raise SafetyError("dosya seçildikten sonra değişmiş veya değiştirilmiş")
-        if candidate.st_nlink != 1:
+        if candidate_info.st_nlink != 1:
             raise SafetyError("dosya artık tek bağlantılı değil")
 
-        keeper_info = None
-        keeper_name = None
         if keeper:
             keeper_parent, keeper_name, keeper_fd, keeper_info = open_regular_at_home(
                 root_fd, home, keeper
             )
-            if candidate.st_size != keeper_info.st_size or not equal_contents(
+            if candidate_info.st_size != keeper_info.st_size or not equal_contents(
                 candidate_fd, keeper_fd
             ):
                 raise SafetyError("aday dosya tutulan dosyayla artık aynı değil")
 
-        if not unchanged(candidate_fd, candidate):
+        if not unchanged(candidate_fd, candidate_info):
             raise SafetyError("dosya karşılaştırma sırasında değişmiş")
         if keeper_fd is not None and not unchanged(keeper_fd, keeper_info):
             raise SafetyError("tutulan dosya karşılaştırma sırasında değişmiş")
-        if not same_file_at_name(candidate_parent, candidate_name, candidate):
+        if not same_file_at_name(candidate_parent, candidate_name, candidate_info):
             raise SafetyError("dosya yolu silme öncesinde değiştirilmiş")
         if keeper_fd is not None and not same_file_at_name(
             keeper_parent, keeper_name, keeper_info
         ):
             raise SafetyError("tutulan dosyanın yolu silme öncesinde değiştirilmiş")
 
+        return (
+            root_fd, candidate_parent, candidate_name, candidate_fd, candidate_info,
+            keeper_parent, keeper_name, keeper_fd, keeper_info,
+        )
+    except BaseException:
+        if keeper_fd is not None:
+            os.close(keeper_fd)
+        if keeper_parent is not None:
+            os.close(keeper_parent)
+        if candidate_fd is not None:
+            os.close(candidate_fd)
+        if candidate_parent is not None:
+            os.close(candidate_parent)
+        os.close(root_fd)
+        raise
+
+
+def remove(home, path, expected, keeper=None):
+    (
+        root_fd, candidate_parent, candidate_name, candidate_fd, candidate_info,
+        keeper_parent, keeper_name, keeper_fd, keeper_info,
+    ) = _verify(home, path, expected, keeper)
+    try:
         os.unlink(candidate_name, dir_fd=candidate_parent)
         return 0
     finally:
@@ -191,6 +223,175 @@ def remove(home, path, expected, keeper=None):
         os.close(root_fd)
 
 
+def trash(home, path, expected, quarantine_root, keeper=None):
+    (
+        root_fd, candidate_parent, candidate_name, candidate_fd, candidate_info,
+        keeper_parent, keeper_name, keeper_fd, keeper_info,
+    ) = _verify(home, path, expected, keeper)
+    try:
+        home_abs = os.path.abspath(home)
+        target_abs = os.path.abspath(path)
+        relative = os.path.relpath(target_abs, home_abs)
+        parts = relative.split(os.sep)
+        if relative == "." or any(part in ("", ".", "..") for part in parts):
+            raise SafetyError("geçersiz HOME alt yolu")
+
+        os.makedirs(quarantine_root, exist_ok=True)
+        dest = os.path.join(quarantine_root, relative)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        if os.path.lexists(dest):
+            base, ext = os.path.splitext(dest)
+            index = 1
+            while os.path.lexists(f"{base}.{index}{ext}"):
+                index += 1
+            dest = f"{base}.{index}{ext}"
+
+        # Pinned dosya tanımlayıcısından kopyala (yol yeniden çözülmez).
+        os.lseek(candidate_fd, 0, os.SEEK_SET)
+        with open(dest, "wb") as out:
+            while True:
+                chunk = os.read(candidate_fd, 65536)
+                if not chunk:
+                    break
+                out.write(chunk)
+            out.flush()
+            os.fsync(out.fileno())
+
+        os.utime(dest, ns=(candidate_info.st_mtime_ns, candidate_info.st_mtime_ns))
+        dest_info = os.stat(dest)
+        if dest_info.st_size != candidate_info.st_size:
+            try:
+                os.unlink(dest)
+            except OSError:
+                pass
+            raise SafetyError("çöp kutusuna kopyalama doğrulanamadı")
+
+        try:
+            os.unlink(candidate_name, dir_fd=candidate_parent)
+        except OSError:
+            # Kopya korunur; kullanıcı veri kaybı yaşamaz.
+            raise SafetyError("kaynak dosya çöp kutusuna taşındıktan sonra silinemedi (kopya korundu)")
+
+        manifest = os.path.join(quarantine_root, "manifest.tsv")
+        root_stat = os.fstat(root_fd)
+        with open(manifest, "a", encoding="utf-8") as manifest_file:
+            manifest_file.write(
+                "\t".join(
+                    str(value)
+                    for value in (
+                        target_abs,
+                        dest,
+                        candidate_info.st_size,
+                        candidate_info.st_mtime_ns,
+                        candidate_info.st_ctime_ns,
+                        dest_info.st_dev,
+                        dest_info.st_ino,
+                        root_stat.st_dev,
+                        root_stat.st_ino,
+                    )
+                )
+                + "\n"
+            )
+
+        print(dest)
+        return 0
+    finally:
+        if keeper_fd is not None:
+            os.close(keeper_fd)
+        if keeper_parent is not None:
+            os.close(keeper_parent)
+        if candidate_fd is not None:
+            os.close(candidate_fd)
+        if candidate_parent is not None:
+            os.close(candidate_parent)
+        os.close(root_fd)
+
+
+def restore(home, session_dir):
+    home_abs = os.path.abspath(home)
+    home, root_fd = open_home(home)
+    try:
+        root_info = os.fstat(root_fd)
+        manifest = os.path.join(session_dir, "manifest.tsv")
+        if not os.path.isfile(manifest):
+            print("Manifest bulunamadı: " + manifest, file=sys.stderr)
+            return 1
+        restored = 0
+        skipped = 0
+        failed = 0
+        with open(manifest, encoding="utf-8") as manifest_file:
+            for raw_line in manifest_file:
+                line = raw_line.rstrip("\n")
+                if not line:
+                    continue
+                fields = line.split("\t")
+                if len(fields) != 9:
+                    print("Geçersiz manifest satırı, atlandı.", file=sys.stderr)
+                    failed += 1
+                    continue
+                original_path, quarantine_path = fields[0], fields[1]
+                try:
+                    expected_size = int(fields[2])
+                    expected_mtime = int(fields[3])
+                    expected_ctime = int(fields[4])
+                    expected_dev = int(fields[5])
+                    expected_ino = int(fields[6])
+                    expected_root_dev = int(fields[7])
+                    expected_root_ino = int(fields[8])
+                except ValueError:
+                    print("Geçersiz manifest satırı, atlandı.", file=sys.stderr)
+                    failed += 1
+                    continue
+
+                if (root_info.st_dev, root_info.st_ino) != (expected_root_dev, expected_root_ino):
+                    print("Farklı ev dizini, atlandı: " + original_path, file=sys.stderr)
+                    skipped += 1
+                    continue
+                if os.path.commonpath((home_abs, os.path.abspath(original_path))) != home_abs:
+                    print("Ev dizini dışında, atlandı: " + original_path, file=sys.stderr)
+                    skipped += 1
+                    continue
+                if not os.path.isfile(quarantine_path):
+                    print("Çöp kutusunda yok, atlandı: " + original_path, file=sys.stderr)
+                    skipped += 1
+                    continue
+                try:
+                    quarantined = os.stat(quarantine_path)
+                except OSError:
+                    print("Çöp kutusu dosyası okunamadı: " + original_path, file=sys.stderr)
+                    skipped += 1
+                    continue
+                if (
+                    quarantined.st_size != expected_size
+                    or quarantined.st_mtime_ns != expected_mtime
+                    or quarantined.st_dev != expected_dev
+                    or quarantined.st_ino != expected_ino
+                ):
+                    print("Çöp kutusu dosyası değişmiş, atlandı: " + original_path, file=sys.stderr)
+                    skipped += 1
+                    continue
+                if os.path.lexists(original_path):
+                    print("Hedef zaten var, atlandı: " + original_path, file=sys.stderr)
+                    skipped += 1
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(original_path), exist_ok=True)
+                    if quarantined.st_dev == os.stat(os.path.dirname(original_path)).st_dev:
+                        os.rename(quarantine_path, original_path)
+                    else:
+                        shutil.move(quarantine_path, original_path)
+                except OSError as error:
+                    print("Geri alınamadı: " + original_path + " (" + str(error) + ")", file=sys.stderr)
+                    failed += 1
+                    continue
+                print("Geri alındı: " + original_path)
+                restored += 1
+        print("Geri alınan: %d, atlanan: %d, başarısız: %d" % (restored, skipped, failed))
+        return 0 if failed == 0 else 1
+    finally:
+        os.close(root_fd)
+
+
 def main(argv):
     try:
         if len(argv) == 4 and argv[1] == "snapshot":
@@ -198,7 +399,15 @@ def main(argv):
         if len(argv) in (12, 13) and argv[1] == "delete":
             expected = tuple(int(value) for value in argv[4:12])
             return remove(argv[2], argv[3], expected, argv[12] if len(argv) == 13 else None)
-        raise SafetyError("kullanım: snapshot HOME DOSYA veya delete HOME DOSYA ÖZET [TUTULAN]")
+        if len(argv) in (13, 14) and argv[1] == "trash":
+            expected = tuple(int(value) for value in argv[4:12])
+            return trash(
+                argv[2], argv[3], expected, argv[12],
+                argv[13] if len(argv) == 14 else None,
+            )
+        if len(argv) == 4 and argv[1] == "restore":
+            return restore(argv[2], argv[3])
+        raise SafetyError("kullanım: snapshot HOME DOSYA | delete HOME DOSYA ÖZET [TUTULAN] | trash HOME DOSYA ÖZET DİZİN [TUTULAN] | restore HOME DİZİN")
     except (OSError, ValueError, SafetyError) as error:
         print(f"Silinmedi: {error}", file=sys.stderr)
         return 1

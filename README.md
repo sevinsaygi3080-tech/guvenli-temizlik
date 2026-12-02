@@ -26,7 +26,7 @@ eden test betikleri.
 ## Kullanım
 
 ```bash
-./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
+./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
 ```
 
 - `--dry-run` — hiçbir şey silinmez, tahmini kazanç raporlanır.
@@ -37,13 +37,22 @@ eden test betikleri.
 - `--atla ADIMLAR` — bu adımlar atlanır.
 - `--json DOSYA` — kuru çalıştırmada makinece okunabilir JSON raporu yazar.
 - `--ayarlar` — ayarlar ekranını açar: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar.
+- `--cop-kutusu [DİZİN]` — silinen ev dizini dosyalarını DİZİN'e (varsayılan:
+  `$XDG_STATE_HOME/guvenli-temizlik/cop-kutusu`) taşır, manifest yazar; kalıcı
+  silme yerine. Yalnızca `dup`/`big` dosya silmelerini kapsar; sistem
+  önbellekleri yeniden üretilebilir olduğundan kalıcı silinir.
+- `--geri-al [DİZİN]` — çöp kutusu oturumundaki dosyaları geri alır; DİZİN
+  verilmezse en son oturum kullanılır.
+- `--cop-kutusu-temizle [DİZİN] [GÜN]` — çöp kutusundaki GÜN'den (varsayılan:
+  `TRASH_RETENTION_DAYS`, 30) eski oturumları temizler; DİZİN verilmezse
+  varsayılan çöp kutusu kökü kullanılır.
 - `--help`, `--yardim` — yardım metnini stdout'a yazar (çıkış 0).
 
 Adım adları: `apt`, `journal`, `tmpfiles`, `npm`, `docker`, `pip`, `pycache`,
 `dup`, `big`.
 
 Etkileşimli mod onayları stdin'den okunur ve bir uçbirim (TTY) ister; `--dry-run`,
-`--plan` ve `--apply` TTY istemez.
+`--plan`, `--apply` ve `--geri-al` TTY istemez.
 
 ## Birebir aynı dosyalar (dup)
 
@@ -106,6 +115,26 @@ $EDITOR /tmp/temizlik.plani                         # planı gözden geçir
 - Plan biçimi sekmeyle ayrılmıştır ve elle düzenlemek için tasarlanmamıştır;
   değiştirilen satırların özeti eşleşmeyeceği için o yollar silinmez.
 
+## Çöp kutusu (geri alınabilir silme)
+
+`--cop-kutusu` verildiğinde `dup`/`big` adımlarında silinen dosyalar kalıcı
+olarak silinmez; her çalıştırma için tarih-saat ve PID'den oluşan bir oturum
+dizini (`cop-kutusu/<oturum>/`) oluşturulur, dosyalar ev dizinine göreli yolları
+korunarak oraya taşınır ve `manifest.tsv`'ye özgün yol, çöp kutusu yolu, boyut,
+mtime, aygıt ve inode kaydedilir. Geri almak için:
+
+```bash
+./guvenli-temizlik.sh --geri-al /yol/cop-kutusu/<oturum>
+# ya da en son oturumu otomatik seç:
+./guvenli-temizlik.sh --geri-al
+```
+
+Geri alma yalnızca çöp kutusundaki dosya manifest ile birebir aynıysa (boyut,
+mtime, aygıt, inode) yapılır; hedefte zaten bir dosya varsa atlanır. Çöp kutusu
+dizini `HOME` altındaysa taramaya dahil edilmez. Sistem önbellekleri (apt,
+journal, tmpfiles, npm, docker, pip, pycache) çöp kutusuna alınmaz; bunlar
+yeniden üretilebilir olduğundan kalıcı silinir.
+
 ## Güvenlik
 
 - Tarayıcı profillerine, şifrelere, çerezlere, oturumlara ve tarayıcı verilerine
@@ -126,6 +155,10 @@ $EDITOR /tmp/temizlik.plani                         # planı gözden geçir
 - `BIG_LIST_LIMIT` — listelenecek büyük dosya sayısı (varsayılan 15).
 - `LOG_MAX_BYTES` — günlük döndürme eşiği (varsayılan 1048576).
 - `SCAN_TIMEOUT`, `SCAN_DEPTH` — tarama sınırları.
+- `TRASH_DIR` — `--cop-kutusu` verilmediğinde kullanılan varsayılan çöp kutusu
+  kökü (varsayılan `$XDG_STATE_HOME/guvenli-temizlik/cop-kutusu`).
+- `TRASH_RETENTION_DAYS` — çöp kutusu oturumlarının saklama süresi, gün
+  (varsayılan 30; 1–3650).
 
 `SAMPLE_BYTES` sabittir (65536).
 
@@ -144,7 +177,7 @@ döndürülür. Seçenekler de günlüğe yazılır.
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
 anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES,
-SCAN_DEPTH, SCAN_TIMEOUT, ATLA). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
+SCAN_DEPTH, SCAN_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
 `ATLA` virgül ya da boşlukla ayrılmış adım adlarıdır (`apt`, `dup`, `big`, …);
 `--atla` ile birleşir; `--ayarlar` ekranı bu listeye ekleme, adım çıkarma ve
 sıfırlama yapabilir.

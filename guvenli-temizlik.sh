@@ -9,6 +9,13 @@ SAFE_DELETE_HELPER="$SCRIPT_DIR/guvenli-temizlik-safe-delete.py"
 
 DRY_RUN=0
 SETTINGS_MODE=0
+RESTORE_MODE=0
+TRASH_MODE=0
+TRASH_CLEAN_MODE=0
+TRASH_DIR=""
+TRASH_SESSION_DIR=""
+RESTORE_TARGET=""
+TRASH_CLEAN_TARGET=""
 MIN_BYTES=0
 JSON_FILE=""
 ONLY=""
@@ -110,7 +117,7 @@ step_wanted() {
 usage() {
     local fd=${1:-2}
     {
-        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]"
+        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]"
         echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
         echo "  --min BOYUT       yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. 100M, 512k, 1048576)"
         echo "  --sadece ADIMLAR  yalnızca bu adımlar çalışır (virgül ya da boşlukla)"
@@ -119,6 +126,9 @@ usage() {
         echo "  --plan DOSYA      adayları ve dosya özetlerini DOSYA'ya yazar; hiçbir şey silinmez"
         echo "  --apply DOSYA     yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler"
         echo "  --ayarlar         ayarlar ekranı: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar"
+        echo "  --cop-kutusu [D]  silinen ev dizini dosyalarını D dizinine (varsayılan: XDG state) taşıyıp manifest yazar; kalıcı silme yerine"
+        echo "  --geri-al [D]     çöp kutusu oturumundaki dosyaları geri alır (varsayılan: en son oturum)"
+        echo "  --cop-kutusu-temizle [D] [GÜN]  çöp kutusundaki GÜN'den (varsayılan: yapılandırma) eski oturumları temizler"
         echo "  --help, --yardim  bu metni gösterir"
         echo "  Etkileşimli mod onayları stdin'den okur; bir uçbirim (TTY) ister."
         echo "  --dry-run, --plan ve --apply etkileşimsizdir; TTY istemez."
@@ -136,6 +146,31 @@ parse_args() {
                 ;;
             --ayarlar)
                 SETTINGS_MODE=1
+                ;;
+            --cop-kutusu)
+                TRASH_MODE=1
+                if (( $# > 1 )) && [[ $2 != --* ]]; then
+                    TRASH_DIR=$2
+                    shift
+                fi
+                ;;
+            --geri-al)
+                RESTORE_MODE=1
+                if (( $# > 1 )) && [[ $2 != --* ]]; then
+                    RESTORE_TARGET=$2
+                    shift
+                fi
+                ;;
+            --cop-kutusu-temizle)
+                TRASH_CLEAN_MODE=1
+                if (( $# > 1 )) && [[ $2 != --* ]]; then
+                    TRASH_CLEAN_TARGET=$2
+                    shift
+                fi
+                if (( $# > 1 )) && [[ $2 =~ ^[0-9]+$ ]]; then
+                    TRASH_RETENTION_DAYS=$2
+                    shift
+                fi
                 ;;
             --help | --yardim)
                 usage 1
@@ -215,6 +250,18 @@ if (( SETTINGS_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -e
     echo "--ayarlar, --dry-run/--plan/--apply ile birlikte kullanılamaz." >&2
     exit 1
 fi
+if (( RESTORE_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 ]]; then
+    echo "--geri-al diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
+if (( TRASH_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE ]]; then
+    echo "--cop-kutusu, --dry-run veya --plan ile birlikte kullanılamaz (silme olmaz)." >&2
+    exit 1
+fi
+if (( TRASH_CLEAN_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $RESTORE_MODE -eq 1 ]]; then
+    echo "--cop-kutusu-temizle diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
 
 if [[ $EUID -eq 0 ]]; then
     echo "Bu betiği sudo ile değil, normal kullanıcı olarak çalıştır." >&2
@@ -256,7 +303,7 @@ fi
 # cron, </dev/null) hiçbir onay okunamaz ve tüm adımlar sessizce "Atlandı."
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
 # verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez.
-if [[ $DRY_RUN -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && ! -t 0 ]]; then
+if [[ $DRY_RUN -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && ! -t 0 ]]; then
     echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
     echo "Etkileşimsiz kullanım için --dry-run, --plan ya da --apply kullan." >&2
     exit 1
@@ -288,6 +335,16 @@ if [[ -r $CONFIG_FILE ]]; then
                 # Kalıcı atlama listesi: "hayır" denilen adımlar buraya yazılır.
                 if [[ -z ${ATLA+x} ]]; then
                     ATLA=$cfg_value
+                fi
+                ;;
+            TRASH_DIR)
+                if [[ -z ${TRASH_DIR+x} ]]; then
+                    TRASH_DIR=$cfg_value
+                fi
+                ;;
+            TRASH_RETENTION_DAYS)
+                if [[ -z ${TRASH_RETENTION_DAYS+x} ]]; then
+                    TRASH_RETENTION_DAYS=$cfg_value
                 fi
                 ;;
         esac
@@ -679,7 +736,9 @@ require_int_setting() {
     fi
 }
 
+TRASH_RETENTION_DAYS=${TRASH_RETENTION_DAYS:-30}
 SETTINGS_OK=1
+require_int_setting TRASH_RETENTION_DAYS "$TRASH_RETENTION_DAYS" 1 3650 || SETTINGS_OK=0
 require_int_setting MIN_FILE_BYTES "$MIN_FILE_BYTES" || SETTINGS_OK=0
 require_int_setting BIG_LIST_LIMIT "$BIG_LIST_LIMIT" 1 100000 || SETTINGS_OK=0
 require_int_setting LOG_MAX_BYTES "$LOG_MAX_BYTES" || SETTINGS_OK=0
@@ -695,12 +754,17 @@ home_files() {
         return 0
     fi
     local out rc=0
+    local trash_exclude=()
+    if [[ -n ${TRASH_DIR:-} && $TRASH_DIR == "$HOME"/* ]]; then
+        trash_exclude=(-not -path "$TRASH_DIR/*" -not -path "$TRASH_DIR")
+    fi
     out=$(timeout "$SCAN_TIMEOUT" find "$HOME" -xdev -maxdepth "$SCAN_DEPTH" -type f \
         -not -path "*/.*" \
         -not -path "*/node_modules/*" \
         -not -path "*/__pycache__/*" \
         -not -path "*/.venv/*" \
         -not -path "*/venv/*" \
+        "${trash_exclude[@]}" \
         -printf '%s\t%T@\t%p\n' 2>/dev/null) || rc=$?
     if (( rc == 124 )); then
         return 2
@@ -727,13 +791,122 @@ remove_selected_home_file() {
         echo "python3 bulunamadı; ev dizini dosyası güvenli biçimde silinemedi." >&2
         return 1
     fi
-    if [[ -n $keeper ]]; then
-        python3 "$SAFE_DELETE_HELPER" delete "$HOME" "$path" \
-            "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links" "$keeper"
+    if (( TRASH_MODE == 1 )); then
+        ensure_trash_session || return 1
+        if [[ -n $keeper ]]; then
+            python3 "$SAFE_DELETE_HELPER" trash "$HOME" "$path" \
+                "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links" \
+                "$TRASH_SESSION_DIR" "$keeper"
+        else
+            python3 "$SAFE_DELETE_HELPER" trash "$HOME" "$path" \
+                "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links" \
+                "$TRASH_SESSION_DIR"
+        fi
     else
-        python3 "$SAFE_DELETE_HELPER" delete "$HOME" "$path" \
-            "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links"
+        if [[ -n $keeper ]]; then
+            python3 "$SAFE_DELETE_HELPER" delete "$HOME" "$path" \
+                "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links" "$keeper"
+        else
+            python3 "$SAFE_DELETE_HELPER" delete "$HOME" "$path" \
+                "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links"
+        fi
     fi
+}
+
+ensure_trash_session() {
+    if [[ -z ${TRASH_SESSION_DIR:-} ]]; then
+        TRASH_SESSION_DIR="$TRASH_DIR/$(date '+%Y%m%d-%H%M%S')-$$"
+        mkdir -p "$TRASH_SESSION_DIR" || {
+            echo "Çöp kutusu oturumu oluşturulamadı: $TRASH_SESSION_DIR" >&2
+            return 1
+        }
+    fi
+}
+
+# Çöp kutusundaki eski oturumları temizler. Yalnızca TRASH_RETENTION_DAYS
+# günden eski oturumlar adaydır; kullanıcı numarayla seçer ya da "t" ile
+# hepsini siler. Kök dışında hiçbir şeye dokunulmaz.
+trash_cleanup() {
+    local root=$1 now dir mtime age size token idx
+    local -a names=() ages=() sizes=() paths=() selected=() tokens=() to_delete=()
+    local -A seen=()
+    now=$(date +%s)
+    while IFS= read -r dir; do
+        [[ -d $dir ]] || continue
+        mtime=$(stat -c %Y -- "$dir" 2>/dev/null) || continue
+        [[ $mtime =~ ^[0-9]+$ ]] || continue
+        age=$(( (now - mtime) / 86400 ))
+        if (( age < TRASH_RETENTION_DAYS )); then
+            continue
+        fi
+        size=$(du -sb -- "$dir" 2>/dev/null | cut -f1) || size=0
+        [[ $size =~ ^[0-9]+$ ]] || size=0
+        names+=("$(basename -- "$dir")")
+        ages+=("$age")
+        sizes+=("$size")
+        paths+=("$dir")
+    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | LC_ALL=C sort)
+
+    if (( ${#paths[@]} == 0 )); then
+        printf '  %s günden eski çöp kutusu oturumu yok.\n' "$TRASH_RETENTION_DAYS"
+        return 0
+    fi
+
+    local total=0 i
+    for i in "${!paths[@]}"; do
+        total=$((total + sizes[i]))
+        printf '  %2d) %-34s %4d gün  %s\n' "$((i + 1))" "${names[i]}" "${ages[i]}" "$(human_bytes "${sizes[i]}")"
+    done
+    printf '  Toplam: %s (%s oturum)\n' "$(human_bytes "$total")" "${#paths[@]}"
+
+    local answer=""
+    printf '  Silmek için numara(lar), örn. 1,3 (hepsi için "t", hiçbiri için Enter): '
+    IFS= read -r answer || answer=""
+    if [[ -z $answer ]]; then
+        echo '  Hiçbir oturum silinmedi.'
+        return 0
+    fi
+    if [[ $answer =~ ^[tT]$ ]]; then
+        for i in "${!paths[@]}"; do selected+=("$i"); done
+    else
+        IFS=$' \t,' read -ra tokens <<<"$answer"
+        for token in "${tokens[@]}"; do
+            if [[ ! $token =~ ^[0-9]+$ ]]; then
+                printf '  Geçersiz numara, atlandı: %s\n' "$token"
+                continue
+            fi
+            idx=$((token - 1))
+            if (( idx < 0 || idx >= ${#paths[@]} )); then
+                printf '  Aralık dışı numara, atlandı: %s\n' "$token"
+                continue
+            fi
+            selected+=("$idx")
+        done
+    fi
+
+    seen=()
+    to_delete=()
+    for idx in "${selected[@]}"; do
+        [[ -n ${seen[$idx]:-} ]] && continue
+        seen[$idx]=1
+        to_delete+=("${paths[idx]}")
+    done
+    if (( ${#to_delete[@]} == 0 )); then
+        echo '  Hiçbir oturum silinmedi.'
+        return 0
+    fi
+
+    for dir in "${to_delete[@]}"; do
+        if [[ $dir != "$root"/* ]]; then
+            printf '  Güvenlik: kök dışında, atlandı: %s\n' "$dir" >&2
+            continue
+        fi
+        if ! rm -rf -- "$dir"; then
+            printf '  Silinemedi: %s\n' "$dir" >&2
+        fi
+    done
+    printf '  %s oturum temizlendi.\n' "${#to_delete[@]}"
+    return 0
 }
 
 require_safe_delete_runtime() {
@@ -1153,6 +1326,9 @@ dup_prune() {
     if (( groups_pruned > 0 )); then
         OK_COUNT=$((OK_COUNT + 1))
         RESULTS+=("Birebir aynı dosyalar|başarılı ($groups_pruned/$groups_seen grup, $files_deleted kopya)")
+        if (( TRASH_MODE == 1 )); then
+            printf '  Çöp kutusu oturumu: %s\n' "$TRASH_SESSION_DIR"
+        fi
     else
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
         RESULTS+=("Birebir aynı dosyalar|atlandı ($groups_seen grup, silinen kopya yok)")
@@ -1312,7 +1488,11 @@ report_big_files() {
             "${sizes[idx]}" "$snap_device" "$snap_inode" "$snap_mtime" "$snap_ctime" "$snap_links"; then
             deleted=$((deleted + 1))
             deleted_bytes=$((deleted_bytes + sizes[idx]))
-            printf '  Silindi: %s\n' "$path"
+            if (( TRASH_MODE == 1 )); then
+                printf '  Çöp kutusuna taşındı: %s\n' "$path"
+            else
+                printf '  Silindi: %s\n' "$path"
+            fi
         else
             printf '  Dosya silinmedi: %s\n' "$path"
         fi
@@ -1324,6 +1504,9 @@ report_big_files() {
         record_decision "Büyük dosyalar" evet
         RESULTS+=("Büyük dosyalar|başarılı ($deleted dosya, $(human_bytes "$deleted_bytes"))")
         log_line "büyük dosyalar: silinen $deleted dosya, kazanç $(gain_text "$deleted_bytes")"
+        if (( TRASH_MODE == 1 )); then
+            printf '  Çöp kutusu oturumu: %s\n' "$TRASH_SESSION_DIR"
+        fi
     else
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
         RESULTS+=("Büyük dosyalar|atlandı (silinemedi)")
@@ -1584,7 +1767,8 @@ add_persistent_skips() {
 # Yapılandırmadaki ATLA listesi, tek boşlukla ayrılmış adım kimlikleri olarak.
 current_skip_ids() {
     local entry out=""
-    for entry in ${ATLA//,/ }; do
+    local _atla=${ATLA:-}
+    for entry in ${_atla//,/ }; do
         [[ -n $entry ]] || continue
         out=${out:+$out }$entry
     done
@@ -1678,11 +1862,12 @@ settings_menu() {
         echo "  2) Hayır dediğim adımları bir daha sorma (ATLA'ya ekle)"
         echo "  3) ATLA listesinden adım çıkar / listeyi sıfırla"
         echo "  4) Karar geçmişini temizle"
-        echo "  5) Çıkış"
-        printf '  Seçim [5]: '
+        echo "  5) Çöp kutusunu temizle (${TRASH_RETENTION_DAYS} günden eski oturumlar)"
+        echo "  6) Çıkış"
+        printf '  Seçim [6]: '
         choice=""
         IFS= read -r choice || choice=""
-        choice=${choice:-5}
+        choice=${choice:-6}
         case $choice in
             1)
                 printf '  Yeni eşik (ör. 100M, 1G, 0 = sınır yok): '
@@ -1708,7 +1893,7 @@ settings_menu() {
                 fi
                 if add_persistent_skips "$ids"; then
                     ATLA=$(LC_ALL=C awk -F'=' '$1 == "ATLA" { sub(/^[^=]*=/, ""); print; exit }' "$CONFIG_FILE")
-                    printf '  Kalıcı olarak atlanacak adımlar: %s\n' "${ATLA// /, }"
+                    printf '  Kalıcı olarak atlanacak adımlar: %s\n' "${ATLA:+${ATLA// /, }}"
                 fi
                 ;;
             3)
@@ -1735,7 +1920,15 @@ settings_menu() {
                     echo '  Karar geçmişi zaten boş.'
                 fi
                 ;;
-            5 | q | Q)
+            5)
+                root="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu"
+                if [[ -d $root ]]; then
+                    trash_cleanup "$root" || true
+                else
+                    echo '  Çöp kutusu kökü bulunamadı.'
+                fi
+                ;;
+            6 | q | Q)
                 return 0
                 ;;
             *)
@@ -2073,7 +2266,11 @@ apply_plan() {
             continue
         fi
         if remove_selected_home_file "$path" "${fields[@]}" "$keeper_arg"; then
-            printf '  Silindi: %s\n' "$path"
+            if (( TRASH_MODE == 1 )); then
+                printf '  Çöp kutusuna taşındı: %s\n' "$path"
+            else
+                printf '  Silindi: %s\n' "$path"
+            fi
             deleted=$((deleted + 1))
             deleted_bytes=$((deleted_bytes + 10#${fields[2]}))
             log_line "plan: silindi: $path ($(human_bytes "${fields[2]}"))"
@@ -2087,6 +2284,9 @@ apply_plan() {
     echo
     if (( deleted > 0 )); then
         printf '  Silinen: %s dosya (%s)\n' "$deleted" "$(human_bytes "$deleted_bytes")"
+        if (( TRASH_MODE == 1 )); then
+            printf '  Çöp kutusu oturumu: %s\n' "$TRASH_SESSION_DIR"
+        fi
     else
         echo "  Silinen dosya yok."
     fi
@@ -2102,6 +2302,51 @@ apply_plan() {
 
 # --- Çalıştırma ------------------------------------------------------------
 check_dependencies
+
+# Çöp kutusu dizini varsayılanı (yalnızca mod etkinse anlamlı).
+if (( TRASH_MODE == 1 )) && [[ -z ${TRASH_DIR:-} ]]; then
+    TRASH_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu"
+fi
+
+# --geri-al yalnızca çöp kutusundaki dosyaları geri alır; temizlik çalışmaz.
+if (( RESTORE_MODE == 1 )); then
+    if [[ -z ${RESTORE_TARGET:-} ]]; then
+        RESTORE_TARGET="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu"
+        RESTORE_TARGET=$(ls -1d "$RESTORE_TARGET"/*/ 2>/dev/null | LC_ALL=C sort | tail -n 1)
+        RESTORE_TARGET=${RESTORE_TARGET%/}
+    fi
+    if [[ -z ${RESTORE_TARGET:-} || ! -d ${RESTORE_TARGET:-} ]]; then
+        echo "Geri alınacak çöp kutusu oturumu bulunamadı: ${RESTORE_TARGET:-}" >&2
+        exit 1
+    fi
+    if ! command -v python3 >/dev/null 2>&1 || ! python3 --version >/dev/null 2>&1; then
+        echo "Geri alma için Python 3 gerekli." >&2
+        exit 1
+    fi
+    if [[ ! -f $SAFE_DELETE_HELPER || ! -r $SAFE_DELETE_HELPER ]]; then
+        echo "Güvenli silme yardımcısı bulunamadı: $SAFE_DELETE_HELPER" >&2
+        exit 1
+    fi
+    python3 "$SAFE_DELETE_HELPER" restore "$HOME" "$RESTORE_TARGET"
+    exit $?
+fi
+
+# --cop-kutusu-temizle yalnızca çöp kutusundaki eski oturumları temizler;
+# temizlik adımları çalışmaz.
+if (( TRASH_CLEAN_MODE == 1 )); then
+    if [[ -z ${TRASH_CLEAN_TARGET:-} ]]; then
+        TRASH_CLEAN_TARGET="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu"
+    fi
+    if [[ -z ${TRASH_CLEAN_TARGET:-} || ! -d ${TRASH_CLEAN_TARGET:-} ]]; then
+        echo "Temizlenecek çöp kutusu kökü bulunamadı: ${TRASH_CLEAN_TARGET:-}" >&2
+        exit 1
+    fi
+    section "ÇÖP KUTUSU TEMİZLİĞİ"
+    printf '  Kök: %s\n' "$TRASH_CLEAN_TARGET"
+    printf '  Saklama süresi: %s gün\n' "$TRASH_RETENTION_DAYS"
+    trash_cleanup "$TRASH_CLEAN_TARGET"
+    exit $?
+fi
 
 # --ayarlar yalnızca ayarlar ekranını açar; hiçbir temizlik adımı çalışmaz.
 if (( SETTINGS_MODE == 1 )); then

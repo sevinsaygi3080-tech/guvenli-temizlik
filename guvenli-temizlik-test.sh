@@ -1408,7 +1408,7 @@ fi
 require_text "$AYAR_NOTTY_ERR" "bir uçbirim (TTY) gerektirir" || exit 1
 
 # 1) eşik yaz, 2) "hayır" denilen adımı ATLA'ya ekle, 4) geçmişi temizle, 5) çık.
-run_real "$AYAR_OUT" $'1\n100M\n2\n4\n5\n' \
+run_real "$AYAR_OUT" $'1\n100M\n2\n4\n6\n' \
     env HOME="$AYAR_HOME" XDG_CONFIG_HOME="$AYAR_CONF" XDG_STATE_HOME="$AYAR_STATE" \
     "$TEST_HOME/guvenli-temizlik.sh" --ayarlar || true
 require_text "$AYAR_OUT" "Python __pycache__ dizinleri (1 kez)" || exit 1
@@ -1515,4 +1515,131 @@ rm -f "$LOCK_FIRST_OUT" "$LOCK_SECOND_OUT" "$SLOW_STUB" "$TEST_HOME/guvenli-temi
 
 echo "PASS: gerçek mod silme güvenlik testleri (mutasyon, symlink, taşınmış hedef) geçti" >&2
 echo "PASS: Üçlü eşleşme doğrulandı (idempotentlik + timeout yönetimi)" >&2
+
+# --- Çöp kutusu: helper trash/restore turu --------------------------------
+TRASH_TEST_HOME="$TEST_HOME/trash-helper-home"
+TRASH_TEST_STATE="$TEST_HOME/trash-helper-state"
+mkdir -p "$TRASH_TEST_HOME" "$TRASH_TEST_STATE"
+TRASH_SESSION="$TRASH_TEST_STATE/guvenli-temizlik/cop-kutusu/session-1"
+mkdir -p "$TRASH_SESSION"
+
+TRASH_FILE="$TRASH_TEST_HOME/trashme.bin"
+printf 'trash-content-123' > "$TRASH_FILE"
+TRASH_SNAP=$(python3 "$SAFE_DELETE" snapshot "$TRASH_TEST_HOME" "$TRASH_FILE") || {
+    echo "FAIL: trash snapshot alınamadı" >&2; exit 1
+}
+if ! python3 "$SAFE_DELETE" trash "$TRASH_TEST_HOME" "$TRASH_FILE" $TRASH_SNAP "$TRASH_SESSION" \
+    >"$TEST_HOME/trash-helper.out" 2>"$TEST_HOME/trash-helper.err"; then
+    echo "FAIL: trash komutu başarısız" >&2
+    cat "$TEST_HOME/trash-helper.err" >&2
+    exit 1
+fi
+if [[ -e "$TRASH_FILE" ]]; then
+    echo "FAIL: trash sonrası özgün dosya hâlâ var" >&2; exit 1
+fi
+if [[ ! -f "$TRASH_SESSION/trashme.bin" ]]; then
+    echo "FAIL: çöp kutusunda dosya yok" >&2; exit 1
+fi
+if [[ ! -f "$TRASH_SESSION/manifest.tsv" ]]; then
+    echo "FAIL: manifest.tsv yazılmadı" >&2; exit 1
+fi
+if ! grep -q "$TRASH_FILE" "$TRASH_SESSION/manifest.tsv"; then
+    echo "FAIL: manifest özgün yolu içermiyor" >&2; exit 1
+fi
+if [[ "$(cat "$TRASH_SESSION/trashme.bin")" != "trash-content-123" ]]; then
+    echo "FAIL: çöp kutusu içeriği bozuk" >&2; exit 1
+fi
+echo "PASS: helper trash dosyayı taşıyor, manifest yazıyor" >&2
+
+# Geri alma
+if ! python3 "$SAFE_DELETE" restore "$TRASH_TEST_HOME" "$TRASH_SESSION" \
+    >"$TEST_HOME/trash-restore.out" 2>"$TEST_HOME/trash-restore.err"; then
+    echo "FAIL: restore komutu başarısız" >&2
+    cat "$TEST_HOME/trash-restore.err" >&2
+    exit 1
+fi
+if [[ ! -f "$TRASH_FILE" ]]; then
+    echo "FAIL: geri alma sonrası dosya yok" >&2; exit 1
+fi
+if [[ "$(cat "$TRASH_FILE")" != "trash-content-123" ]]; then
+    echo "FAIL: geri alınan içerik bozuk" >&2; exit 1
+fi
+require_text "$TEST_HOME/trash-restore.out" "Geri alındı:" || exit 1
+echo "PASS: helper restore dosyayı geri alıyor" >&2
+
+# --- Çöp kutusu: temizlik modu (CLI) ---------------------------------------
+TRASH_CLEAN_HOME="$TEST_HOME/trash-clean-home"
+TRASH_CLEAN_STATE="$TEST_HOME/trash-clean-state"
+mkdir -p "$TRASH_CLEAN_HOME" "$TRASH_CLEAN_STATE"
+TRASH_CLEAN_ROOT="$TRASH_CLEAN_STATE/guvenli-temizlik/cop-kutusu"
+mkdir -p "$TRASH_CLEAN_ROOT"
+# Eski oturum (31 gün önce)
+OLD_SESSION="$TRASH_CLEAN_ROOT/old-session"
+mkdir -p "$OLD_SESSION"
+printf 'old' > "$OLD_SESSION/file.bin"
+touch -d '31 days ago' "$OLD_SESSION"
+# Güncel oturum
+NEW_SESSION="$TRASH_CLEAN_ROOT/new-session"
+mkdir -p "$NEW_SESSION"
+printf 'new' > "$NEW_SESSION/file.bin"
+
+# PTY ile TTY sağlayıp 't' (hepsi) seçimi gönder
+python3 - "$SRC" "$TRASH_CLEAN_HOME" "$TRASH_CLEAN_STATE" "$OLD_SESSION" "$NEW_SESSION" <<'PY'
+import os, pty, select, subprocess, sys, time
+src, home, state, old_session, new_session = sys.argv[1:6]
+env = os.environ.copy()
+env['HOME'] = home
+env['XDG_STATE_HOME'] = state
+master, slave = pty.openpty()
+p = subprocess.Popen([src, '--cop-kutusu-temizle'], stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True)
+os.close(slave)
+buf = b''
+deadline = time.time() + 15
+sent = False
+while time.time() < deadline and p.poll() is None:
+    r, _, _ = select.select([master], [], [], 0.2)
+    if r:
+        try:
+            data = os.read(master, 4096)
+        except OSError:
+            break
+        if not data:
+            break
+        buf += data
+        if (not sent) and (b'numara' in buf.lower() or b'hepsi' in buf.lower() or b'enter' in buf.lower()):
+            time.sleep(0.3)
+            os.write(master, b't\n')
+            sent = True
+    # also send after short delay even if prompt not detected
+    if (not sent) and time.time() > (deadline - 12):
+        os.write(master, b't\n')
+        sent = True
+try:
+    while True:
+        r, _, _ = select.select([master], [], [], 0.5)
+        if not r:
+            break
+        data = os.read(master, 4096)
+        if not data:
+            break
+        buf += data
+except OSError:
+    pass
+p.wait(timeout=10)
+sys.stdout.buffer.write(buf)
+sys.exit(p.returncode)
+PY
+rc=$?
+if (( rc != 0 )); then
+    echo "FAIL: --cop-kutusu-temizle çıkış kodu $rc" >&2
+    exit 1
+fi
+if [[ -e "$OLD_SESSION" ]]; then
+    echo "FAIL: eski oturum silinmedi" >&2; exit 1
+fi
+if [[ ! -d "$NEW_SESSION" ]]; then
+    echo "FAIL: güncel oturum yanlışlıkla silindi" >&2; exit 1
+fi
+echo "PASS: --cop-kutusu-temizle eski oturumu siliyor, güncel olanı koruyor" >&2
+
 exit 0
