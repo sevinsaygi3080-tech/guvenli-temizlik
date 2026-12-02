@@ -26,7 +26,7 @@ eden test betikleri.
 ## Kullanım
 
 ```bash
-./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
+./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
 ```
 
 - `--dry-run` — hiçbir şey silinmez, tahmini kazanç raporlanır.
@@ -36,6 +36,7 @@ eden test betikleri.
 - `--sadece ADIMLAR` — yalnızca bu adımlar çalışır (virgül ya da boşlukla).
 - `--atla ADIMLAR` — bu adımlar atlanır.
 - `--json DOSYA` — kuru çalıştırmada makinece okunabilir JSON raporu yazar.
+- `--ayarlar` — ayarlar ekranını açar: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar.
 - `--help`, `--yardim` — yardım metnini stdout'a yazar (çıkış 0).
 
 Adım adları: `apt`, `journal`, `tmpfiles`, `npm`, `docker`, `pip`, `pycache`,
@@ -43,6 +44,41 @@ Adım adları: `apt`, `journal`, `tmpfiles`, `npm`, `docker`, `pip`, `pycache`,
 
 Etkileşimli mod onayları stdin'den okunur ve bir uçbirim (TTY) ister; `--dry-run`,
 `--plan` ve `--apply` TTY istemez.
+
+## Birebir aynı dosyalar (dup)
+
+Her grupta kopyalar numarayla listelenir; önce tutulacak kopyanın numarası
+(Enter = en eski kopya), sonra silineceklerin numaraları sorulur (`1,3` gibi;
+`t` kalan tümü, Enter hiçbiri). Seçilen her dosya silinmeden hemen önce yeniden
+doğrulanır; seçim yapılmazsa hiçbir kopya silinmez. `--dry-run` yalnızca
+listeler, `--plan` ise en eski kopyayı tutacak biçimde planı yazar.
+
+## Ayarlar
+
+`--ayarlar` temizlik yapmaz; bir uçbirimde ayar ekranını açar ve şunları gösterir:
+
+- yapılandırma dosyasının yolu ve etkin değerler (`MIN_FILE_BYTES`,
+  `BIG_LIST_LIMIT`, `SCAN_DEPTH`, `SCAN_TIMEOUT`, `LOG_MAX_BYTES`),
+- son 30 günde her adımda verdiğin `evet`/`hayır` yanıtları,
+- kalıcı olarak atlanan adımlar (`ATLA`).
+
+Ekrandan yapılabilecekler:
+
+1. **Yalnızca büyük öğeler** — dosya eşiğini (`MIN_FILE_BYTES`) sorup
+   yapılandırmaya yazar; örneğin `100M` yazınca yalnızca 100 MB ve üzeri
+   dosyalar önerilir, `0` sınırı kaldırır.
+2. **Hayır dediklerimi bir daha sorma** — son 30 günde `hayır` dediğin
+   adımları yapılandırmadaki `ATLA` listesine ekler; sonraki çalıştırmalarda bu
+   adımlar `--atla` verilmiş gibi sessizce atlanır.
+3. **ATLA listesinden adım çıkar / listeyi sıfırla** — numaralı listeyi gösterir;
+   `1,3` gibi numaralar seçilen adımları, `t` listeyi tamamen sıfırlar (Enter
+   vazgeçer). Değişiklik yapılandırma dosyasına yazılır, diğer satırlar korunur;
+   liste boşalırsa `ATLA=` olarak kalır.
+4. **Karar geçmişini temizle** — karar dosyasını boşaltır.
+
+Kararlar `$XDG_STATE_HOME/guvenli-temizlik/kararlar.tsv` (varsayılan
+`~/.local/state/...`) altında `zaman<TAB>adım<TAB>karar` satırları olarak
+tutulur; dosya 64 KiB'ı geçince son 200 satıra indirilir.
 
 ## Plan / uygula
 
@@ -108,7 +144,10 @@ döndürülür. Seçenekler de günlüğe yazılır.
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
 anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES,
-SCAN_DEPTH, SCAN_TIMEOUT). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
+SCAN_DEPTH, SCAN_TIMEOUT, ATLA). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
+`ATLA` virgül ya da boşlukla ayrılmış adım adlarıdır (`apt`, `dup`, `big`, …);
+`--atla` ile birleşir; `--ayarlar` ekranı bu listeye ekleme, adım çıkarma ve
+sıfırlama yapabilir.
 
 ## Eşzamanlı Çalışma
 
@@ -122,6 +161,11 @@ bash -n guvenli-temizlik.sh guvenli-temizlik-test.sh guvenli-temizlik-docker-tes
 bash ./guvenli-temizlik-test.sh
 bash ./guvenli-temizlik-docker-test.sh
 ```
+
+`guvenli-temizlik-test.sh` önce üç betiği `shellcheck -S warning` ile denetler:
+shellcheck hata ya da uyarı bildirirse test başarısız olur; shellcheck kurulu
+değilse denetim `SKIP` satırıyla atlandığını bildirir ve testin geri kalanı
+çalışır.
 
 Testler için de Python 3, GNU/Linux araçları ve util-linux `script` gerekir.
 Test betikleri gerçek `$HOME`'a dokunmaz; geçici HOME ve stub PATH kullanır.

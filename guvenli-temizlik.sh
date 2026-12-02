@@ -8,6 +8,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 SAFE_DELETE_HELPER="$SCRIPT_DIR/guvenli-temizlik-safe-delete.py"
 
 DRY_RUN=0
+SETTINGS_MODE=0
 MIN_BYTES=0
 JSON_FILE=""
 ONLY=""
@@ -109,7 +110,7 @@ step_wanted() {
 usage() {
     local fd=${1:-2}
     {
-        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]"
+        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]"
         echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
         echo "  --min BOYUT       yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. 100M, 512k, 1048576)"
         echo "  --sadece ADIMLAR  yalnızca bu adımlar çalışır (virgül ya da boşlukla)"
@@ -117,6 +118,7 @@ usage() {
         echo "  --json DOSYA      kuru çalıştırmada makinece okunabilir JSON raporu yazar (metin çıktıya dokunmaz)"
         echo "  --plan DOSYA      adayları ve dosya özetlerini DOSYA'ya yazar; hiçbir şey silinmez"
         echo "  --apply DOSYA     yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler"
+        echo "  --ayarlar         ayarlar ekranı: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar"
         echo "  --help, --yardim  bu metni gösterir"
         echo "  Etkileşimli mod onayları stdin'den okur; bir uçbirim (TTY) ister."
         echo "  --dry-run, --plan ve --apply etkileşimsizdir; TTY istemez."
@@ -131,6 +133,9 @@ parse_args() {
         case $1 in
             --dry-run)
                 DRY_RUN=1
+                ;;
+            --ayarlar)
+                SETTINGS_MODE=1
                 ;;
             --help | --yardim)
                 usage 1
@@ -206,6 +211,10 @@ if [[ $DRY_RUN -eq 1 && ( -n $PLAN_FILE || -n $APPLY_FILE ) ]]; then
     echo "--dry-run, --plan ya da --apply ile birlikte kullanılamaz." >&2
     exit 1
 fi
+if (( SETTINGS_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 ]]; then
+    echo "--ayarlar, --dry-run/--plan/--apply ile birlikte kullanılamaz." >&2
+    exit 1
+fi
 
 if [[ $EUID -eq 0 ]]; then
     echo "Bu betiği sudo ile değil, normal kullanıcı olarak çalıştır." >&2
@@ -258,6 +267,9 @@ fi
 # Dosya: ${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf
 # Yalnızca bilinen anahtarlar okunur; ortamda zaten tanımlı değerler korunur.
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf"
+# Karar geçmişi: her adım için verilen evet/hayır yanıtı zaman damgasıyla
+# saklanır; --ayarlar ekranı bunu okur ve temizleyebilir.
+DECISIONS_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/kararlar.tsv"
 if [[ -r $CONFIG_FILE ]]; then
     while IFS='=' read -r cfg_key cfg_value || [[ -n ${cfg_key:-} ]]; do
         cfg_key=${cfg_key%%#*}
@@ -272,8 +284,20 @@ if [[ -r $CONFIG_FILE ]]; then
                     printf -v "$cfg_key" '%s' "$cfg_value"
                 fi
                 ;;
+            ATLA)
+                # Kalıcı atlama listesi: "hayır" denilen adımlar buraya yazılır.
+                if [[ -z ${ATLA+x} ]]; then
+                    ATLA=$cfg_value
+                fi
+                ;;
         esac
     done < "$CONFIG_FILE"
+fi
+
+# Yapılandırmadaki kalıcı atlama listesi CLI'deki --atla ile birleşir; ikisi de
+# aynı doğrulamadan geçer, geçersiz ad yazım hatası sessizce yutulmaz.
+if [[ -n ${ATLA:-} ]]; then
+    SKIP=$(parse_step_list --atla "${SKIP:+$SKIP }${ATLA:-}") || exit 1
 fi
 
 # --- Eşzamanlı çalışmayı önleyen kilit ---------------------------------------
@@ -802,9 +826,10 @@ scan_scope_note() {
 # --- Birebir aynı dosyalar ------------------------------------------------
 # Aynı boyutlular ilk+son 64 KB özetiyle gruplanır; her kopya silinmeden hemen
 # önce cmp ile birebir doğrulanır, böylece tarama GB'larca veri okumaz, tam okuma
-# yalnızca silinen dosyalar için yapılır. Her grupta EN ESKİ kopya tutulur;
-# diğerleri yalnızca o grup için ayrıca onay verilirse silinir. Sert bağlantılar
-# (nlink>1) gruplanır ama silinmez.
+# yalnızca silinen dosyalar için yapılır. Her grupta varsayılan olarak EN ESKİ
+# kopya tutulur; kullanıcı tutulacak kopyayı ve silinecekleri numarayla seçer,
+# seçim yapılmazsa hiçbir şey silinmez. Sert bağlantılar (nlink>1) gruplanır ama
+# silinmez.
 
 # Çıktı: her grup bir satır -> "boyut<TAB>tutulacak<TAB>silinecek1<TAB>..."
 dup_groups() {
@@ -872,7 +897,8 @@ dup_groups() {
         }'
 }
 
-# Her grup için ayrı onay ister; kuru çalıştırmada yalnızca listeler.
+# Her grupta tutulacak kopyayı ve silinecekleri sorar; kuru çalıştırmada
+# yalnızca listeler.
 dup_prune() {
     local groups rc=0
     if ! require_safe_delete_runtime; then
@@ -910,6 +936,9 @@ dup_prune() {
     local groups_seen=0 groups_pruned=0 files_deleted=0 candidate snapshot
     local snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links i
     local -a rest_list=() deletable=() rest_snapshots=() deletable_snapshots=() pruned_paths=()
+    local -a all_list=() all_snapshots=() targets=() target_snapshots=() delete_tokens=()
+    local keeper_answer="" keeper_path="" delete_answer="" token
+    local -A selected_seen=()
 
     # Grup listesi FD 3'ten okunur; stdin serbest kalır ki onay istemi terminalden okusun.
     while IFS=$'\t' read -r -u 3 size keep rest; do
@@ -962,11 +991,17 @@ dup_prune() {
         groups_seen=$((groups_seen + 1))
         potential=$((potential + size * ${#rest_list[@]}))
 
+        all_list=("$keep" "${rest_list[@]}")
+        all_snapshots=("" "${rest_snapshots[@]}")
+
         echo
         printf '  Aynı içerik: %s, %s kopya\n' "$(human_bytes "$size")" "$(( ${#rest_list[@]} + 1 ))"
-        printf '    tutulacak: %s\n' "$keep"
-        for path in "${rest_list[@]}"; do
-            printf '    silinecek: %s\n' "$path"
+        for i in "${!all_list[@]}"; do
+            if (( i == 0 )); then
+                printf '  %2d) %s (en eski)\n' "$((i + 1))" "${all_list[i]}"
+            else
+                printf '  %2d) %s\n' "$((i + 1))" "${all_list[i]}"
+            fi
         done
 
         if [[ $DRY_RUN -eq 1 ]]; then
@@ -987,33 +1022,107 @@ dup_prune() {
             continue
         fi
 
-        if confirm "Bu gruptaki $(( ${#rest_list[@]} )) kopyayı silip yukarıdakini tutayım mı?"; then
-            deleted_here=0
-            for i in "${!rest_list[@]}"; do
-                path=${rest_list[i]}
-                IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links \
-                    <<<"${rest_snapshots[i]}"
-                if remove_selected_home_file "$path" "$snap_home_device" "$snap_home_inode" \
-                    "$snap_size" "$snap_device" "$snap_inode" "$snap_mtime" "$snap_ctime" \
-                    "$snap_links" "$keep"; then
-                    pruned_paths+=("$path")
-                    deleted_here=$((deleted_here + 1))
-                    files_deleted=$((files_deleted + 1))
-                    TOTAL_GAIN=$((${TOTAL_GAIN:-0} + size))
-                else
-                    echo "    Dosya silinmedi: $path"
+        # Etkileşimli mod: tutulacak kopya ve silinecekler numarayla seçilir.
+        # Seçim yapılmazsa (Enter/Enter) hiçbir şey silinmez.
+        printf '  Tutulacak kopya numarası (Enter = 1): '
+        keeper_answer=""
+        IFS= read -r keeper_answer || keeper_answer=""
+        keeper_answer=${keeper_answer:-1}
+        if [[ ! $keeper_answer =~ ^[0-9]+$ ]] \
+            || (( keeper_answer < 1 || keeper_answer > ${#all_list[@]} )); then
+            printf '  Geçersiz numara, bu grup atlandı: %s\n' "$keeper_answer"
+            log_line "aynı içerik grubu ($(human_bytes "$size")): geçersiz tutulacak seçimi, atlandı"
+            continue
+        fi
+        keeper_path=${all_list[keeper_answer - 1]}
+
+        printf '  Silinecek kopya numaraları, örn. 1,3 (hepsi için "t", hiçbiri için Enter): '
+        delete_answer=""
+        IFS= read -r delete_answer || delete_answer=""
+        if [[ $delete_answer =~ ^[tT]$ ]]; then
+            for i in "${!all_list[@]}"; do
+                if (( i + 1 != keeper_answer )); then
+                    delete_answer+=" $((i + 1))"
                 fi
             done
-            if (( deleted_here > 0 )); then
-                groups_pruned=$((groups_pruned + 1))
-                log_line "aynı içerik grubu ($(human_bytes "$size")): tutulan $keep, silinen $deleted_here kopya"
-            else
-                echo "  Hiçbir kopya silinmedi (içerik doğrulanamadı)."
-                log_line "aynı içerik grubu ($(human_bytes "$size")): içerik doğrulanamadı, silinmedi"
+        fi
+        # Virgül de ayırıcıdır; yalnızca boşluğa göre bölmek "1,3" girdisini tek
+        # parça sayar ve seçilen kopyalar sessizce atlanırdı.
+        IFS=$' \t,' read -r -a delete_tokens <<<"$delete_answer"
+
+        targets=()
+        target_snapshots=()
+        selected_seen=()
+        for token in "${delete_tokens[@]}"; do
+            if [[ ! $token =~ ^[0-9]+$ ]]; then
+                printf '  Geçersiz numara, atlandı: %s\n' "$token"
+                continue
             fi
+            i=$((token - 1))
+            if (( i < 0 || i >= ${#all_list[@]} )); then
+                printf '  Aralık dışı numara, atlandı: %s\n' "$token"
+                continue
+            fi
+            if (( i + 1 == keeper_answer )); then
+                printf '  Tutulacak kopya silinemez, atlandı: %s\n' "$token"
+                continue
+            fi
+            path=${all_list[i]}
+            if [[ -n ${selected_seen[$path]:-} ]]; then
+                continue
+            fi
+            selected_seen[$path]=1
+            snapshot=${all_snapshots[i]}
+            if [[ -z $snapshot ]]; then
+                # Tutulacak kopya değiştirildiğinde eski tutulan kopya da silme
+                # adayı olur; özeti ve doğrulaması burada alınır.
+                snapshot=$(snapshot_home_file "$path") || continue
+                IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode \
+                    snap_mtime snap_ctime snap_links <<<"$snapshot"
+                if [[ $snap_size != "$size" ]]; then
+                    printf '    tarama sonrasında boyutu değişmiş, silinmeyecek: %s\n' "$path"
+                    continue
+                fi
+                if [[ $snap_links != 1 ]]; then
+                    printf '    sert bağlantı, silinmeyecek: %s\n' "$path"
+                    continue
+                fi
+            fi
+            targets+=("$path")
+            target_snapshots+=("$snapshot")
+        done
+
+        if (( ${#targets[@]} == 0 )); then
+            echo "  Hiçbir kopya silinmedi."
+            log_line "aynı içerik grubu ($(human_bytes "$size")): kopya seçilmedi"
+            record_decision "Birebir aynı dosyalar" hayır
+            continue
+        fi
+
+        deleted_here=0
+        for i in "${!targets[@]}"; do
+            path=${targets[i]}
+            IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode \
+                snap_mtime snap_ctime snap_links <<<"${target_snapshots[i]}"
+            if remove_selected_home_file "$path" "$snap_home_device" "$snap_home_inode" \
+                "$snap_size" "$snap_device" "$snap_inode" "$snap_mtime" "$snap_ctime" \
+                "$snap_links" "$keeper_path"; then
+                pruned_paths+=("$path")
+                deleted_here=$((deleted_here + 1))
+                files_deleted=$((files_deleted + 1))
+                TOTAL_GAIN=$((${TOTAL_GAIN:-0} + size))
+            else
+                echo "    Dosya silinmedi: $path"
+            fi
+        done
+
+        if (( deleted_here > 0 )); then
+            groups_pruned=$((groups_pruned + 1))
+            record_decision "Birebir aynı dosyalar" evet
+            log_line "aynı içerik grubu ($(human_bytes "$size")): tutulan $keeper_path, silinen $deleted_here kopya"
         else
-            echo "  Atlandı."
-            log_line "aynı içerik grubu ($(human_bytes "$size")): atlandı"
+            echo "  Hiçbir kopya silinmedi (içerik doğrulanamadı)."
+            log_line "aynı içerik grubu ($(human_bytes "$size")): içerik doğrulanamadı, silinmedi"
         fi
     done 3<<<"$groups"
 
@@ -1126,7 +1235,7 @@ report_big_files() {
 
     local i total=0
     for i in "${!paths[@]}"; do
-        total=$((total + ${sizes[i]}))
+        total=$((total + sizes[i]))
         printf '  %2d) %10s  %s\n' "$((i + 1))" "$(human_bytes "${sizes[i]}")" "${paths[i]}"
     done
 
@@ -1143,7 +1252,7 @@ report_big_files() {
                 exit 1
             fi
             written=$((written + 1))
-            written_bytes=$((written_bytes + ${sizes[i]}))
+            written_bytes=$((written_bytes + sizes[i]))
         done
         printf '  Liste toplamı: %s; %s dosya plan dosyasına yazıldı.\n' \
             "$(human_bytes "$total")" "$written"
@@ -1190,6 +1299,7 @@ report_big_files() {
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
         RESULTS+=("Büyük dosyalar|atlandı (dosya seçilmedi)")
         log_line "büyük dosyalar: dosya seçilmedi"
+        record_decision "Büyük dosyalar" hayır
         return 0
     fi
 
@@ -1201,7 +1311,7 @@ report_big_files() {
         if remove_selected_home_file "$path" "$snap_home_device" "$snap_home_inode" \
             "${sizes[idx]}" "$snap_device" "$snap_inode" "$snap_mtime" "$snap_ctime" "$snap_links"; then
             deleted=$((deleted + 1))
-            deleted_bytes=$((deleted_bytes + ${sizes[idx]}))
+            deleted_bytes=$((deleted_bytes + sizes[idx]))
             printf '  Silindi: %s\n' "$path"
         else
             printf '  Dosya silinmedi: %s\n' "$path"
@@ -1211,6 +1321,7 @@ report_big_files() {
     if (( deleted > 0 )); then
         TOTAL_GAIN=$((${TOTAL_GAIN:-0} + deleted_bytes))
         OK_COUNT=$((OK_COUNT + 1))
+        record_decision "Büyük dosyalar" evet
         RESULTS+=("Büyük dosyalar|başarılı ($deleted dosya, $(human_bytes "$deleted_bytes"))")
         log_line "büyük dosyalar: silinen $deleted dosya, kazanç $(gain_text "$deleted_bytes")"
     else
@@ -1337,6 +1448,301 @@ log_line() {
         return 0
     fi
     printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG_FILE" || true
+}
+
+# --- Ayarlar ----------------------------------------------------------------
+# Kararlar adım kimliğiyle saklanır (dup/big dâhil). Kayıt hiçbir zaman temizliği
+# durdurmaz: yazılamazsa sessizce atlanır.
+record_decision() {
+    local label=$1 decision=$2 id
+    if ! mkdir -p -- "${DECISIONS_FILE%/*}" 2>/dev/null; then
+        return 0
+    fi
+    if [[ -f $DECISIONS_FILE ]] \
+        && (( $(wc -c <"$DECISIONS_FILE" 2>/dev/null || echo 0) > 65536 )); then
+        if tail -n 200 -- "$DECISIONS_FILE" >"$DECISIONS_FILE.tmp" 2>/dev/null; then
+            mv -f -- "$DECISIONS_FILE.tmp" "$DECISIONS_FILE" 2>/dev/null || true
+        else
+            rm -f -- "$DECISIONS_FILE.tmp" 2>/dev/null || true
+        fi
+    fi
+    id=$(step_id_for_label "$label") || id=$label
+    printf '%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$id" "$decision" \
+        >>"$DECISIONS_FILE" 2>/dev/null || true
+    return 0
+}
+
+# Görünen adı adım kimliğine çevirir ("APT paket önbelleği" -> apt).
+step_id_for_label() {
+    local entry
+    for entry in "${STEP_TABLE[@]}"; do
+        if [[ ${entry#*:} == "$1" ]]; then
+            printf '%s' "${entry%%:*}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Bilinen bir adım kimliği mi?
+known_step_id() {
+    local entry
+    for entry in "${STEP_TABLE[@]}"; do
+        [[ ${entry%%:*} == "$1" ]] && return 0
+    done
+    return 1
+}
+
+# Son 30 gündeki kararlar: "zaman<TAB>adım<TAB>kaç kez".
+recent_decisions() {
+    local decision=$1 cutoff
+    [[ -f $DECISIONS_FILE ]] || return 0
+    cutoff=$(date -d '30 days ago' '+%Y-%m-%d %H:%M:%S' 2>/dev/null) || cutoff=""
+    LC_ALL=C awk -F'\t' -v want="$decision" -v cutoff="$cutoff" '
+        NF == 3 && $3 == want && (cutoff == "" || $1 >= cutoff) {
+            count[$2]++
+            when[$2] = $1
+        }
+        END { for (id in count) printf "%s\t%s\t%d\n", when[id], id, count[id] }
+    ' "$DECISIONS_FILE" | LC_ALL=C sort
+}
+
+print_decisions() {
+    local decision=$1 rows when label count
+    rows=$(recent_decisions "$decision") || rows=""
+    if [[ -z $rows ]]; then
+        echo "    (son 30 günde yok)"
+        return 0
+    fi
+    while IFS=$'\t' read -r when label count; do
+        printf '    %s  %s (%s kez)\n' "$when" "$(step_label "$label")" "$count"
+    done <<<"$rows"
+}
+
+# Son 30 günde "hayır" denilen ve hâlâ bilinen adım kimlikleri.
+declined_step_ids() {
+    local when id count out=""
+    local -A seen=()
+    while IFS=$'\t' read -r when id count; do
+        known_step_id "$id" || continue
+        [[ -n ${seen[$id]:-} ]] && continue
+        seen[$id]=1
+        out=${out:+$out }$id
+    done < <(recent_decisions hayır)
+    printf '%s' "$out"
+}
+
+# Yapılandırma dosyasına tek anahtar yazar; diğer satırlar ve yorumlar korunur.
+write_config_setting() {
+    local key=$1 value=$2 dir tmp
+    dir=${CONFIG_FILE%/*}
+    if [[ ! -d $dir ]] && ! mkdir -p -- "$dir" 2>/dev/null; then
+        echo "  Yapılandırma klasörü oluşturulamadı: $dir" >&2
+        return 1
+    fi
+    tmp=$(mktemp -- "$dir/.guvenli-temizlik.XXXXXX") || {
+        echo "  Geçici dosya oluşturulamadı: $dir" >&2
+        return 1
+    }
+    if [[ -f $CONFIG_FILE ]]; then
+        LC_ALL=C awk -v key="$key" -v value="$value" '
+            {
+                if (!written && $0 ~ ("^[[:space:]]*" key "[[:space:]]*=")) {
+                    print key "=" value
+                    written = 1
+                    next
+                }
+                print
+            }
+            END { if (!written) print key "=" value }
+        ' "$CONFIG_FILE" >"$tmp" || { rm -f -- "$tmp"; return 1; }
+    else
+        printf '%s=%s\n' "$key" "$value" >"$tmp" || { rm -f -- "$tmp"; return 1; }
+    fi
+    if ! mv -f -- "$tmp" "$CONFIG_FILE"; then
+        rm -f -- "$tmp"
+        echo "  Yapılandırma yazılamadı: $CONFIG_FILE" >&2
+        return 1
+    fi
+    return 0
+}
+
+# "Hayır" denilen adımları kalıcı ATLA listesine ekler (var olanları korur).
+add_persistent_skips() {
+    local ids=$1 existing="" merged="" entry
+    if [[ -f $CONFIG_FILE ]]; then
+        existing=$(LC_ALL=C awk -F'=' '$1 == "ATLA" { sub(/^[^=]*=/, ""); print; exit }' "$CONFIG_FILE")
+    fi
+    for entry in ${existing//,/ } $ids; do
+        [[ -n $entry ]] || continue
+        merged=${merged:+$merged }$entry
+    done
+    merged=$(parse_step_list ATLA "$merged") || return 1
+    write_config_setting ATLA "$merged"
+}
+
+# Yapılandırmadaki ATLA listesi, tek boşlukla ayrılmış adım kimlikleri olarak.
+current_skip_ids() {
+    local entry out=""
+    for entry in ${ATLA//,/ }; do
+        [[ -n $entry ]] || continue
+        out=${out:+$out }$entry
+    done
+    printf '%s' "$out"
+}
+
+# ATLA listesini numaralı olarak yazar; --ayarlar ekranından seçim yapılabilir.
+print_skip_list() {
+    local entry i=1
+    for entry in $(current_skip_ids); do
+        printf '  %2d) %s\n' "$i" "$(step_label "$entry")"
+        i=$((i + 1))
+    done
+}
+
+# Numaralı ATLA listesinden seçilenleri çıkarır; "t" tüm listeyi sıfırlar.
+# Liste boşalırsa yapılandırmaya ATLA boş yazılır (anahtar silinmez, yorumlar korunur).
+remove_persistent_skips() {
+    local answer=$1 ids entry out="" token
+    local -a entries=()
+    local -A drop=()
+    ids=$(current_skip_ids)
+    if [[ -z $ids ]]; then
+        echo '  Kalıcı atlama listesi zaten boş.'
+        return 0
+    fi
+    read -ra entries <<<"$ids"
+    if [[ $answer == [tT] ]]; then
+        for entry in "${entries[@]}"; do
+            drop[$entry]=1
+        done
+    else
+        for token in ${answer//,/ }; do
+            if [[ ! $token =~ ^[0-9]+$ ]] || (( token < 1 || token > ${#entries[@]} )); then
+                printf '  Aralık dışı numara, atlandı: %s\n' "$token" >&2
+                continue
+            fi
+            drop[${entries[token - 1]}]=1
+        done
+    fi
+    if (( ${#drop[@]} == 0 )); then
+        echo '  Hiçbir adım çıkarılmadı.'
+        return 0
+    fi
+    for entry in "${entries[@]}"; do
+        [[ -n ${drop[$entry]:-} ]] && continue
+        out=${out:+$out }$entry
+    done
+    if ! write_config_setting ATLA "$out"; then
+        return 1
+    fi
+    ATLA=$out
+    if [[ -z $out ]]; then
+        echo '  Kalıcı atlama listesi sıfırlandı.'
+    else
+        printf '  Kalan kalıcı atlanan adımlar: %s\n' "${out// /, }"
+    fi
+    return 0
+}
+
+# Ayarlar ekranı: --ayarlar ile açılır; temizlik yapmaz, yalnızca ayar/geçmiş
+# gösterir ve yapılandırma dosyasını günceller.
+settings_menu() {
+    local choice="" value bytes ids
+    while true; do
+        section "AYARLAR"
+        if [[ -f $CONFIG_FILE ]]; then
+            printf '  Yapılandırma dosyası: %s\n' "$CONFIG_FILE"
+        else
+            printf '  Yapılandırma dosyası: %s (henüz yok)\n' "$CONFIG_FILE"
+        fi
+        printf '  Dosya eşiği (MIN_FILE_BYTES): %s — daha küçük dosyalar önerilmez (0 = sınır yok)\n' \
+            "$(human_bytes "$MIN_FILE_BYTES")"
+        printf '  Büyük dosya listesi (BIG_LIST_LIMIT): %s\n' "$BIG_LIST_LIMIT"
+        printf '  Tarama derinliği (SCAN_DEPTH): %s, süre sınırı (SCAN_TIMEOUT): %s s\n' \
+            "$SCAN_DEPTH" "$SCAN_TIMEOUT"
+        printf '  Günlük sınırı (LOG_MAX_BYTES): %s\n' "$(human_bytes "$LOG_MAX_BYTES")"
+        if [[ -n $(current_skip_ids) ]]; then
+            echo '  Kalıcı atlanan adımlar (ATLA):'
+            print_skip_list
+        else
+            echo "  Kalıcı atlanan adımlar (ATLA): yok"
+        fi
+        echo
+        echo '  Son 30 günde "hayır" dediğin adımlar:'
+        print_decisions hayır
+        echo '  Son 30 günde "evet" dediğin adımlar:'
+        print_decisions evet
+        echo
+        echo "  1) Yalnızca büyük öğeler gösterilsin (dosya eşiğini ayarla)"
+        echo "  2) Hayır dediğim adımları bir daha sorma (ATLA'ya ekle)"
+        echo "  3) ATLA listesinden adım çıkar / listeyi sıfırla"
+        echo "  4) Karar geçmişini temizle"
+        echo "  5) Çıkış"
+        printf '  Seçim [5]: '
+        choice=""
+        IFS= read -r choice || choice=""
+        choice=${choice:-5}
+        case $choice in
+            1)
+                printf '  Yeni eşik (ör. 100M, 1G, 0 = sınır yok): '
+                value=""
+                IFS= read -r value || value=""
+                if [[ -z $value ]]; then
+                    continue
+                fi
+                if ! bytes=$(parse_size "$value"); then
+                    echo "  Geçersiz boyut: $value" >&2
+                    continue
+                fi
+                if write_config_setting MIN_FILE_BYTES "$bytes"; then
+                    MIN_FILE_BYTES=$bytes
+                    printf '  Dosya eşiği %s olarak kaydedildi.\n' "$(human_bytes "$bytes")"
+                fi
+                ;;
+            2)
+                ids=$(declined_step_ids)
+                if [[ -z $ids ]]; then
+                    echo '  Son 30 günde "hayır" dediğin bir adım yok.'
+                    continue
+                fi
+                if add_persistent_skips "$ids"; then
+                    ATLA=$(LC_ALL=C awk -F'=' '$1 == "ATLA" { sub(/^[^=]*=/, ""); print; exit }' "$CONFIG_FILE")
+                    printf '  Kalıcı olarak atlanacak adımlar: %s\n' "${ATLA// /, }"
+                fi
+                ;;
+            3)
+                if [[ -z $(current_skip_ids) ]]; then
+                    echo '  Kalıcı atlama listesi zaten boş.'
+                    continue
+                fi
+                printf '  Çıkarılacak numaralar, örn. 1,3 (tümünü sıfırlamak için "t", vazgeçmek için Enter): '
+                value=""
+                IFS= read -r value || value=""
+                if [[ -z $value ]]; then
+                    continue
+                fi
+                remove_persistent_skips "$value" || true
+                ;;
+            4)
+                if [[ -f $DECISIONS_FILE ]]; then
+                    if : >"$DECISIONS_FILE" 2>/dev/null; then
+                        echo '  Karar geçmişi temizlendi.'
+                    else
+                        echo "  Karar geçmişi temizlenemedi: $DECISIONS_FILE" >&2
+                    fi
+                else
+                    echo '  Karar geçmişi zaten boş.'
+                fi
+                ;;
+            5 | q | Q)
+                return 0
+                ;;
+            *)
+                printf '  Geçersiz seçim: %s\n' "$choice" >&2
+                ;;
+        esac
+    done
 }
 
 # --- Sinyal yönetimi ------------------------------------------------------
@@ -1493,11 +1899,13 @@ clean_step() {
         # Docker adımı 7 günden eski paya dayalı bir tahmin kullanır.
         RESULTS+=("$name|$status_text; kazanç: $(gain_text "${gain:-}")")
         log_line "$name: $status_text, kazanç $(gain_text "$gain"), ölçüm: ${basis_text:-$basis}"
+        record_decision "$name" evet
     else
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
         RESULTS+=("$name|atlandı")
         echo "Atlandı."
         log_line "$name: atıldı"
+        record_decision "$name" hayır
     fi
     CURRENT_STEP=""
 }
@@ -1695,6 +2103,12 @@ apply_plan() {
 # --- Çalıştırma ------------------------------------------------------------
 check_dependencies
 
+# --ayarlar yalnızca ayarlar ekranını açar; hiçbir temizlik adımı çalışmaz.
+if (( SETTINGS_MODE == 1 )); then
+    settings_menu
+    exit 0
+fi
+
 # --apply yalnızca plan dosyasındaki yolları işler; tarama, ölçüm ve onay
 # adımları çalışmaz.
 if [[ -n $APPLY_FILE ]]; then
@@ -1823,6 +2237,9 @@ fi
 
 if step_wanted pip; then
     section "6. PYTHON PAKET ÖNBELLEKLERİ"
+    # SC2088 yanlış pozitif: bu dize yalnızca ekranda gösterilir, yol olarak
+    # genişletilmez; $HOME yazmak kullanıcıya gösterilen metni bozardı.
+    # shellcheck disable=SC2088
     clean_step "pip ve uv paket önbellekleri" measure_python_cache \
         "pip ve uv indirme önbelleklerini temizleyelim mi?" \
         "Yalnızca indirme önbelleği silinir; kurulu paketler ve sanal ortamlar korunur." \
@@ -1846,7 +2263,7 @@ fi
 if step_wanted dup; then
     section "8. BİREBİR AYNI DOSYALAR"
 
-    echo "  10 MB ve üzeri, aynı içerikli dosyalar listelenir; her grup için ayrı onay istenir."
+    echo "  10 MB ve üzeri, aynı içerikli dosyalar listelenir; her grupta tutulacak kopya ve silinecekler seçilir."
     echo "  Gizli dizinler, .git, node_modules ve sanal ortamlar taranmaz."
 
     dup_prune

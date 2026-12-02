@@ -35,6 +35,22 @@ SRC_DIR=$(cd "$(dirname "$0")" && pwd)
 SRC="$SRC_DIR/guvenli-temizlik.sh"
 SAFE_DELETE="$SRC_DIR/guvenli-temizlik-safe-delete.py"
 
+# --- ShellCheck denetimi -----------------------------------------------------
+# Üç betik statik olarak denetlenir; shellcheck hata ya da uyarı bildirirse test
+# başarısız olur. -S warning: SC2xxx notları (ör. gereksiz $) kapsam dışıdır.
+# Araç kurulu değilse denetim atlanır ve bu sessizce yutulmaz: çıktıda "SKIP"
+# satırı görünür, testin geri kalanı yine çalışır.
+if command -v shellcheck >/dev/null 2>&1; then
+    if ! shellcheck -S warning "$SRC" "$SRC_DIR/guvenli-temizlik-test.sh" \
+        "$SRC_DIR/guvenli-temizlik-docker-test.sh"; then
+        echo "FAIL: shellcheck hata/uyarı buldu" >&2
+        exit 1
+    fi
+    echo "PASS: shellcheck hata/uyarı bulmadı (sürüm $(shellcheck --version | awk '/^version:/ { print $2 }'))" >&2
+else
+    echo "SKIP: shellcheck kurulu değil, statik denetim atlandı (kurulum: https://www.shellcheck.net)" >&2
+fi
+
 TEST_HOME="$(mktemp -d)"
 TEST_STATE="$TEST_HOME/.local/state"
 mkdir -p "$TEST_STATE/guvenli-temizlik"
@@ -1000,18 +1016,24 @@ check_real_case() {
 mkdir -p "$REAL_HOME/dupcase"
 head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/dupcase/keep.bin"
 cp "$REAL_HOME/dupcase/keep.bin" "$REAL_HOME/dupcase/dup.bin"
+# Sıralama mtime'a göre: en eski kopya 1 numara olmalı ki seçim testi
+# hangi dosyayı hedeflediğini bilsin.
+touch -t 202001010000 "$REAL_HOME/dupcase/keep.bin"
+touch -t 202001020000 "$REAL_HOME/dupcase/dup.bin"
 DUP_OUT="$REAL_OUT/dup-size.out"
-run_real_mutate "$DUP_OUT" "$REAL_HOME/dupcase" dup "tutayım mı?" \
-    "printf 'X' >> \"$REAL_HOME/dupcase/dup.bin\"" $'e\n' >/dev/null 2>&1 || true
+run_real_mutate "$DUP_OUT" "$REAL_HOME/dupcase" dup "Tutulacak kopya numarası" \
+    "printf 'X' >> \"$REAL_HOME/dupcase/dup.bin\"" $'1\n2\n' >/dev/null 2>&1 || true
 check_real_case "dup boyut mutasyonu" "$DUP_OUT" "$REAL_HOME/dupcase/dup.bin" || exit 1
 
 # dup: sembolik bağlantı takası
 mkdir -p "$REAL_HOME/dupswap"
 head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/dupswap/keep.bin"
 cp "$REAL_HOME/dupswap/keep.bin" "$REAL_HOME/dupswap/dup.bin"
+touch -t 202001010000 "$REAL_HOME/dupswap/keep.bin"
+touch -t 202001020000 "$REAL_HOME/dupswap/dup.bin"
 DUP_SWAP_OUT="$REAL_OUT/dup-swap.out"
-run_real_mutate "$DUP_SWAP_OUT" "$REAL_HOME/dupswap" dup "tutayım mı?" \
-    "mv \"$REAL_HOME/dupswap/dup.bin\" \"$REAL_HOME/dupswap/dup.bin.real\" && ln -s \"$REAL_HOME/dupswap/dup.bin.real\" \"$REAL_HOME/dupswap/dup.bin\"" $'e\n' >/dev/null 2>&1 || true
+run_real_mutate "$DUP_SWAP_OUT" "$REAL_HOME/dupswap" dup "Tutulacak kopya numarası" \
+    "mv \"$REAL_HOME/dupswap/dup.bin\" \"$REAL_HOME/dupswap/dup.bin.real\" && ln -s \"$REAL_HOME/dupswap/dup.bin.real\" \"$REAL_HOME/dupswap/dup.bin\"" $'1\n2\n' >/dev/null 2>&1 || true
 check_real_case "dup sembolik bağlantı takası" "$DUP_SWAP_OUT" "$REAL_HOME/dupswap/dup.bin" || exit 1
 if [[ ! -f "$REAL_HOME/dupswap/dup.bin.real" ]]; then
     echo "FAIL: dup sembolik bağlantı takası -> orijinal dosya kayboldu" >&2
@@ -1022,10 +1044,53 @@ fi
 mkdir -p "$REAL_HOME/dupmove"
 head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/dupmove/keep.bin"
 cp "$REAL_HOME/dupmove/keep.bin" "$REAL_HOME/dupmove/dup.bin"
+touch -t 202001010000 "$REAL_HOME/dupmove/keep.bin"
+touch -t 202001020000 "$REAL_HOME/dupmove/dup.bin"
 DUP_MOVE_OUT="$REAL_OUT/dup-move.out"
-run_real_mutate "$DUP_MOVE_OUT" "$REAL_HOME/dupmove" dup "tutayım mı?" \
-    "mv \"$REAL_HOME/dupmove/dup.bin\" \"$REAL_HOME/dupmove/dup.bin.moved\"" $'e\n' >/dev/null 2>&1 || true
+run_real_mutate "$DUP_MOVE_OUT" "$REAL_HOME/dupmove" dup "Tutulacak kopya numarası" \
+    "mv \"$REAL_HOME/dupmove/dup.bin\" \"$REAL_HOME/dupmove/dup.bin.moved\"" $'1\n2\n' >/dev/null 2>&1 || true
 check_real_case "dup taşınmış hedef" "$DUP_MOVE_OUT" "$REAL_HOME/dupmove/dup.bin.moved" || exit 1
+
+# dup: tutulacak kopya ve silinecekler ayrı ayrı seçilebilmeli. Üç kopyada
+# 2 numara tutulur, 1 ve 3 silinir; tutulanın gerçekten 2 numaralı dosya olduğu
+# çıktıdaki listeden doğrulanır.
+mkdir -p "$REAL_HOME/dupselect"
+for i in 1 2 3; do
+    head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/dupselect/kopya$i.bin"
+    touch -t "2020010${i}0000" "$REAL_HOME/dupselect/kopya$i.bin"
+done
+DUP_SELECT_OUT="$REAL_OUT/dup-select.out"
+run_real_mutate "$DUP_SELECT_OUT" "$REAL_HOME/dupselect" dup \
+    "Tutulacak kopya numarası" "" $'2\n1,3\n' >/dev/null 2>&1 || true
+kept=$(grep -E '^ +2\) ' "$DUP_SELECT_OUT" 2>/dev/null | head -n 1 | tr -d '\r' \
+    | sed -E 's/^ +[0-9]+\) //')
+if [[ -z $kept || ! -f $kept ]]; then
+    echo "FAIL: seçilen tutulacak kopya korunmadı: '$kept'" >&2
+    cat "$DUP_SELECT_OUT" >&2
+    exit 1
+fi
+remaining=$(compgen -G "$REAL_HOME/dupselect/*.bin" | wc -l || true)
+if [[ $remaining -ne 1 ]]; then
+    echo "FAIL: seçilen kopyalar silinmedi (kalan dosya: $remaining)" >&2
+    cat "$DUP_SELECT_OUT" >&2
+    exit 1
+fi
+echo "PASS: dup adımında tutulacak kopya ve silinecekler seçilebiliyor" >&2
+
+# dup: seçim yapılmazsa (Enter/Enter) hiçbir kopya silinmemeli.
+mkdir -p "$REAL_HOME/dupnoop"
+head -c 100 /dev/zero | tr '\0' 'x' > "$REAL_HOME/dupnoop/a.bin"
+cp "$REAL_HOME/dupnoop/a.bin" "$REAL_HOME/dupnoop/b.bin"
+DUP_NOOP_OUT="$REAL_OUT/dup-noop.out"
+run_real_mutate "$DUP_NOOP_OUT" "$REAL_HOME/dupnoop" dup "Tutulacak kopya numarası" "" $'\n\n' >/dev/null 2>&1 || true
+kept_count=$(compgen -G "$REAL_HOME/dupnoop/*.bin" | wc -l || true)
+if [[ $kept_count -ne 2 ]]; then
+    echo "FAIL: seçim yapılmadığı hâlde kopya silindi (kalan: $kept_count)" >&2
+    cat "$DUP_NOOP_OUT" >&2
+    exit 1
+fi
+require_text "$DUP_NOOP_OUT" "Hiçbir kopya silinmedi." || exit 1
+echo "PASS: dup adımında seçim yapılmazsa hiçbir kopya silinmiyor" >&2
 
 # big: boyut mutasyonu
 mkdir -p "$REAL_HOME/bigcase"
@@ -1321,6 +1386,87 @@ HOME="$CFG_HOME" XDG_CONFIG_HOME="$CFG_HOME/.config" SCAN_DEPTH=4 MIN_FILE_BYTES
     "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece big >"$CFG_OVERRIDE_OUT" 2>&1 || true
 require_text "$CFG_OVERRIDE_OUT" "en fazla 4 dizin derinliği" || exit 1
 require_text "$CFG_OVERRIDE_OUT" "Boyut eşiği: en az 10,5 MB" || exit 1
+
+# --- Ayarlar ekranı ---------------------------------------------------------
+# --ayarlar yalnızca ayar/karar geçmişini gösterir ve yapılandırmayı yazar;
+# temizlik yapmaz, TTY ister (etkileşimli modla aynı kapı).
+AYAR_HOME=$(mktemp -d)
+AYAR_CONF=$(mktemp -d)
+AYAR_STATE=$(mktemp -d)
+AYAR_OUT="$TEST_HOME/ayarlar.out"
+AYAR_NOTTY_ERR="$TEST_HOME/ayarlar-notty.err"
+mkdir -p "$AYAR_STATE/guvenli-temizlik"
+printf 'MIN_FILE_BYTES=10485760\n# korunacak yorum\n' > "$AYAR_CONF/guvenli-temizlik.conf"
+printf '%s\tpycache\thayır\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
+    > "$AYAR_STATE/guvenli-temizlik/kararlar.tsv"
+
+if env HOME="$AYAR_HOME" XDG_CONFIG_HOME="$AYAR_CONF" XDG_STATE_HOME="$AYAR_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --ayarlar </dev/null >/dev/null 2>"$AYAR_NOTTY_ERR"; then
+    echo "FAIL: --ayarlar TTY olmadan çalıştı" >&2
+    exit 1
+fi
+require_text "$AYAR_NOTTY_ERR" "bir uçbirim (TTY) gerektirir" || exit 1
+
+# 1) eşik yaz, 2) "hayır" denilen adımı ATLA'ya ekle, 4) geçmişi temizle, 5) çık.
+run_real "$AYAR_OUT" $'1\n100M\n2\n4\n5\n' \
+    env HOME="$AYAR_HOME" XDG_CONFIG_HOME="$AYAR_CONF" XDG_STATE_HOME="$AYAR_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --ayarlar || true
+require_text "$AYAR_OUT" "Python __pycache__ dizinleri (1 kez)" || exit 1
+require_text "$AYAR_OUT" "olarak kaydedildi." || exit 1
+require_text "$AYAR_OUT" "Karar geçmişi temizlendi." || exit 1
+require_text "$AYAR_CONF/guvenli-temizlik.conf" "MIN_FILE_BYTES=100000000" || exit 1
+require_text "$AYAR_CONF/guvenli-temizlik.conf" "ATLA=pycache" || exit 1
+require_text "$AYAR_CONF/guvenli-temizlik.conf" "# korunacak yorum" || exit 1
+if [[ -s $AYAR_STATE/guvenli-temizlik/kararlar.tsv ]]; then
+    echo "FAIL: --ayarlar karar geçmişini temizlemedi" >&2
+    exit 1
+fi
+
+# ATLA yapılandırmadan okunmalı: pycache artık sorulmadan atlanır.
+AYAR_SKIP_OUT="$TEST_HOME/ayarlar-skip.out"
+env HOME="$AYAR_HOME" XDG_CONFIG_HOME="$AYAR_CONF" XDG_STATE_HOME="$AYAR_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece pycache >"$AYAR_SKIP_OUT" 2>&1 || true
+require_text "$AYAR_SKIP_OUT" "Atlanacak adımlar (--atla): pycache" || exit 1
+if grep -Fxq "7. PYTHON DERLEME ARTIKLARI" "$AYAR_SKIP_OUT"; then
+    echo "FAIL: ATLA'daki adım yine de çalıştı" >&2
+    exit 1
+fi
+echo "PASS: --ayarlar eşiği yazıyor, hayır denilen adımları kalıcı atlıyor, geçmişi temizliyor" >&2
+
+# 3. seçenek: ATLA listesinden tek adım çıkar, sonra "t" ile tümünü sıfırla.
+AYAR_ATLA_CONF=$(mktemp -d)
+AYAR_ATLA_STATE=$(mktemp -d)
+printf 'ATLA=pycache docker\n# korunacak yorum\n' > "$AYAR_ATLA_CONF/guvenli-temizlik.conf"
+AYAR_ATLA_OUT="$TEST_HOME/ayarlar-atla.out"
+AYAR_ATLA_RESET_OUT="$TEST_HOME/ayarlar-atla-reset.out"
+run_real "$AYAR_ATLA_OUT" $'3\n1\n5\n' \
+    env HOME="$AYAR_HOME" XDG_CONFIG_HOME="$AYAR_ATLA_CONF" XDG_STATE_HOME="$AYAR_ATLA_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --ayarlar || true
+require_text "$AYAR_ATLA_OUT" "Docker build cache" || exit 1
+require_text "$AYAR_ATLA_OUT" "Kalan kalıcı atlanan adımlar: docker" || exit 1
+require_text "$AYAR_ATLA_CONF/guvenli-temizlik.conf" "ATLA=docker" || exit 1
+require_text "$AYAR_ATLA_CONF/guvenli-temizlik.conf" "# korunacak yorum" || exit 1
+
+run_real "$AYAR_ATLA_RESET_OUT" $'3\nt\n5\n' \
+    env HOME="$AYAR_HOME" XDG_CONFIG_HOME="$AYAR_ATLA_CONF" XDG_STATE_HOME="$AYAR_ATLA_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --ayarlar || true
+require_text "$AYAR_ATLA_RESET_OUT" "Kalıcı atlama listesi sıfırlandı." || exit 1
+if grep -Eq '^ATLA=.+$' "$AYAR_ATLA_CONF/guvenli-temizlik.conf"; then
+    echo "FAIL: --ayarlar ATLA listesini sıfırlamadı" >&2
+    exit 1
+fi
+
+# Sıfırlanan liste yapılandırmadan okunmalı: adım artık atlanmıyor.
+AYAR_ATLA_RUN_OUT="$TEST_HOME/ayarlar-atla-run.out"
+env HOME="$AYAR_HOME" XDG_CONFIG_HOME="$AYAR_ATLA_CONF" XDG_STATE_HOME="$AYAR_ATLA_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece docker >"$AYAR_ATLA_RUN_OUT" 2>&1 || true
+if grep -Fq "Atlanacak adımlar (--atla): docker" "$AYAR_ATLA_RUN_OUT"; then
+    echo "FAIL: sıfırlanan ATLA listesindeki adım yine de atlandı" >&2
+    exit 1
+fi
+echo "PASS: --ayarlar ATLA listesinden adım çıkarıyor ve listeyi sıfırlıyor" >&2
+rm -rf "$AYAR_ATLA_CONF" "$AYAR_ATLA_STATE"
+rm -rf "$AYAR_HOME" "$AYAR_CONF" "$AYAR_STATE"
 echo "PASS: ortam değişkeni yapılandırma dosyasını geçersiz kılıyor" >&2
 
 rm -rf "$CFG_HOME" "$CFG_OUT" "$CFG_OVERRIDE_OUT"
