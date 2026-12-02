@@ -37,6 +37,9 @@ eden test betikleri.
 - `--atla ADIMLAR` — bu adımlar atlanır.
 - `--json DOSYA` — kuru çalıştırmada makinece okunabilir JSON raporu yazar.
 - `--ayarlar` — ayarlar ekranını açar: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar.
+- `--dogrula`, `--validate` — yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz.
+- `--devam` — kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası).
+- `--devam-sifirla` — devam noktasını siler.
 - `--cop-kutusu [DİZİN]` — silinen ev dizini dosyalarını DİZİN'e (varsayılan:
   `$XDG_STATE_HOME/guvenli-temizlik/cop-kutusu`) taşır, manifest yazar; kalıcı
   silme yerine. Yalnızca `dup`/`big` dosya silmelerini kapsar; sistem
@@ -120,6 +123,26 @@ $EDITOR /tmp/temizlik.plani                         # planı gözden geçir
 - Plan biçimi sekmeyle ayrılmıştır ve elle düzenlemek için tasarlanmamıştır;
   değiştirilen satırların özeti eşleşmeyeceği için o yollar silinmez.
 
+## Kesintiden devam (--devam)
+
+Betik her adımı başlarken `${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/devam.nokta`
+dosyasına o adın kimliğini yazar. Bir çalıştırma kesintiye uğrarsa (Ctrl+C,
+SIGTERM ya da hata) bu dosya kalır; sonraki çalıştırmada:
+
+```bash
+./guvenli-temizlik.sh --devam
+```
+
+verilirse devam noktasındaki adımdan önceki adımlar atlanır ve o adımdan
+itibaren devam edilir. `--devam` başka modlarla (`--dry-run`, `--plan`,
+`--apply`, `--ayarlar`, çöp kutusu modları, `--dogrula`) birlikte kullanılamaz;
+`--sadece` verilmişse devam noktası yoksayılır. Devam noktasını elle silmek
+için:
+
+```bash
+./guvenli-temizlik.sh --devam-sifirla
+```
+
 ## Çöp kutusu (geri alınabilir silme)
 
 `--cop-kutusu` verildiğinde `dup`/`big` adımlarında silinen dosyalar kalıcı
@@ -166,6 +189,13 @@ yeniden üretilebilir olduğundan kalıcı silinir.
   (varsayılan 30; 1–3650).
 - `KORUNAN` — taramadan hariç tutulacak yollar (boşluk/virgülle ayrılmış);
   ev dizinine göreli ya da mutlak yol olabilir (`~` desteklenir).
+- `HARIC` (takma ad: `EXCLUDE`) — `dup`/`big` taramalarından hariç tutulacak
+  yol/kalıp (boşluk/virgülle ayrılmış); ev dizinine göreli ya da mutlak yol
+  olabilir (`~` desteklenir). `/` içeren tokenlar yol kalıbı (`-path`),
+  içermeyenler dosya adı (`-name`) olarak uygulanır (ör. `HARIC="*.log,/tmp"`).
+- `DUP_HASH` — duplicate tespitinde içerik hash'i stratejisi: `sample`
+  (varsayılan; dosyanın başından ve sonundan 64 KiB) ya da `full` (tüm dosyanın
+  SHA-256). `full` daha yavaştır ama daha kesindir.
 
 `SAMPLE_BYTES` sabittir (65536).
 
@@ -184,7 +214,10 @@ döndürülür. Seçenekler de günlüğe yazılır.
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
 anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES,
-SCAN_DEPTH, SCAN_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, KORUNAN). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
+SCAN_DEPTH, SCAN_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, KORUNAN,
+HARIC/EXCLUDE, DUP_HASH). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
+`HARIC` ve `EXCLUDE` yapılandırma anahtarları eşdeğerdir (ikisi de `HARIC`
+değişkenine yazılır). `DUP_HASH` yalnızca `sample` ya da `full` değerini alır.
 `ATLA` virgül ya da boşlukla ayrılmış adım adlarıdır (`apt`, `dup`, `big`, …);
 `--atla` ile birleşir; `--ayarlar` ekranı bu listeye ekleme, adım çıkarma ve
 sıfırlama yapabilir.
