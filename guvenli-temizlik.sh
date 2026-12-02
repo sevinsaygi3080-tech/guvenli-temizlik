@@ -16,6 +16,8 @@ TRASH_DIR=""
 TRASH_SESSION_DIR=""
 RESTORE_TARGET=""
 TRASH_CLEAN_TARGET=""
+TRASH_MAX_BYTES=0
+TRASH_MAX_SESSIONS=0
 MIN_BYTES=0
 JSON_FILE=""
 ONLY=""
@@ -345,6 +347,16 @@ if [[ -r $CONFIG_FILE ]]; then
             TRASH_RETENTION_DAYS)
                 if [[ -z ${TRASH_RETENTION_DAYS+x} ]]; then
                     TRASH_RETENTION_DAYS=$cfg_value
+                fi
+                ;;
+            TRASH_MAX_BYTES)
+                if [[ -z ${TRASH_MAX_BYTES+x} ]]; then
+                    TRASH_MAX_BYTES=$cfg_value
+                fi
+                ;;
+            TRASH_MAX_SESSIONS)
+                if [[ -z ${TRASH_MAX_SESSIONS+x} ]]; then
+                    TRASH_MAX_SESSIONS=$cfg_value
                 fi
                 ;;
             KORUNAN)
@@ -742,8 +754,12 @@ require_int_setting() {
 }
 
 TRASH_RETENTION_DAYS=${TRASH_RETENTION_DAYS:-30}
+TRASH_MAX_BYTES=${TRASH_MAX_BYTES:-0}
+TRASH_MAX_SESSIONS=${TRASH_MAX_SESSIONS:-0}
 SETTINGS_OK=1
 require_int_setting TRASH_RETENTION_DAYS "$TRASH_RETENTION_DAYS" 1 3650 || SETTINGS_OK=0
+require_int_setting TRASH_MAX_BYTES "$TRASH_MAX_BYTES" 0 || SETTINGS_OK=0
+require_int_setting TRASH_MAX_SESSIONS "$TRASH_MAX_SESSIONS" 0 100000 || SETTINGS_OK=0
 require_int_setting MIN_FILE_BYTES "$MIN_FILE_BYTES" || SETTINGS_OK=0
 require_int_setting BIG_LIST_LIMIT "$BIG_LIST_LIMIT" 1 100000 || SETTINGS_OK=0
 require_int_setting LOG_MAX_BYTES "$LOG_MAX_BYTES" || SETTINGS_OK=0
@@ -830,6 +846,7 @@ remove_selected_home_file() {
 
 ensure_trash_session() {
     if [[ -z ${TRASH_SESSION_DIR:-} ]]; then
+        prune_trash_capacity "$TRASH_DIR" || true
         TRASH_SESSION_DIR="$TRASH_DIR/$(date '+%Y%m%d-%H%M%S')-$$"
         mkdir -p "$TRASH_SESSION_DIR" || {
             echo "Çöp kutusu oturumu oluşturulamadı: $TRASH_SESSION_DIR" >&2
@@ -921,6 +938,48 @@ trash_cleanup() {
         fi
     done
     printf '  %s oturum temizlendi.\n' "${#to_delete[@]}"
+    return 0
+}
+
+# Çöp kutusu kapasite yönetimi: azami boyut/oturum sayısı aşıldığında en eski
+# oturumlar silinir. 0 = sınırsız. Kök dışında hiçbir şeye dokunulmaz.
+prune_trash_capacity() {
+    local root=$1
+    (( TRASH_MAX_BYTES > 0 || TRASH_MAX_SESSIONS > 0 )) || return 0
+    [[ -d $root ]] || return 0
+    local -a lines=() selected=()
+    local total=0 count=0 idx dir mtime size
+    while IFS=$'\t' read -r mtime dir; do
+        [[ -d $dir ]] || continue
+        [[ $mtime =~ ^[0-9]+$ ]] || continue
+        size=$(du -sb -- "$dir" 2>/dev/null | cut -f1) || size=0
+        [[ $size =~ ^[0-9]+$ ]] || size=0
+        lines+=("$mtime	$size	$dir")
+        total=$((total + size))
+        count=$((count + 1))
+    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -printf '%T@\t%p\n' 2>/dev/null | LC_ALL=C sort -n)
+
+    local changed=0
+    while (( (TRASH_MAX_BYTES > 0 && total > TRASH_MAX_BYTES) || (TRASH_MAX_SESSIONS > 0 && count > TRASH_MAX_SESSIONS) )) && (( ${#lines[@]} > 0 )); do
+        IFS=$'\t' read -r mtime size dir <<<"${lines[0]}"
+        if [[ $dir != "$root"/* ]]; then
+            printf '  Güvenlik: kök dışında, atlandı: %s\n' "$dir" >&2
+            lines=("${lines[@]:1}")
+            continue
+        fi
+        if rm -rf -- "$dir"; then
+            printf '  Kapasite yönetimi: eski oturum silindi: %s (%s)\n' "$(basename -- "$dir")" "$(human_bytes "$size")"
+            changed=1
+        else
+            printf '  Silinemedi: %s\n' "$dir" >&2
+        fi
+        total=$((total - size))
+        count=$((count - 1))
+        lines=("${lines[@]:1}")
+    done
+    if (( changed == 1 )); then
+        printf '  Çöp kutusu kapasitesi düzenlendi (kalan: %s, %s oturum).\n' "$(human_bytes "$total")" "$count"
+    fi
     return 0
 }
 
@@ -1872,18 +1931,20 @@ settings_menu() {
         print_decisions hayır
         echo '  Son 30 günde "evet" dediğin adımlar:'
         print_decisions evet
+        printf '  Çöp kutusu kapasitesi: boyut %s, oturum %s (0 = sınırsız)\n' "$(human_bytes "$TRASH_MAX_BYTES")" "$TRASH_MAX_SESSIONS"
         echo
         echo "  1) Yalnızca büyük öğeler gösterilsin (dosya eşiğini ayarla)"
         echo "  2) Hayır dediğim adımları bir daha sorma (ATLA'ya ekle)"
         echo "  3) ATLA listesinden adım çıkar / listeyi sıfırla"
         echo "  4) Karar geçmişini temizle"
         echo "  5) Çöp kutusunu temizle (${TRASH_RETENTION_DAYS} günden eski oturumlar)"
-        echo "  6) Korunan yolları yönet (KORUNAN)"
-        echo "  7) Çıkış"
-        printf '  Seçim [7]: '
+        echo "  6) Çöp kutusu kapasitesini yönet (azami boyut/oturum)"
+        echo "  7) Korunan yolları yönet (KORUNAN)"
+        echo "  8) Çıkış"
+        printf '  Seçim [8]: '
         choice=""
         IFS= read -r choice || choice=""
-        choice=${choice:-7}
+        choice=${choice:-8}
         case $choice in
             1)
                 printf '  Yeni eşik (ör. 100M, 1G, 0 = sınır yok): '
@@ -1945,6 +2006,50 @@ settings_menu() {
                 fi
                 ;;
             6)
+                printf '  Azami çöp kutusu boyutu (ör. 100M, 1G, 0 = sınırsız): '
+                value=""
+                IFS= read -r value || value=""
+                if [[ -n $value ]]; then
+                    if [[ $value == 0 ]]; then
+                        bytes=0
+                    else
+                        if ! bytes=$(parse_size "$value"); then
+                            echo "  Geçersiz boyut: $value" >&2
+                            bytes=""
+                        fi
+                    fi
+                    if [[ -n ${bytes+x} && -n $bytes ]]; then
+                        if write_config_setting TRASH_MAX_BYTES "$bytes"; then
+                            TRASH_MAX_BYTES=$bytes
+                            printf '  Azami çöp kutusu boyutu %s olarak kaydedildi.\n' "$(human_bytes "$bytes")"
+                        fi
+                    fi
+                fi
+                printf '  Azami çöp kutusu oturum sayısı (0 = sınırsız): '
+                value=""
+                IFS= read -r value || value=""
+                if [[ -n $value ]]; then
+                    if [[ ! $value =~ ^[0-9]+$ ]]; then
+                        echo "  Geçersiz sayı: $value" >&2
+                    else
+                        if (( value < 0 || value > 100000 )); then
+                            echo "  Aralık dışı: $value" >&2
+                        else
+                            if write_config_setting TRASH_MAX_SESSIONS "$value"; then
+                                TRASH_MAX_SESSIONS=$value
+                                printf '  Azami çöp kutusu oturum sayısı %s olarak kaydedildi.\n' "$value"
+                            fi
+                        fi
+                    fi
+                fi
+                root="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu"
+                if [[ -d $root ]]; then
+                    prune_trash_capacity "$root" || true
+                else
+                    echo '  Çöp kutusu kökü bulunamadı.'
+                fi
+                ;;
+            7)
                 printf '  Korunan yollar (boşluk/virgülle ayrılmış, boş bırakırsanız temizlenir):\n'
                 printf '  Mevcut: %s\n' "${KORUNAN:-yok}"
                 printf '  Yeni liste (Enter = değiştirme): '
@@ -1965,7 +2070,7 @@ settings_menu() {
                     fi
                 fi
                 ;;
-            7 | q | Q)
+            8 | q | Q)
                 return 0
                 ;;
             *)
