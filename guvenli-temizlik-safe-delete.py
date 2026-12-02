@@ -523,12 +523,20 @@ def restore(home, session_dir):
                 # kutusu farklı bir dosya sisteminde olsa bile hedefte yarım
                 # dosya kalmaz; hata olursa çöp kutusu kopyası korunur.
                 parent = os.path.dirname(original_path) or "."
+                parent_abs = os.path.abspath(parent)
+                # Hedef üst dizinini ara bileşenlerde sembolik bağ takasına karşı
+                # O_NOFOLLOW ile doğrula/oluştur (çöp kutusu yolunda olduğu gibi).
+                try:
+                    parent_fd = open_directory(parent_abs, create=True)
+                except (OSError, SafetyError):
+                    raise SafetyError("geri alma hedef dizini oluşturulamadı")
+                os.close(parent_fd)
                 temp_path = None
                 fd = -1
                 try:
-                    os.makedirs(parent, exist_ok=True)
+                    os.makedirs(parent_abs, exist_ok=True)
                     fd, temp_path = tempfile.mkstemp(
-                        prefix=".guvenli-temizlik-restore.", dir=parent
+                        prefix=".guvenli-temizlik-restore.", dir=parent_abs
                     )
                     # Geçici dosyayı yeniden yola göre açmak yerine mkstemp'in
                     # verdiği tanımlayıcıyı kullan; böylece aradaki sembolik bağ
@@ -558,7 +566,7 @@ def restore(home, session_dir):
                         raise SafetyError("geri alma kopyası doğrulanamadı")
                     os.chmod(temp_path, quarantined.st_mode & 0o7777)
                     os.utime(temp_path, ns=(expected_mtime, expected_mtime))
-                    _fsync_dir(parent)
+                    _fsync_dir(parent_abs)
                     os.replace(temp_path, original_path)
                     temp_path = None
                     try:
