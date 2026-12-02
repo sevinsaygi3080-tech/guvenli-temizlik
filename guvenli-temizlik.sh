@@ -796,6 +796,8 @@ home_files() {
         -not -path "*/venv/*" \
         "${trash_exclude[@]}" \
         "${protected_exclude[@]}" \
+        ! -path $'*\t*' \
+        ! -path $'*\n*' \
         -printf '%s\t%T@\t%p\n' 2>/dev/null) || rc=$?
     if (( rc == 124 )); then
         return 2
@@ -863,7 +865,7 @@ trash_cleanup() {
     local -a names=() ages=() sizes=() paths=() selected=() tokens=() to_delete=()
     local -A seen=()
     now=$(date +%s)
-    while IFS= read -r dir; do
+    while IFS= read -r -d '' dir; do
         [[ -d $dir ]] || continue
         mtime=$(stat -c %Y -- "$dir" 2>/dev/null) || continue
         [[ $mtime =~ ^[0-9]+$ ]] || continue
@@ -877,7 +879,7 @@ trash_cleanup() {
         ages+=("$age")
         sizes+=("$size")
         paths+=("$dir")
-    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | LC_ALL=C sort)
+    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null | LC_ALL=C sort -z)
 
     if (( ${#paths[@]} == 0 )); then
         printf '  %s günden eski çöp kutusu oturumu yok.\n' "$TRASH_RETENTION_DAYS"
@@ -949,7 +951,7 @@ prune_trash_capacity() {
     [[ -d $root ]] || return 0
     local -a lines=() selected=()
     local total=0 count=0 idx dir mtime size
-    while IFS=$'\t' read -r mtime dir; do
+    while IFS=$'\t' read -r -d '' mtime dir; do
         [[ -d $dir ]] || continue
         [[ $mtime =~ ^[0-9]+$ ]] || continue
         size=$(du -sb -- "$dir" 2>/dev/null | cut -f1) || size=0
@@ -957,7 +959,7 @@ prune_trash_capacity() {
         lines+=("$mtime	$size	$dir")
         total=$((total + size))
         count=$((count + 1))
-    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -printf '%T@\t%p\n' 2>/dev/null | LC_ALL=C sort -n)
+    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -printf '%T@\t%p\0' 2>/dev/null | LC_ALL=C sort -z -n)
 
     local changed=0
     while (( (TRASH_MAX_BYTES > 0 && total > TRASH_MAX_BYTES) || (TRASH_MAX_SESSIONS > 0 && count > TRASH_MAX_SESSIONS) )) && (( ${#lines[@]} > 0 )); do
