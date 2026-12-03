@@ -13,44 +13,52 @@ document.querySelector('#app').innerHTML = `
       <p class="subtitle">Planla, gözden geçir, onayladıktan sonra uygula</p>
     </header>
 
-    <section class="steps-section">
-      <div class="steps-header">
-        <h2>Temizlik adımları</h2>
-        <div class="steps-actions">
-          <button id="btn-select-all" class="btn-link">Tümünü seç</button>
-          <button id="btn-select-none" class="btn-link">Hiçbirini seçme</button>
+    <div class="layout">
+      <div class="main-col">
+        <div class="main-scroll">
+          <section class="steps-section">
+            <div class="steps-header">
+              <h2>Temizlik adımları</h2>
+              <div class="steps-actions">
+                <button id="btn-select-all" class="btn-link">Tümünü seç</button>
+                <button id="btn-select-none" class="btn-link">Hiçbirini seçme</button>
+              </div>
+            </div>
+            <div class="steps-grid" id="steps-grid">
+              <!-- steps filled by JS -->
+            </div>
+            <p class="hint">
+              Plan/uygula yalnızca dosya adımlarını (<code>dup</code>, <code>big</code>) kapsar.
+              APT, günlük, npm gibi sistem adımları uçbirimdeki betikle çalıştırılır; Dry-Run hepsini raporlar.
+            </p>
+          </section>
+
+          <div class="plan" id="plan" hidden>
+            <div class="plan-head">
+              <strong>Plan hazır</strong>
+              <span id="plan-summary"></span>
+            </div>
+            <ul class="plan-steps" id="plan-steps"></ul>
+          </div>
         </div>
+
+        <div class="actions">
+          <button id="btn-plan" class="btn primary">Plan Oluştur</button>
+          <button id="btn-apply" class="btn danger" disabled>Uygula</button>
+          <button id="btn-dryrun" class="btn secondary">Dry-Run</button>
+        </div>
+
+        <div class="status" id="status">Hazır. Hiçbir dosya silinmez.</div>
       </div>
-      <div class="steps-grid" id="steps-grid">
-        <!-- steps filled by JS -->
-      </div>
-      <p class="hint">
-        Plan/uygula yalnızca dosya adımlarını (<code>dup</code>, <code>big</code>) kapsar.
-        APT, günlük, npm gibi sistem adımları uçbirimdeki betikle çalıştırılır; Dry-Run hepsini raporlar.
-      </p>
-    </section>
 
-    <div class="actions">
-      <button id="btn-plan" class="btn primary">Plan Oluştur</button>
-      <button id="btn-apply" class="btn danger" disabled>Uygula</button>
-      <button id="btn-dryrun" class="btn secondary">Dry-Run</button>
+      <aside class="output-col">
+        <div class="output-header">
+          <span>Çıktı</span>
+          <button id="btn-clear" class="btn-link">Temizle</button>
+        </div>
+        <pre class="output" id="output">Çıktı burada görünecek...</pre>
+      </aside>
     </div>
-
-    <div class="plan" id="plan" hidden>
-      <div class="plan-head">
-        <strong>Plan hazır</strong>
-        <span id="plan-summary"></span>
-      </div>
-      <ul class="plan-steps" id="plan-steps"></ul>
-    </div>
-
-    <div class="status" id="status">Hazır. Hiçbir dosya silinmez.</div>
-
-    <div class="output-header">
-      <span>Çıktı</span>
-      <button id="btn-clear" class="btn-link">Temizle</button>
-    </div>
-    <pre class="output" id="output">Çıktı burada görünecek...</pre>
   </div>
 
   <div class="modal" id="modal" hidden>

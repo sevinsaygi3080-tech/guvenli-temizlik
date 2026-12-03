@@ -1,5 +1,5 @@
 .container {
-  max-width: 900px;
+  max-width: 1100px;
   margin: 0 auto;
   padding: 2rem 1.5rem;
   display: flex;
@@ -102,6 +102,7 @@ h1 {
 
 .output {
   flex: 1;
+  min-height: 0;
   background: #0f172a;
   border: 1px solid #1e293b;
   border-radius: 8px;
@@ -115,6 +116,54 @@ h1 {
   white-space: pre-wrap;
   word-break: break-word;
   color: #cbd5e1;
+}
+
+/* Two columns: controls on the left, script output in a side panel. */
+.layout {
+  display: flex;
+  gap: 1.25rem;
+  flex: 1;
+  min-height: 0;
+}
+
+.main-col,
+.output-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.main-col {
+  flex: 1 1 55%;
+  overflow: hidden;
+}
+
+/* Only the step list scrolls, so the action buttons stay visible. */
+.main-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.output-col {
+  flex: 1 1 45%;
+}
+
+/* A narrow window stacks the columns again, output below the controls. */
+@media (max-width: 800px) {
+  .layout {
+    flex-direction: column;
+  }
+
+  .main-col {
+    flex: 0 1 auto;
+  }
+
+  .output-col {
+    flex: 1 1 0;
+    min-height: 14rem;
+  }
 }
 
 footer {
@@ -163,7 +212,7 @@ footer {
 
 .steps-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 0.5rem;
 }
 
