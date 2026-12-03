@@ -148,13 +148,6 @@ h1 {
   flex: 1 1 45%;
 }
 
-/* A narrow window stacks the columns, output below the controls. */
-@media (max-width: 800px) {
-  .layout {
-    flex-direction: column;
-  }
-}
-
 footer {
   margin-top: 1rem;
   opacity: 0.55;
