@@ -281,6 +281,7 @@ footer {
   background: rgba(2, 6, 23, 0.72);
   z-index: 10;
   padding: 1.5rem;
+  overflow: auto;
 }
 
 .modal[hidden] {
@@ -293,6 +294,7 @@ footer {
   padding: 1.5rem;
   max-width: 520px;
   width: 100%;
+  margin: auto;
   text-align: left;
   font-size: 0.9rem;
   box-shadow: 0 20px 40px rgba(2, 6, 23, 0.55);
@@ -327,6 +329,10 @@ footer {
   gap: 0.3rem;
   padding-bottom: 0.45rem;
   border-bottom: 1px solid #334155;
+}
+
+.modal-list > li:last-child {
+  border-bottom: none;
 }
 
 .modal-group-head {
