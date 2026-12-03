@@ -17,9 +17,11 @@ func main() {
 
 	// Create application with options
 	err := wails.Run(&options.App{
-		Title:  "Güvenli Temizlik",
-		Width:  960,
-		Height: 720,
+		Title:     "Güvenli Temizlik",
+		Width:     960,
+		Height:    720,
+		MinWidth:  880,
+		MinHeight: 600,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
