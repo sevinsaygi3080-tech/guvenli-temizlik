@@ -4,6 +4,7 @@ export namespace main {
 	    id: string;
 	    count: number;
 	    bytes: number;
+	    paths: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new PlanPart(source);
@@ -14,6 +15,7 @@ export namespace main {
 	        this.id = source["id"];
 	        this.count = source["count"];
 	        this.bytes = source["bytes"];
+	        this.paths = source["paths"];
 	    }
 	}
 	export class PlanInfo {

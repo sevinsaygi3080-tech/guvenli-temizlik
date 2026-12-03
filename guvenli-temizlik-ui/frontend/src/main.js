@@ -133,6 +133,18 @@ function formatBytes(bytes) {
   return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
+// Plan paths come from the filesystem, so they are escaped before going into
+// innerHTML.
+function escapeHTML(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[c]));
+}
+
 function showStatus(text, kind = "") {
   statusEl.innerText = text;
   statusEl.className = kind ? `status ${kind}` : "status";
@@ -186,16 +198,28 @@ function renderPlan(plan) {
   btnApply.disabled = busy || plan.fileCount === 0;
 }
 
+// The backend caps step.paths, so the rest of the step is only a count.
+function renderConfirmStep(step) {
+  const remaining = step.count - step.paths.length;
+  return `
+    <li class="modal-group">
+      <div class="modal-group-head">
+        <span>${step.id} — ${escapeHTML(stepLabel(step.id))}</span>
+        <span>${step.count} dosya · ${formatBytes(step.bytes)}</span>
+      </div>
+      <ul class="modal-paths">
+        ${step.paths.map((path) => `<li><code>${escapeHTML(path)}</code></li>`).join("")}
+        ${remaining > 0 ? `<li class="modal-more">+${remaining} dosya daha…</li>` : ""}
+      </ul>
+    </li>
+  `;
+}
+
 function openConfirm() {
   if (currentPlan === null) {
     return;
   }
-  modalListEl.innerHTML = (currentPlan.steps || []).map((step) => `
-    <li>
-      <span>${step.id} — ${stepLabel(step.id)}</span>
-      <span>${step.count} dosya · ${formatBytes(step.bytes)}</span>
-    </li>
-  `).join("");
+  modalListEl.innerHTML = (currentPlan.steps || []).map(renderConfirmStep).join("");
   modalEl.hidden = false;
   btnConfirmApply.focus();
 }

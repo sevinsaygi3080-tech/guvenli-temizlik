@@ -6,7 +6,7 @@ Mevcut `guvenli-temizlik.sh` betiğini modern bir masaüstü uygulamasına dön�
 
 - **Adım seçimi**: apt, journal, tmpfiles, npm, docker, pip, pycache, dup, big
 - **Plan Oluştur**: Seçilen dosya adımlarını (`dup`, `big`) `--plan` + `--sadece` ile hazırlar; dosya sayısı ve toplam boyut gösterilir. **Hiçbir dosya silinmez.**
-- **Uygula**: Planı onay penceresinden sonra `--apply` ile uygular. Her yol silinmeden hemen önce yeniden doğrulanır; plandan sonra değişen dosyalar atlanır.
+- **Uygula**: Planı onay penceresinden sonra `--apply` ile uygular. Onay penceresi silinecek gerçek yolları adım adım listeler; uzun listeler “+N dosya daha…” satırıyla kısaltılır. Her yol silinmeden hemen önce yeniden doğrulanır; plandan sonra değişen dosyalar atlanır.
 - Sistem adımları (apt, journal, npm, ...) plan biçimine dahil değildir; uçbirimdeki betikle çalıştırılır.
 - **Dry-Run** butonu: Seçilen adımları `--dry-run` + `--sadece` ile çalıştırır. **Hiçbir dosya silinmez.**
 - Betik yolu otomatik bulunur (UI projesinin bir üst dizinindeki `guvenli-temizlik.sh`).

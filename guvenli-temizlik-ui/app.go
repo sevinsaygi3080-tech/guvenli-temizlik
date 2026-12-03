@@ -106,11 +106,17 @@ func (a *App) DryRunCleanup(steps []string) (string, error) {
 	return a.runScript(args...)
 }
 
+// planPathLimit is how many candidate paths per step the confirmation dialog
+// lists. A large-file plan can hold thousands of entries, which the dialog
+// summarizes with a count instead.
+const planPathLimit = 8
+
 // PlanPart is one step's share of a prepared plan.
 type PlanPart struct {
-	ID    string `json:"id"`
-	Count int    `json:"count"`
-	Bytes int64  `json:"bytes"`
+	ID    string   `json:"id"`
+	Count int      `json:"count"`
+	Bytes int64    `json:"bytes"`
+	Paths []string `json:"paths"`
 }
 
 // PlanInfo describes a prepared plan. Applying it deletes exactly these files
@@ -192,7 +198,8 @@ func (a *App) discardPlan() {
 	a.planPath = ""
 }
 
-// readPlan counts the candidates and their sizes from a plan file. A line is
+// readPlan collects the candidates, their sizes and (up to planPathLimit) their
+// paths from a plan file. A line is
 // <step>\t<keeper>\t<path>\t<8 snapshot fields>; the third snapshot field is the
 // size in bytes.
 func readPlan(path string) (PlanInfo, error) {
@@ -225,6 +232,9 @@ func readPlan(path string) (PlanInfo, error) {
 			i = len(info.Steps)
 			at[step] = i
 			info.Steps = append(info.Steps, PlanPart{ID: step})
+		}
+		if len(info.Steps[i].Paths) < planPathLimit {
+			info.Steps[i].Paths = append(info.Steps[i].Paths, fields[2])
 		}
 		info.Steps[i].Count++
 		info.Steps[i].Bytes += size
