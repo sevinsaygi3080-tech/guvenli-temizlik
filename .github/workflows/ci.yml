@@ -24,3 +24,5 @@ jobs:
         run: bash guvenli-temizlik-docker-test.sh
       - name: Fuzz safe-delete
         run: python3 tests/fuzz_safe_delete.py 2000
+      - name: Python regression tests
+        run: python3 tests/test_category_and_safety.py
