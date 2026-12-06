@@ -42,6 +42,24 @@ def main():
         out3 = r3.stdout + r3.stderr
         assert r3.returncode == 0, out3
         assert "kopya bulunamadı" not in out3, out3
+
+        # big list respects category and excludes sensitive
+        write(home/"Downloads"/"movie.mkv", b"V"*2000000)
+        write(home/"Downloads"/"doc.pdf", b"P"*2000000)
+        rb = run(["--dry-run", "--sadece", "big", "--kategori", "video"], home)
+        outb = rb.stdout + rb.stderr
+        assert rb.returncode == 0, outb
+        assert "movie.mkv" in outb, outb
+        assert "doc.pdf" not in outb, outb
+
+        # sensitive files must never appear in big list
+        write(home/".gnupg"/"secret.key", b"K"*2000000)
+        write(home/".config"/"app.conf", b"C"*2000000)
+        rs = run(["--dry-run", "--sadece", "big"], home)
+        outs = rs.stdout + rs.stderr
+        assert rs.returncode == 0, outs
+        assert "secret.key" not in outs, outs
+        assert "app.conf" not in outs, outs
     print("OK")
     return 0
 
