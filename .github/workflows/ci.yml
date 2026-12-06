@@ -20,6 +20,8 @@ jobs:
         run: shellcheck -s bash -S warning guvenli-temizlik.sh || true
       - name: Run unit tests
         run: bash guvenli-temizlik-test.sh
+      - name: Wails build (UI)
+        run: cd guvenli-temizlik-ui && export PATH=$PATH:$(go env GOPATH)/bin && wails build -tags webkit2_41
       - name: Run docker fixture tests
         run: bash guvenli-temizlik-docker-test.sh
       - name: Python tests
