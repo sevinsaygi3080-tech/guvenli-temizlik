@@ -14,6 +14,8 @@ export function DryRunCleanup(arg1:Array<string>):Promise<string>;
 
 export function DryRunCleanupFiltered(arg1:Array<string>,arg2:Array<string>):Promise<string>;
 
+export function ExcludePlanPaths(arg1:Array<string>):Promise<main.PlanInfo>;
+
 export function GetAvailableSteps():Promise<Array<main.StepInfo>>;
 
 export function GetCategories():Promise<Array<main.CategoryInfo>>;

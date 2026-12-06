@@ -26,6 +26,10 @@ export function DryRunCleanupFiltered(arg1, arg2) {
   return window['go']['main']['App']['DryRunCleanupFiltered'](arg1, arg2);
 }
 
+export function ExcludePlanPaths(arg1) {
+  return window['go']['main']['App']['ExcludePlanPaths'](arg1);
+}
+
 export function GetAvailableSteps() {
   return window['go']['main']['App']['GetAvailableSteps']();
 }
