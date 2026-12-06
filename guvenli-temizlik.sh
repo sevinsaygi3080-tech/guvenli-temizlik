@@ -201,6 +201,7 @@ step_wanted() {
         return 1
     fi
     if [[ -n ${CHECKPOINT_FILE:-} ]]; then
+        mkdir -p -- "$(dirname -- "$CHECKPOINT_FILE")" 2>/dev/null || true
         printf '%s\n' "$1" >"$CHECKPOINT_FILE" 2>/dev/null || true
     fi
     return 0
