@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Güvenli Temizlik
+Comment=Güvenli disk temizliği
+Exec=guvenli-temizlik-ui
+Icon=guvenli-temizlik
+Terminal=false
+Categories=Utility;System;
