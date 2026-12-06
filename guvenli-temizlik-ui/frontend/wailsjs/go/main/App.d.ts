@@ -6,6 +6,16 @@ export function ApplyPlan():Promise<string>;
 
 export function CreatePlan(arg1:Array<string>):Promise<main.PlanInfo>;
 
+export function CreatePlanFiltered(arg1:Array<string>,arg2:Array<string>):Promise<main.PlanInfo>;
+
+export function DiscardPlan():Promise<void>;
+
 export function DryRunCleanup(arg1:Array<string>):Promise<string>;
 
+export function DryRunCleanupFiltered(arg1:Array<string>,arg2:Array<string>):Promise<string>;
+
 export function GetAvailableSteps():Promise<Array<main.StepInfo>>;
+
+export function GetCategories():Promise<Array<main.CategoryInfo>>;
+
+export function PendingPlan():Promise<main.PlanInfo>;

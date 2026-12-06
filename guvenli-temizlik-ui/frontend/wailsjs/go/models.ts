@@ -1,5 +1,19 @@
 export namespace main {
 	
+	export class CategoryInfo {
+	    id: string;
+	    label: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CategoryInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	    }
+	}
 	export class PlanPart {
 	    id: string;
 	    count: number;
@@ -21,6 +35,7 @@ export namespace main {
 	export class PlanInfo {
 	    fileCount: number;
 	    totalBytes: number;
+	    missing: number;
 	    steps: PlanPart[];
 	    output: string;
 	
@@ -32,6 +47,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.fileCount = source["fileCount"];
 	        this.totalBytes = source["totalBytes"];
+	        this.missing = source["missing"];
 	        this.steps = this.convertValues(source["steps"], PlanPart);
 	        this.output = source["output"];
 	    }

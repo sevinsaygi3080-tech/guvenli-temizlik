@@ -27,6 +27,7 @@ HARIC="${HARIC:-${EXCLUDE:-}}"
 DUP_HASH="${DUP_HASH:-sample}"
 ONLY=""
 SKIP=""
+CATEGORY_FILTER=""
 
 # --plan/--apply dosyaları. Plan modunda dup adımında ele alınan yollar büyük
 # dosya adımında yinelenmez: aksi hâlde --apply tutulacak kopyayı silebilirdi.
@@ -63,6 +64,14 @@ STEP_TABLE=(
     "pycache:Python __pycache__ dizinleri"
     "dup:Birebir aynı dosyalar"
     "big:Büyük dosyalar"
+)
+
+CATEGORY_TABLE=(
+    "belgeler:Belgeler"
+    "gorseller:Görseller"
+    "arsivler:Arşivler"
+    "video:Video"
+    "diger:Diğer"
 )
 
 step_list() {
@@ -104,6 +113,81 @@ parse_step_list() {
     printf '%s' "$out"
 }
 
+
+category_list() {
+    local entry
+    echo "Kullanılabilir kategori adları (--kategori):"
+    for entry in "${CATEGORY_TABLE[@]}"; do
+        printf '  %-10s %s\n' "${entry%%:*}" "${entry#*:}"
+    done
+}
+
+category_label() {
+    local entry
+    for entry in "${CATEGORY_TABLE[@]}"; do
+        [[ ${entry%%:*} == "$1" ]] && { printf '%s' "${entry#*:}"; return 0; }
+    done
+    printf '%s' "$1"
+}
+
+file_category() {
+    local base ext
+    base=${1##*/}
+    ext=${base##*.}
+    if [[ $base != *.* ]]; then
+        printf 'diger'
+        return 0
+    fi
+    ext=$(printf '%s' "$ext" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    case $ext in
+        pdf|txt|md|rst|doc|docx|odt|rtf|csv|tsv|xls|xlsx|ods|ppt|pptx|odp)
+            printf 'belgeler' ;;
+        jpg|jpeg|png|gif|bmp|svg|webp|heic|heif|tif|tiff|avif)
+            printf 'gorseller' ;;
+        zip|tar|gz|tgz|bz2|xz|7z|rar|zst)
+            printf 'arsivler' ;;
+        mp4|mkv|avi|mov|webm|flv|wmv|m4v|mpeg|mpg)
+            printf 'video' ;;
+        *)
+            printf 'diger' ;;
+    esac
+}
+
+parse_category_list() {
+    local opt=$1 token out="" raw=${2:-} names
+    local -a tokens=()
+    IFS=$' \t,' read -ra tokens <<< "$raw"
+    if (( ${#tokens[@]} == 0 )); then
+        echo "$opt için en az bir kategori adı gerekli (ör. $opt belgeler,gorseller)." >&2
+        category_list >&2
+        return 1
+    fi
+    names=$(printf '%s ' "${CATEGORY_TABLE[@]%%:*}")
+    for token in "${tokens[@]}"; do
+        [[ " $names " == *" $token "* ]] || {
+            echo "Geçersiz kategori adı: $token ($opt)" >&2
+            category_list >&2
+            return 1
+        }
+        out=${out:+$out }$token
+    done
+    printf '%s' "$out"
+}
+
+category_wanted() {
+    local cat=$1
+    if [[ -z $CATEGORY_FILTER ]]; then
+        return 0
+    fi
+    [[ " $CATEGORY_FILTER " == *" $cat "* ]]
+}
+
+category_filter_note() {
+    if [[ -z $CATEGORY_FILTER ]]; then
+        return 0
+    fi
+    printf 'Kategori filtresi: %s' "$CATEGORY_FILTER"
+}
 step_wanted() {
     # Plan modu yalnızca dosya adımlarını (dup, big) çalıştırır; diğer adımlar
     # plana yazılamaz. Kural tek yerde durur, her adım kapısında yinelenmez.
@@ -127,11 +211,12 @@ step_wanted() {
 usage() {
     local fd=${1:-2}
     {
-        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]"
+        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--kategori KATEGORİLER] [--json DOSYA] [--help]"
         echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
         echo "  --min BOYUT       yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. 100M, 512k, 1048576)"
         echo "  --sadece ADIMLAR  yalnızca bu adımlar çalışır (virgül ya da boşlukla)"
         echo "  --atla ADIMLAR    bu adımlar sorulmadan geçilir"
+        echo "  --kategori KATEGORİLER  dup/big için dosya kategorisi filtresi (belgeler,gorseller,arsivler,video,diger)"
         echo "  --json DOSYA      kuru çalıştırmada makinece okunabilir JSON raporu yazar (metin çıktıya dokunmaz)"
         echo "  --plan DOSYA      adayları ve dosya özetlerini DOSYA'ya yazar; hiçbir şey silinmez"
         echo "  --apply DOSYA     yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler"
@@ -232,6 +317,18 @@ parse_args() {
                 done
                 value=$(parse_step_list "$opt" "$list") || exit 1
                 if [[ $opt == "--sadece" ]]; then ONLY=$value; else SKIP=$value; fi
+                continue
+                ;;
+            --kategori | --dup-kategori)
+                opt=$1
+                list=""
+                shift
+                while (( $# > 0 )) && [[ $1 != --* ]]; do
+                    list=${list:+$list }$1
+                    shift
+                done
+                value=$(parse_category_list "$opt" "$list") || exit 1
+                CATEGORY_FILTER=$value
                 continue
                 ;;
             --plan | --apply)
@@ -837,6 +934,17 @@ home_files() {
     local trash_exclude=()
     local protected_exclude=()
     local haric_exclude=()
+    # Varsayılan koruma: kimlik/anahtar/şifre ve sistem yapılandırma dizinleri
+    # dup/big taramasına girmez. Kullanıcı HARIC/KORUNAN ile ek kural verebilir.
+    local _default_protected=(
+        "$HOME/.ssh" "$HOME/.gnupg" "$HOME/.pki" "$HOME/.password-store"
+        "$HOME/.local/share/keyrings" "$HOME/.local/share/kwalletd"
+        "$HOME/.config" "$HOME/.var" "$HOME/.mozilla" "$HOME/.thunderbird"
+    )
+    local _dp
+    for _dp in "${_default_protected[@]}"; do
+        protected_exclude+=(-not -path "$_dp" -not -path "$_dp/*")
+    done
     if [[ -n ${HARIC:-} ]]; then
         local _h _expanded_h
         for _h in ${HARIC//,/ }; do
@@ -871,6 +979,9 @@ home_files() {
         "${haric_exclude[@]}" \
         ! -path $'*\t*' \
         ! -path $'*\n*' \
+        -not -name 'id_rsa' -not -name 'id_ed25519' -not -name 'id_ecdsa' -not -name 'id_dsa' \
+        -not -name '*.pem' -not -name '*.key' -not -name '*.p12' -not -name '*.pfx' -not -name '*.kdbx' \
+        -not -name '.env' -not -name '.env.*' -not -name 'authorized_keys' -not -name 'known_hosts' \
         -printf '%s\t%T@\t%p\n' 2>/dev/null) || rc=$?
     if (( rc == 124 )); then
         return 2
@@ -1164,6 +1275,21 @@ dup_groups() {
         return 0
     fi
 
+    # Kategori filtresi (dup/big): yalnızca seçilen kategoriler.
+    if [[ -n $CATEGORY_FILTER ]]; then
+        local filtered_files="" fsize fmtime fpath
+        while IFS=$'\t' read -r fsize fmtime fpath; do
+            [[ -z $fpath ]] && continue
+            if category_wanted "$(file_category "$fpath")"; then
+                filtered_files+="$fsize"$'\t'"$fmtime"$'\t'"$fpath"$'\n'
+            fi
+        done <<<"$files"
+        files=$filtered_files
+        if [[ -z $files ]]; then
+            return 0
+        fi
+    fi
+
     # Yalnızca boyutunu birden fazla dosyayla paylaşanlar incelenir.
     sized=$(printf '%s\n' "$files" | LC_ALL=C awk -F'\t' '
         { n[$1]++; line[$1] = line[$1] "\n" $0 }
@@ -1233,6 +1359,11 @@ dup_prune() {
     # Tarama burada (ana kabukta) doldurulur; 9. adım yeniden taramaz.
     scan_home_files >/dev/null || true
     scan_scope_note
+    local _cf
+    _cf=$(category_filter_note) || true
+    if [[ -n $_cf ]]; then
+        printf '  %s\n' "$_cf"
+    fi
     groups=$(dup_groups) || rc=$?
     if (( rc == 2 )); then
         echo "  Tarama ${SCAN_TIMEOUT} saniyede tamamlanmadı; bu adım atlandı."
@@ -1319,7 +1450,7 @@ dup_prune() {
         all_snapshots=("" "${rest_snapshots[@]}")
 
         echo
-        printf '  Aynı içerik: %s, %s kopya\n' "$(human_bytes "$size")" "$(( ${#rest_list[@]} + 1 ))"
+        printf '  Aynı içerik: %s, %s kopya [%s]\n' "$(human_bytes "$size")" "$(( ${#rest_list[@]} + 1 ))" "$(category_label "$(file_category "$keep")")"
         for i in "${!all_list[@]}"; do
             if (( i == 0 )); then
                 printf '  %2d) %s (en eski)\n' "$((i + 1))" "${all_list[i]}"
@@ -1492,7 +1623,7 @@ dup_prune() {
 # yalnızca listelenir.
 # Büyükten küçüğe "boyut<TAB>yol"; en fazla $BIG_LIST_LIMIT satır.
 big_file_list() {
-    local files rc=0
+    local files rc=0 filtered
     files=$(scan_home_files) || rc=$?
     if (( rc != 0 )); then
         return "$rc"
@@ -1500,7 +1631,17 @@ big_file_list() {
     if [[ -z $files ]]; then
         return 0
     fi
-    printf '%s\n' "$files" | LC_ALL=C sort -t$'\t' -k1,1nr \
+    filtered=""
+    while IFS=$'\t' read -r size mtime path; do
+        [[ -z $path ]] && continue
+        if category_wanted "$(file_category "$path")"; then
+            filtered+="$size"$'\t'"$mtime"$'\t'"$path"$'\n'
+        fi
+    done <<<"$files"
+    if [[ -z $filtered ]]; then
+        return 0
+    fi
+    printf '%s' "$filtered" | LC_ALL=C sort -t$'\t' -k1,1nr \
         | LC_ALL=C awk -F'\t' -v limit="$BIG_LIST_LIMIT" 'NR <= limit { print $1 "\t" $3 }'
 }
 
@@ -1513,6 +1654,11 @@ report_big_files() {
     fi
     scan_home_files >/dev/null || true
     scan_scope_note
+    local _cf
+    _cf=$(category_filter_note) || true
+    if [[ -n $_cf ]]; then
+        printf '  %s\n' "$_cf"
+    fi
     list=$(big_file_list) || rc=$?
     if (( rc == 2 )); then
         echo "  Tarama ${SCAN_TIMEOUT} saniyede tamamlanmadı; liste gösterilmedi."
@@ -1563,7 +1709,7 @@ report_big_files() {
     local i total=0
     for i in "${!paths[@]}"; do
         total=$((total + sizes[i]))
-        printf '  %2d) %10s  %s\n' "$((i + 1))" "$(human_bytes "${sizes[i]}")" "${paths[i]}"
+        printf '  %2d) %10s  [%s] %s\n' "$((i + 1))" "$(human_bytes "${sizes[i]}")" "$(category_label "$(file_category "${paths[i]}")")" "${paths[i]}"
     done
 
     # Plan modu: listedeki adaylar plana yazılır. dup adımında ele alınan yollar
@@ -2642,7 +2788,7 @@ else
     log_line "=== Çalıştırma başladı ==="
     # Seçenekler de günlüğe yazılır: sonradan "hangi ayarlarla çalıştı?" sorusu
     # yalnızca günlükten yanıtlanabilsin.
-    log_line "Seçenekler: --min=${MIN_BYTES} bayt, --sadece=${ONLY:-yok}, --atla=${SKIP:-yok}, argümanlar: ${*:-yok}"
+    log_line "Seçenekler: --min=${MIN_BYTES} bayt, --sadece=${ONLY:-yok}, --atla=${SKIP:-yok}, --kategori=${CATEGORY_FILTER:-yok}, argümanlar: ${*:-yok}"
 fi
 
 if [[ -n $PLAN_FILE ]]; then
@@ -2658,6 +2804,7 @@ fi
 
 if [[ -n $ONLY ]]; then echo "Adım seçimi (--sadece): $ONLY"; fi
 if [[ -n $SKIP ]]; then echo "Atlanacak adımlar (--atla): $SKIP"; fi
+if [[ -n $CATEGORY_FILTER ]]; then echo "Kategori filtresi (--kategori): $CATEGORY_FILTER"; fi
 
 if step_wanted apt; then
     section "1. APT ÖNBELLEĞİ"

@@ -1,7 +1,7 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CreatePlan, DryRunCleanup, GetAvailableSteps} from '../wailsjs/go/main/App';
+import {ApplyPlan, CreatePlanFiltered, DryRunCleanupFiltered, GetAvailableSteps, GetCategories} from '../wailsjs/go/main/App';
 
 // Only these steps can be written to a plan; the others clean system caches.
 const PLAN_STEPS = ['dup', 'big'];
@@ -31,6 +31,13 @@ document.querySelector('#app').innerHTML = `
               Plan/uygula yalnızca dosya adımlarını (<code>dup</code>, <code>big</code>) kapsar.
               APT, günlük, npm gibi sistem adımları uçbirimdeki betikle çalıştırılır; Dry-Run hepsini raporlar.
             </p>
+            <div class="steps-header" style="margin-top:10px">
+              <h2>Kategoriler (dup/big)</h2>
+              <div class="steps-actions">
+                <span class="step-desc">Boş seçim = tüm kategoriler</span>
+              </div>
+            </div>
+            <div class="steps-grid" id="cats-grid"></div>
           </section>
 
           <div class="plan" id="plan" hidden>
@@ -91,6 +98,7 @@ const btnConfirmApply = document.getElementById("btn-confirm-apply");
 const btnCancelApply = document.getElementById("btn-cancel-apply");
 
 let availableSteps = [];
+let availableCategories = [];
 let currentPlan = null;
 let busy = false;
 
@@ -103,6 +111,14 @@ GetAvailableSteps()
   .catch((err) => {
     console.error(err);
     stepsGrid.innerHTML = `<p class="error-text">Adımlar yüklenemedi.</p>`;
+  });
+GetCategories()
+  .then((cats) => {
+    availableCategories = cats || [];
+    renderCategories();
+  })
+  .catch((err) => {
+    console.error(err);
   });
 
 function renderSteps() {
@@ -117,6 +133,20 @@ function renderSteps() {
   `).join("");
 }
 
+function renderCategories() {
+  const el = document.getElementById('cats-grid');
+  if (!el) return;
+  el.innerHTML = availableCategories.map((c) => `
+    <label class="step-item">
+      <input type="checkbox" class="cat-cb" value="${c.id}">
+      <span class="step-label">
+        <strong>${c.id}</strong>
+        <span class="step-desc">${c.label}</span>
+      </span>
+    </label>
+  `).join("");
+}
+
 function stepLabel(id) {
   const step = availableSteps.find((s) => s.id === id);
   return step ? step.label : id;
@@ -124,6 +154,11 @@ function stepLabel(id) {
 
 function getSelectedSteps() {
   return Array.from(document.querySelectorAll(".step-cb:checked"))
+    .map((cb) => cb.value);
+}
+
+function getSelectedCategories() {
+  return Array.from(document.querySelectorAll(".cat-cb:checked"))
     .map((cb) => cb.value);
 }
 
@@ -182,6 +217,11 @@ stepsGrid.addEventListener("change", (event) => {
     invalidatePlan();
   }
 });
+document.addEventListener("change", (event) => {
+  if (event.target.classList && event.target.classList.contains("cat-cb")) {
+    invalidatePlan();
+  }
+});
 
 document.getElementById("btn-select-all").onclick = () => {
   document.querySelectorAll(".step-cb").forEach((cb) => (cb.checked = true));
@@ -209,14 +249,16 @@ function renderPlan(plan) {
 // The backend caps step.paths, so the rest of the step is only a count.
 function renderConfirmStep(step) {
   const remaining = step.count - step.paths.length;
+  const paths = step.paths || [];
   return `
     <li class="modal-group">
       <div class="modal-group-head">
         <span>${step.id} — ${escapeHTML(stepLabel(step.id))}</span>
         <span>${step.count} dosya · ${formatBytes(step.bytes)}</span>
       </div>
-      <ul class="modal-paths">
-        ${step.paths.map((path) => `<li><code>${escapeHTML(path)}</code></li>`).join("")}
+      <input class="path-filter" data-step="${escapeHTML(step.id)}" placeholder="Yolda ara..." />
+      <ul class="modal-paths" id="paths-${escapeHTML(step.id)}">
+        ${paths.map((path) => `<li data-path="${escapeHTML(path.toLowerCase())}"><code>${escapeHTML(path)}</code></li>`).join("")}
         ${remaining > 0 ? `<li class="modal-more">+${remaining} dosya daha…</li>` : ""}
       </ul>
     </li>
@@ -228,6 +270,17 @@ function openConfirm() {
     return;
   }
   modalListEl.innerHTML = (currentPlan.steps || []).map(renderConfirmStep).join("");
+  modalListEl.querySelectorAll('.path-filter').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const step = inp.dataset.step;
+      const q = inp.value.toLowerCase();
+      const list = document.getElementById('paths-' + step);
+      if (!list) return;
+      list.querySelectorAll('li[data-path]').forEach((li) => {
+        li.style.display = (!q || li.dataset.path.includes(q)) ? '' : 'none';
+      });
+    });
+  });
   modalEl.hidden = false;
   btnConfirmApply.focus();
 }
@@ -256,7 +309,7 @@ btnPlan.onclick = async () => {
   outputEl.innerText = "Bekleyin...";
 
   try {
-    const plan = await CreatePlan(selected);
+    const plan = await CreatePlanFiltered(selected, getSelectedCategories());
     outputEl.innerText = plan.output || "(Boş çıktı)";
     if (plan.fileCount === 0) {
       planEl.hidden = true;
@@ -266,8 +319,9 @@ btnPlan.onclick = async () => {
       showStatus("Plan hazır. Uygulamak için “Uygula”ya basın.", "success");
     }
   } catch (err) {
-    outputEl.innerText = String(err);
-    showStatus("Plan oluşturulamadı (çıktıya bakın).", "error");
+    const msg = String(err);
+    outputEl.innerText = msg;
+    showStatus("Plan oluşturulamadı: " + msg, "error");
   } finally {
     setBusy(false);
   }

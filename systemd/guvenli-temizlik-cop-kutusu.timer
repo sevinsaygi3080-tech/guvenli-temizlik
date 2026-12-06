@@ -1,0 +1,7 @@
+[Unit]
+Description=Güvenli Temizlik çöp kutusu günlük temizliği
+[Timer]
+OnCalendar=daily
+Persistent=true
+[Install]
+WantedBy=timers.target

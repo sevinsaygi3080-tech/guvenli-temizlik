@@ -26,8 +26,11 @@ func NewApp() *App {
 	return &App{}
 }
 
-// startup resolves the cleanup script path.
+// startup resolves the cleanup script path and reattaches a plan that is still
+// waiting to be applied.
 func (a *App) startup(ctx context.Context) {
+	a.restorePlan()
+
 	// Script is expected one level above the UI project (parent of guvenli-temizlik-ui)
 	exe, err := os.Executable()
 	if err != nil {
@@ -39,6 +42,8 @@ func (a *App) startup(ctx context.Context) {
 	// project root's parent.
 	candidates := []string{
 		filepath.Join("..", "guvenli-temizlik.sh"),
+		filepath.Join(filepath.Dir(exe), "guvenli-temizlik.sh"),
+		filepath.Join(filepath.Dir(exe), "..", "guvenli-temizlik.sh"),
 		filepath.Join(filepath.Dir(exe), "..", "..", "..", "guvenli-temizlik.sh"),
 	}
 	for _, c := range candidates {
@@ -52,15 +57,63 @@ func (a *App) startup(ctx context.Context) {
 	a.scriptPath = ""
 }
 
-// shutdown discards a prepared plan that was never applied.
+// shutdown keeps the pending plan so applying can resume after the app is
+// closed; only the leftover of an unfinished plan creation is removed.
 func (a *App) shutdown(ctx context.Context) {
-	a.discardPlan()
+	if dir, err := planDir(); err == nil {
+		os.Remove(filepath.Join(dir, planTempName))
+	}
+}
+
+// planDir returns the directory that keeps the pending plan between runs.
+func planDir() (string, error) {
+	base := os.Getenv("XDG_STATE_HOME")
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("plan dizini bulunamadı: %v", err)
+		}
+		base = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(base, "guvenli-temizlik-ui"), nil
+}
+
+// restorePlan reattaches the plan left behind by an interrupted apply or by an
+// app closed before applying. Applying it resumes where the interruption
+// stopped; the script skips paths that are already gone.
+func (a *App) restorePlan() {
+	dir, err := planDir()
+	if err != nil {
+		return
+	}
+	os.Remove(filepath.Join(dir, planTempName))
+	path := filepath.Join(dir, planFileName)
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	a.planPath = path
 }
 
 // StepInfo describes a cleanup step for the UI.
 type StepInfo struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+}
+
+type CategoryInfo struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// GetCategories returns file categories for dup/big filtering.
+func (a *App) GetCategories() []CategoryInfo {
+	return []CategoryInfo{
+		{ID: "belgeler", Label: "Belgeler"},
+		{ID: "gorseller", Label: "Görseller"},
+		{ID: "arsivler", Label: "Arşivler"},
+		{ID: "video", Label: "Video"},
+		{ID: "diger", Label: "Diğer"},
+	}
 }
 
 // GetAvailableSteps returns the list of cleanup steps the script supports.
@@ -95,6 +148,11 @@ func (a *App) runScript(args ...string) (string, error) {
 // DryRunCleanup runs the safe cleanup script in dry-run mode.
 // If steps is non-empty, only those steps are run via --sadece.
 func (a *App) DryRunCleanup(steps []string) (string, error) {
+	return a.DryRunCleanupFiltered(steps, nil)
+}
+
+// DryRunCleanupFiltered runs dry-run with optional dup/big category filter.
+func (a *App) DryRunCleanupFiltered(steps []string, categories []string) (string, error) {
 	if a.scriptPath == "" {
 		return "", fmt.Errorf("guvenli-temizlik.sh bulunamadı. Lütfen betiği UI projesinin bir üst dizinine koyun.")
 	}
@@ -103,13 +161,24 @@ func (a *App) DryRunCleanup(steps []string) (string, error) {
 	if clean := cleanSteps(steps); len(clean) > 0 {
 		args = append(args, "--sadece", strings.Join(clean, ","))
 	}
+	if clean := cleanSteps(categories); len(clean) > 0 {
+		args = append(args, "--kategori", strings.Join(clean, ","))
+	}
 	return a.runScript(args...)
 }
 
 // planPathLimit is how many candidate paths per step the confirmation dialog
 // lists. A large-file plan can hold thousands of entries, which the dialog
 // summarizes with a count instead.
-const planPathLimit = 8
+const planPathLimit = 200
+
+// planFileName is the single plan kept between runs, so an interrupted apply
+// can resume instead of starting the review over.
+const planFileName = "plan.tsv"
+
+// planTempName is where a new plan is written before it replaces the pending
+// one: a half-written plan file is never applied.
+const planTempName = "plan-yeni.tsv"
 
 // PlanPart is one step's share of a prepared plan.
 type PlanPart struct {
@@ -122,16 +191,24 @@ type PlanPart struct {
 // PlanInfo describes a prepared plan. Applying it deletes exactly these files
 // after the script re-verifies each one.
 type PlanInfo struct {
-	FileCount  int        `json:"fileCount"`
-	TotalBytes int64      `json:"totalBytes"`
-	Steps      []PlanPart `json:"steps"`
-	Output     string     `json:"output"`
+	FileCount  int   `json:"fileCount"`
+	TotalBytes int64 `json:"totalBytes"`
+	// Missing counts planned files that are already gone, for example after an
+	// interrupted apply. They are skipped, not deleted.
+	Missing int        `json:"missing"`
+	Steps   []PlanPart `json:"steps"`
+	Output  string     `json:"output"`
 }
 
 // CreatePlan writes a plan for the selected file steps; nothing is deleted.
 // The plan is kept in a private temporary directory until it is applied or
 // replaced.
 func (a *App) CreatePlan(steps []string) (PlanInfo, error) {
+	return a.CreatePlanFiltered(steps, nil)
+}
+
+// CreatePlanFiltered writes a plan for selected file steps with optional category filter.
+func (a *App) CreatePlanFiltered(steps []string, categories []string) (PlanInfo, error) {
 	if a.scriptPath == "" {
 		return PlanInfo{}, fmt.Errorf("guvenli-temizlik.sh bulunamadı. Lütfen betiği UI projesinin bir üst dizinine koyun.")
 	}
@@ -151,43 +228,93 @@ func (a *App) CreatePlan(steps []string) (PlanInfo, error) {
 		return PlanInfo{}, fmt.Errorf("Plan yalnızca dosya adımlarını kapsar (%s); bunlardan en az birini seçin.", strings.Join(planSteps, ", "))
 	}
 
-	a.discardPlan()
-	dir, err := os.MkdirTemp("", "guvenli-temizlik-ui-")
+	dir, err := planDir()
 	if err != nil {
-		return PlanInfo{}, fmt.Errorf("plan için geçici dizin oluşturulamadı: %v", err)
+		return PlanInfo{}, err
 	}
-	planPath := filepath.Join(dir, "plan.tsv")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return PlanInfo{}, fmt.Errorf("plan dizini oluşturulamadı: %v", err)
+	}
+	a.discardPlan()
+	planPath := filepath.Join(dir, planFileName)
+	tempPath := filepath.Join(dir, planTempName)
+	os.Remove(tempPath)
 
-	out, err := a.runScript("--plan", planPath, "--sadece", strings.Join(wanted, ","))
+	args := []string{"--plan", tempPath, "--sadece", strings.Join(wanted, ",")}
+	if clean := cleanSteps(categories); len(clean) > 0 {
+		args = append(args, "--kategori", strings.Join(clean, ","))
+	}
+	out, err := a.runScript(args...)
 	if err != nil {
-		os.RemoveAll(dir)
+		os.Remove(tempPath)
 		return PlanInfo{Output: out}, err
 	}
 
-	info, err := readPlan(planPath)
+	info, err := readPlan(tempPath)
 	info.Output = out
 	if err != nil {
-		os.RemoveAll(dir)
+		os.Remove(tempPath)
 		return info, err
+	}
+
+	// Plan ancak tamamlanınca yerine konur: yarıda kalan bir yazım hiçbir
+	// zaman uygulanmaz, önceki bekleyen plan da bozulmaz.
+	if err := os.Rename(tempPath, planPath); err != nil {
+		os.Remove(tempPath)
+		return info, fmt.Errorf("plan dosyası yerine konamadı: %v", err)
 	}
 
 	a.planPath = planPath
 	return info, nil
 }
 
-// ApplyPlan deletes the files of the plan created by CreatePlan. The script
-// re-checks every path before deleting it, so files changed since planning are
-// skipped.
+// ApplyPlan deletes the files of the pending plan. The script re-checks every
+// path before deleting it, so paths changed since planning are skipped, and
+// paths deleted by an earlier, interrupted apply are skipped too. A failed or
+// interrupted apply keeps the plan, so applying again resumes where it stopped.
 func (a *App) ApplyPlan() (string, error) {
 	if a.planPath == "" {
 		return "", fmt.Errorf("Uygulanacak plan yok. Önce plan oluşturun.")
 	}
+	if _, err := os.Stat(a.planPath); err != nil {
+		a.discardPlan()
+		return "", fmt.Errorf("Bekleyen plan dosyası bulunamadı; planı yeniden oluşturun.")
+	}
 
-	planPath := a.planPath
-	a.planPath = ""
-	out, err := a.runScript("--apply", planPath)
-	os.RemoveAll(filepath.Dir(planPath))
-	return out, err
+	out, err := a.runScript("--apply", a.planPath)
+	if err != nil {
+		// Hata ya da kesinti: plan silinmez, aynı planla yeniden
+		// denenebilir; betik silinmiş yolları atlar.
+		return out, err
+	}
+	a.discardPlan()
+	return out, nil
+}
+
+// PendingPlan returns the plan that is still waiting to be applied, for example
+// after an interrupted apply or an app closed before applying. It is empty when
+// there is none; a plan whose files are all gone is dropped.
+func (a *App) PendingPlan() (PlanInfo, error) {
+	if a.planPath == "" {
+		return PlanInfo{}, nil
+	}
+	info, err := readPlan(a.planPath)
+	if err != nil {
+		a.discardPlan()
+		return PlanInfo{}, err
+	}
+	if info.FileCount == 0 {
+		a.discardPlan()
+		return PlanInfo{}, nil
+	}
+	info.Output = fmt.Sprintf("Yarım kalan plan: %d dosya. Uygulama kaldığı yerden devam eder; silinmiş dosyalar atlanır.", info.FileCount)
+	return info, nil
+}
+
+// DiscardPlan drops the pending plan, for example when the step selection
+// changed and the prepared plan no longer matches what the user asked for.
+func (a *App) DiscardPlan() {
+	a.discardPlan()
 }
 
 func (a *App) discardPlan() {
@@ -224,6 +351,12 @@ func readPlan(path string) (PlanInfo, error) {
 		}
 		size, err := strconv.ParseInt(fields[5], 10, 64)
 		if err != nil {
+			continue
+		}
+		// Zaten silinmiş (ör. yarıda kalan bir uygulamadan kalan) dosya
+		// uygulanmaz ve özette sayılmaz; betik de onu atlar.
+		if _, err := os.Lstat(fields[2]); err != nil {
+			info.Missing++
 			continue
 		}
 

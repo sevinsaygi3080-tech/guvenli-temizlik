@@ -1,0 +1,20 @@
+.TH GUVENLI-TEMIZLIK 1 "2026" "Güvenli Temizlik" "User Commands"
+.SH NAME
+guvenli-temizlik \- güvenli ve öngörülebilir Linux disk temizliği
+.SH SYNOPSIS
+.B guvenli-temizlik
+[\-\-dry\-run | \-\-plan DOSYA | \-\-apply DOSYA] [seçenekler]
+.SH DESCRIPTION
+Linux sistemlerinde gereksiz dosyaları güvenli biçimde temizler.
+.SH OPTIONS
+.TP
+.B \-\-dry\-run
+Hiçbir şey silinmez, tahmini kazanç raporlanır.
+.TP
+.B \-\-plan DOSYA
+Adayları ve dosya özetlerini DOSYA'ya yazar.
+.TP
+.B \-\-apply DOSYA
+Yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler.
+.SH SEE ALSO
+README.md

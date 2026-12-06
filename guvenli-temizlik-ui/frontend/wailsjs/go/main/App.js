@@ -10,10 +10,30 @@ export function CreatePlan(arg1) {
   return window['go']['main']['App']['CreatePlan'](arg1);
 }
 
+export function CreatePlanFiltered(arg1, arg2) {
+  return window['go']['main']['App']['CreatePlanFiltered'](arg1, arg2);
+}
+
+export function DiscardPlan() {
+  return window['go']['main']['App']['DiscardPlan']();
+}
+
 export function DryRunCleanup(arg1) {
   return window['go']['main']['App']['DryRunCleanup'](arg1);
 }
 
+export function DryRunCleanupFiltered(arg1, arg2) {
+  return window['go']['main']['App']['DryRunCleanupFiltered'](arg1, arg2);
+}
+
 export function GetAvailableSteps() {
   return window['go']['main']['App']['GetAvailableSteps']();
+}
+
+export function GetCategories() {
+  return window['go']['main']['App']['GetCategories']();
+}
+
+export function PendingPlan() {
+  return window['go']['main']['App']['PendingPlan']();
 }

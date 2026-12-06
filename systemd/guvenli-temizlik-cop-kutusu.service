@@ -1,0 +1,5 @@
+[Unit]
+Description=Güvenli Temizlik çöp kutusu temizliği
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/guvenli-temizlik --cop-kutusu-temizle

@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: sudo apt-get update && sudo apt-get install -y python3 shellcheck
+      - name: Shellcheck (tests)
+        run: |
+          shellcheck -s bash guvenli-temizlik-test.sh
+          shellcheck -s bash guvenli-temizlik-docker-test.sh
+      - name: Shellcheck (main script, advisory)
+        run: shellcheck -s bash -S warning guvenli-temizlik.sh || true
+      - name: Run unit tests
+        run: bash guvenli-temizlik-test.sh
+      - name: Run docker fixture tests
+        run: bash guvenli-temizlik-docker-test.sh
+      - name: Fuzz safe-delete
+        run: python3 tests/fuzz_safe_delete.py 2000
