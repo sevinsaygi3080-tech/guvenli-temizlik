@@ -268,6 +268,51 @@ func (a *App) CreatePlanFiltered(steps []string, categories []string) (PlanInfo,
 	return info, nil
 }
 
+// ExcludePlanPaths rewrites the pending plan without the excluded paths.
+// The script re-verifies each path on apply; changed/missing ones are skipped.
+func (a *App) ExcludePlanPaths(excluded []string) (PlanInfo, error) {
+	if a.planPath == "" {
+		return PlanInfo{}, fmt.Errorf("Uygulanacak plan yok.")
+	}
+	if len(excluded) == 0 {
+		return readPlan(a.planPath)
+	}
+	ex := make(map[string]bool, len(excluded))
+	for _, p := range excluded {
+		ex[p] = true
+	}
+	planPath := a.planPath
+	f, err := os.Open(planPath)
+	if err != nil {
+		return PlanInfo{}, err
+	}
+	defer f.Close()
+	dir := filepath.Dir(planPath)
+	tmp, err := os.CreateTemp(dir, "plan-*.tsv")
+	if err != nil {
+		return PlanInfo{}, err
+	}
+	tmpName := tmp.Name()
+	w := bufio.NewWriter(tmp)
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		fields := strings.Split(sc.Text(), "\t")
+		if len(fields) >= 11 && !ex[fields[2]] {
+			w.WriteString(sc.Text() + "\n")
+		}
+	}
+	if err := w.Flush(); err != nil {
+		tmp.Close(); os.Remove(tmpName); return PlanInfo{}, err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName); return PlanInfo{}, err
+	}
+	if err := os.Rename(tmpName, planPath); err != nil {
+		os.Remove(tmpName); return PlanInfo{}, err
+	}
+	return readPlan(planPath)
+}
+
 // ApplyPlan deletes the files of the pending plan. The script re-checks every
 // path before deleting it, so paths changed since planning are skipped, and
 // paths deleted by an earlier, interrupted apply are skipped too. A failed or

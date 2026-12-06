@@ -1,7 +1,7 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CreatePlanFiltered, DryRunCleanupFiltered, GetAvailableSteps, GetCategories} from '../wailsjs/go/main/App';
+import {ApplyPlan, CreatePlanFiltered, DryRunCleanupFiltered, ExcludePlanPaths, GetAvailableSteps, GetCategories} from '../wailsjs/go/main/App';
 
 // Only these steps can be written to a plan; the others clean system caches.
 const PLAN_STEPS = ['dup', 'big'];
@@ -100,6 +100,7 @@ const btnCancelApply = document.getElementById("btn-cancel-apply");
 let availableSteps = [];
 let availableCategories = [];
 let currentPlan = null;
+let excludedPaths = new Set();
 let busy = false;
 
 // Load and render steps
@@ -206,6 +207,7 @@ function invalidatePlan() {
   if (currentPlan === null) {
     return;
   }
+  excludedPaths = new Set();
   currentPlan = null;
   planEl.hidden = true;
   btnApply.disabled = true;
@@ -258,7 +260,7 @@ function renderConfirmStep(step) {
       </div>
       <input class="path-filter" data-step="${escapeHTML(step.id)}" placeholder="Yolda ara..." />
       <ul class="modal-paths" id="paths-${escapeHTML(step.id)}">
-        ${paths.map((path) => `<li data-path="${escapeHTML(path.toLowerCase())}"><code>${escapeHTML(path)}</code></li>`).join("")}
+        ${paths.map((path) => `<li data-path="${escapeHTML(path.toLowerCase())}"><label><input type="checkbox" class="path-cb" value="${escapeHTML(path)}" ${excludedPaths.has(path) ? '' : 'checked'}> <code>${escapeHTML(path)}</code></label></li>`).join("")}
         ${remaining > 0 ? `<li class="modal-more">+${remaining} dosya daha…</li>` : ""}
       </ul>
     </li>
@@ -270,6 +272,11 @@ function openConfirm() {
     return;
   }
   modalListEl.innerHTML = (currentPlan.steps || []).map(renderConfirmStep).join("");
+  modalListEl.querySelectorAll('.path-cb').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      if (cb.checked) excludedPaths.delete(cb.value); else excludedPaths.add(cb.value);
+    });
+  });
   modalListEl.querySelectorAll('.path-filter').forEach((inp) => {
     inp.addEventListener('input', () => {
       const step = inp.dataset.step;
@@ -345,6 +352,9 @@ btnConfirmApply.onclick = async () => {
   planEl.hidden = true;
 
   try {
+    if (excludedPaths.size > 0) {
+      await ExcludePlanPaths(Array.from(excludedPaths));
+    }
     const output = await ApplyPlan();
     outputEl.innerText = output || "(Boş çıktı)";
     showStatus("Uygulama tamamlandı. Ayrıntılar çıktıda.", "success");
