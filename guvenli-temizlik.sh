@@ -2827,12 +2827,29 @@ docker_disk_usage_bytes() {
         }'
 }
 
-# kesif_measure_spot <yol> <kaynak>: "durum bayt" yazar (ok|missing|denied).
-# Kaynağı journal/docker olan satırlarda "yol" gerçek bir dosya yolu değil,
-# ölçüm kaynağının adıdır (ör. journalctl --disk-usage); varlık kontrolü yalnızca
-# du ile ölçülen gerçek yollar için yapılır.
+# kesif_permission_failure <du hata metni>: hata izin/erişim kaynaklı mı?
+# du hata mesajı yerelleştirilebilir; bu yüzden yaygın İngilizce ve Türkçe
+# kalıplara bakılır. Kalıp tanınmazsa izin iddiası yapılmaz: bilinmeyen bir
+# hata "root ile çalıştır" önerisine dönüşmemeli.
+kesif_permission_failure() {
+    local text=${1-}
+    text=${text,,}
+    [[ -n $text ]] || return 1
+    case $text in
+        *"permission denied"* | *"operation not permitted"* | *"izin"* | *"erişim engellendi"* | *"erişim reddedildi"*) return 0 ;;
+    esac
+    return 1
+}
+
+# kesif_measure_spot <yol> <kaynak>: "durum bayt" yazar.
+# Durumlar: ok | missing | denied (izin/erişim) | error (yetki dışı ölçüm hatası).
+# İkisi ayrı tutulur çünkü önerileri farklıdır: denied'de yükseltilmiş yetki
+# işe yarayabilir, error'da yaramaz. Kaynağı journal/docker olan satırlarda
+# "yol" gerçek bir dosya yolu değil, ölçüm kaynağının adıdır (ör. journalctl
+# --disk-usage); varlık kontrolü yalnızca du ile ölçülen gerçek yollar için
+# yapılır.
 kesif_measure_spot() {
-    local path=$1 source=$2 bytes=""
+    local path=$1 source=$2 bytes="" errfile="" errtext=""
     case $source in
         journal)
             bytes=$(journal_disk_usage_bytes 2>/dev/null) || bytes=""
@@ -2842,19 +2859,38 @@ kesif_measure_spot() {
             ;;
     esac
     if [[ ! $bytes =~ ^[0-9]+$ ]]; then
+        if [[ $source != "du" ]]; then
+            # Ölçüm kaynağı (journalctl/docker) başarısız: eksik araç, kapalı
+            # servis ya da bozuk çıktı olabilir; "yetki yok" demek yanıltıcı olur.
+            printf 'error 0'
+            return 0
+        fi
         if [[ ! -e $path ]]; then
             printf 'missing 0'
             return 0
         fi
-        if [[ ! -r $path ]]; then
+        if [[ ! -r $path || ! -x $path ]]; then
             printf 'denied 0'
             return 0
         fi
-        bytes=$(size_of_paths "$path") || bytes=""
-    fi
-    if [[ ! $bytes =~ ^[0-9]+$ ]]; then
-        printf 'denied 0'
-        return 0
+        # Hatanın nedenini ayırabilmek için du'nun stderr'i yakalanır; okunabilen
+        # kısım sayılabildiği için çıkış yine de sıfırdan farklı olabilir.
+        errfile=$(mktemp 2>/dev/null) || errfile=""
+        if [[ -n $errfile ]]; then
+            bytes=$(du -sbx -- "$path" 2>"$errfile" | cut -f1) || true
+            errtext=$(cat -- "$errfile" 2>/dev/null || true)
+            rm -f -- "$errfile"
+        else
+            bytes=$(size_of_paths "$path") || bytes=""
+        fi
+        if [[ ! $bytes =~ ^[0-9]+$ ]]; then
+            if kesif_permission_failure "$errtext"; then
+                printf 'denied 0'
+            else
+                printf 'error 0'
+            fi
+            return 0
+        fi
     fi
     printf 'ok %s' "$bytes"
 }
@@ -2876,7 +2912,7 @@ kesif_report() {
 
     local entry path label hint source step status bytes sep=$'\x1f'
     local -a measured=()
-    local denied=0 missing=0 total=0
+    local denied=0 failed=0 missing=0 total=0
     for entry in "${KESIF_SPOTS[@]}"; do
         IFS='|' read -r path label hint source step <<<"$entry"
         IFS=' ' read -r status bytes < <(kesif_measure_spot "$path" "$source")
@@ -2886,6 +2922,8 @@ kesif_report() {
         fi
         if [[ $status == "denied" ]]; then
             denied=$((denied + 1))
+        elif [[ $status == "error" ]]; then
+            failed=$((failed + 1))
         else
             total=$((total + bytes))
         fi
@@ -2908,14 +2946,16 @@ kesif_report() {
         [[ -z ${path:-} ]] && continue
         bytes=$((10#$bytes))
         count=$((count + 1))
-        if [[ $status == "denied" ]]; then
-            human="ölçülemedi"
-        else
+        if [[ $status == "ok" ]]; then
             human=$(human_bytes "$bytes")
+        else
+            human="ölçülemedi"
         fi
         printf '%-10s %-40s %s\n' "$human" "$path" "$hint"
         if [[ $status == "denied" ]]; then
-            printf '%-10s %-40s %s\n' "" "" "yetki yok: betik root ile çalışmadığı için bu konum ölçülemedi"
+            printf '%-10s %-40s %s\n' "" "" "yetki yok: bu konum okunamıyor; yükseltilmiş yetkiyle ölçülebilir"
+        elif [[ $status == "error" ]]; then
+            printf '%-10s %-40s %s\n' "" "" "ölçüm başarısız: boyut alınamadı (izin hatası değil); komutu elle çalıştırıp kontrol edin"
         fi
         json_spots+=("$(printf '    {"path": "%s", "label": "%s", "hint": "%s", "step": "%s", "bytes": %s, "status": "%s"}' \
             "$(json_escape "$path")" "$(json_escape "$label")" "$(json_escape "$hint")" \
@@ -2928,6 +2968,9 @@ kesif_report() {
     printf '  Ölçülen toplam: %s (%s konum)\n' "$(human_bytes "$total")" "$count"
     if (( denied > 0 )); then
         printf '  Yetki nedeniyle ölçülemeyen: %s konum\n' "$denied"
+    fi
+    if (( failed > 0 )); then
+        printf '  Ölçüm hatası nedeniyle ölçülemeyen: %s konum\n' "$failed"
     fi
     if (( missing > 0 )); then
         printf '  Bu sistemde bulunmayan: %s konum (listelenmedi)\n' "$missing"

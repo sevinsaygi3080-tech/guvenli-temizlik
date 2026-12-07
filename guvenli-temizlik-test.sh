@@ -844,9 +844,17 @@ case $path in
     */apt/lists) size=128000000 ;;
     */apt/archives) size=12345678 ;;
     */.cache) size=600000000 ;;
-    */.npm) size=195000000 ;;
+    # İzin dışı ölçüm hatası: du çıktı vermeden düşüyor, stderr'de izin mesajı
+    # yok. Betik bunu "denied" değil "error" saymalı; yoksa kullanıcıyı
+    # gereksiz yere root ile çalıştırmaya yönlendirir.
+    */.npm) exit 1 ;;
     */buyuk-klasor) size=900000000 ;;
-    */Trash) size=1400000 ;;
+    # İzin hatası: du "Permission denied" yazıp düşüyor. Bu satır "denied"
+    # olmalı; ayrıca kullanıcıya yetki önerisi gösterilmeli.
+    */Trash)
+        echo "du: cannot read directory '$path': Permission denied" >&2
+        exit 1
+        ;;
     */var/tmp) size=0 ;;
     *) size=1000 ;;
 esac
@@ -872,6 +880,32 @@ if ! PATH="$KESIF_BIN:$PATH" env HOME="$KESIF_HOME" XDG_STATE_HOME="$KESIF_STATE
 fi
 require_text "$KESIF_OUT" "SİSTEM ŞİŞMESİ KEŞFİ (salt okunur)" || exit 1
 require_text "$KESIF_OUT" "hiçbir dosya silmez" || exit 1
+# Ölçülemeyen satır tabloda boyut yerine "ölçülemedi" gösterir ve altta sayılır.
+# İzin hatası ile yetki dışı ölçüm hatası ayrı sayılır ve ayrı öneri alır.
+require_text "$KESIF_OUT" "ölçülemedi" || exit 1
+require_text "$KESIF_OUT" "Yetki nedeniyle ölçülemeyen:" || exit 1
+require_text "$KESIF_OUT" "Ölçüm hatası nedeniyle ölçülemeyen:" || exit 1
+require_text "$KESIF_OUT" "yetki yok: bu konum okunamıyor" || exit 1
+require_text "$KESIF_OUT" "ölçüm başarısız: boyut alınamadı" || exit 1
+# "root ile çalıştır" yalnızca izin hatası olan satırda geçmeli; genel ölçüm
+# hatasında bu öneri yanlış yönlendirme olur.
+python3 - "$KESIF_OUT" "$KESIF_HOME" <<'PY'
+import sys
+text_path, home = sys.argv[1], sys.argv[2]
+with open(text_path) as handle:
+    lines = handle.read().splitlines()
+def detail_for(path):
+    for index, line in enumerate(lines):
+        if path in line and "ölçülemedi" in line:
+            return lines[index + 1] if index + 1 < len(lines) else ""
+    raise AssertionError(f"{path} satırı çıktıda yok")
+npm_detail = detail_for(home + "/.npm")
+assert "ölçüm başarısız" in npm_detail, npm_detail
+assert "root" not in npm_detail, npm_detail
+trash_detail = detail_for(home + "/.local/share/Trash")
+assert "yetki yok" in trash_detail, trash_detail
+assert "yükseltilmiş yetki" in trash_detail, trash_detail
+PY
 if ! diff -r "$TEST_HOME/kesif-home-before" "$KESIF_HOME" >&2; then
     echo "FAIL: --kesif ev dizininde dosya sildi, taşıdı ya da değiştirdi" >&2
     exit 1
@@ -899,7 +933,7 @@ for spot in spots:
     assert required <= set(spot), spot
     assert isinstance(spot["path"], str) and spot["path"], spot
     assert isinstance(spot["bytes"], int) and spot["bytes"] >= 0
-    assert spot["status"] in ("ok", "denied"), spot
+    assert spot["status"] in ("ok", "denied", "error"), spot
     assert spot["hint"], spot
 sizes = [spot["bytes"] for spot in spots]
 assert sizes == sorted(sizes, reverse=True), sizes
@@ -920,6 +954,18 @@ assert all(spot["label"] == "Listede olmayan büyük dizin" for spot in extra), 
 assert not [spot for spot in spots if spot["path"] == home + "/kucuk-klasor"]
 assert not [spot for spot in spots if spot["path"] == "/var/lib/apt"]
 assert sum(1 for spot in spots if spot["path"] == home + "/.cache") == 1, "sabit nokta iki kez sayıldı"
+# İzin hatası status=denied, yetki dışı ölçüm hatası status=error olmalı; ikisi
+# de boyut toplamına girmemeli ve arayüz bu satırlarda "ölçülemedi" yazar.
+npm = [spot for spot in spots if spot["path"] == home + "/.npm"]
+assert len(npm) == 1, npm
+assert npm[0]["status"] == "error", npm[0]
+assert npm[0]["bytes"] == 0, npm[0]
+assert npm[0]["label"], npm[0]
+trash = [spot for spot in spots if spot["path"] == home + "/.local/share/Trash"]
+assert len(trash) == 1, trash
+assert trash[0]["status"] == "denied", trash[0]
+assert trash[0]["bytes"] == 0, trash[0]
+assert trash[0]["label"], trash[0]
 # Sabit noktanın atası kendisi yazılmaz; çakışmayan alt dizini yazılır.
 assert not [spot for spot in spots if spot["path"] in (home + "/.local", home + "/.local/share")]
 depo = [spot for spot in spots if spot["path"] == home + "/.local/share/depo"]

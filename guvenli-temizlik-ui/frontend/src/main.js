@@ -1,7 +1,8 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CreatePlanFiltered, DiscardPlan, DryRunCleanupFiltered, ExcludePlanPaths, GetAvailableSteps, GetCategories, PendingPlan, ScanBloat} from '../wailsjs/go/main/App';
+import {ApplyPlan, CreatePlanFiltered, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, PendingPlan, ScanBloat} from '../wailsjs/go/main/App';
+import {formatBytes, spotSizeText} from './scan-format.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
 const PLAN_STEPS = ['dup', 'big'];
@@ -186,20 +187,6 @@ function getSelectedSteps() {
 function getSelectedCategories() {
   return Array.from(document.querySelectorAll(".cat-cb:checked"))
     .map((cb) => cb.value);
-}
-
-function formatBytes(bytes) {
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return "0 B";
-  }
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
 // Plan paths come from the filesystem, so they are escaped before going into
@@ -439,7 +426,7 @@ function renderScan(scan) {
         <span class="step-desc"> — ${escapeHTML(spot.label)}</span>
         ${spot.hint ? `<span class="step-desc"> · ${escapeHTML(spot.hint)}</span>` : ""}
       </span>
-      <span>${spot.status === "ok" ? formatBytes(spot.bytes) : "ölçülemedi"}</span>
+      <span>${spotSizeText(spot)}</span>
     </li>
   `).join("");
 }
