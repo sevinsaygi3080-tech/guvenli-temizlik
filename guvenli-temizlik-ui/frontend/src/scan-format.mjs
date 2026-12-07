@@ -19,7 +19,7 @@ export function formatBytes(bytes) {
 // status=denied (izin/okunamama), status=error (yetki dışı ölçüm hatası) ya da
 // status=missing olarak işaretler. Ayrım raporda öneriyi belirler, etiketi değil.
 export function spotSizeText(spot) {
-  if (!spot || spot.status !== "ok") {
+  if (spot?.status !== "ok") {
     return "ölçülemedi";
   }
   return formatBytes(spot.bytes);

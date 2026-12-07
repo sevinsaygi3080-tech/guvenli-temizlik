@@ -2851,17 +2851,11 @@ kesif_permission_failure() {
 kesif_measure_spot() {
     local path=$1 source=$2 bytes="" errfile="" errtext=""
     case $source in
-        journal)
-            bytes=$(journal_disk_usage_bytes 2>/dev/null) || bytes=""
-            ;;
-        docker)
-            bytes=$(docker_disk_usage_bytes 2>/dev/null) || bytes=""
-            ;;
+        journal) bytes=$(journal_disk_usage_bytes 2>/dev/null) || bytes="" ;;
+        docker) bytes=$(docker_disk_usage_bytes 2>/dev/null) || bytes="" ;;
     esac
     if [[ ! $bytes =~ ^[0-9]+$ ]]; then
         if [[ $source != "du" ]]; then
-            # Ölçüm kaynağı (journalctl/docker) başarısız: eksik araç, kapalı
-            # servis ya da bozuk çıktı olabilir; "yetki yok" demek yanıltıcı olur.
             printf 'error 0'
             return 0
         fi
@@ -2869,20 +2863,11 @@ kesif_measure_spot() {
             printf 'missing 0'
             return 0
         fi
-        if [[ ! -r $path || ! -x $path ]]; then
-            printf 'denied 0'
-            return 0
-        fi
-        # Hatanın nedenini ayırabilmek için du'nun stderr'i yakalanır; okunabilen
-        # kısım sayılabildiği için çıkış yine de sıfırdan farklı olabilir.
-        errfile=$(mktemp 2>/dev/null) || errfile=""
-        if [[ -n $errfile ]]; then
-            bytes=$(du -sbx -- "$path" 2>"$errfile" | cut -f1) || true
-            errtext=$(cat -- "$errfile" 2>/dev/null || true)
-            rm -f -- "$errfile"
-        else
-            bytes=$(size_of_paths "$path") || bytes=""
-        fi
+        # du'nun stderr'i izin hatasını ayırt eder (stdout'ta boyut, stderr'de hata).
+        errfile=$(mktemp 2>/dev/null) || { printf 'error 0'; return 0; }
+        bytes=$(du -sbx -- "$path" 2>"$errfile" | cut -f1) || true
+        errtext=$(cat -- "$errfile" 2>/dev/null || true)
+        rm -f -- "$errfile"
         if [[ ! $bytes =~ ^[0-9]+$ ]]; then
             if kesif_permission_failure "$errtext"; then
                 printf 'denied 0'
