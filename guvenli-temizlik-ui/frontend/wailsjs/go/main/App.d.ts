@@ -21,3 +21,5 @@ export function GetAvailableSteps():Promise<Array<main.StepInfo>>;
 export function GetCategories():Promise<Array<main.CategoryInfo>>;
 
 export function PendingPlan():Promise<main.PlanInfo>;
+
+export function ScanBloat():Promise<main.ScanInfo>;

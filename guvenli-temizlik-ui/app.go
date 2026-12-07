@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -200,6 +201,24 @@ type PlanInfo struct {
 	Output  string     `json:"output"`
 }
 
+// BloatSpot is one measured location from the read-only bloat scan.
+type BloatSpot struct {
+	Path   string `json:"path"`
+	Label  string `json:"label"`
+	Hint   string `json:"hint"`
+	Step   string `json:"step"`
+	Bytes  int64  `json:"bytes"`
+	Status string `json:"status"`
+}
+
+// ScanInfo is the bloat report: what takes space, how much, and the safe next
+// step. Nothing is deleted by the scan.
+type ScanInfo struct {
+	Spots      []BloatSpot `json:"spots"`
+	TotalBytes int64       `json:"totalBytes"`
+	Output     string      `json:"output"`
+}
+
 // CreatePlan writes a plan for the selected file steps; nothing is deleted.
 // The plan is kept in a private temporary directory until it is applied or
 // replaced.
@@ -302,13 +321,17 @@ func (a *App) ExcludePlanPaths(excluded []string) (PlanInfo, error) {
 		}
 	}
 	if err := w.Flush(); err != nil {
-		tmp.Close(); os.Remove(tmpName); return PlanInfo{}, err
+		tmp.Close()
+		os.Remove(tmpName)
+		return PlanInfo{}, err
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName); return PlanInfo{}, err
+		os.Remove(tmpName)
+		return PlanInfo{}, err
 	}
 	if err := os.Rename(tmpName, planPath); err != nil {
-		os.Remove(tmpName); return PlanInfo{}, err
+		os.Remove(tmpName)
+		return PlanInfo{}, err
 	}
 	return readPlan(planPath)
 }
@@ -360,6 +383,40 @@ func (a *App) PendingPlan() (PlanInfo, error) {
 // changed and the prepared plan no longer matches what the user asked for.
 func (a *App) DiscardPlan() {
 	a.discardPlan()
+}
+
+// ScanBloat measures the known space hogs and returns them ranked by size,
+// largest first. The scan is read-only: it does not delete or move anything.
+func (a *App) ScanBloat() (ScanInfo, error) {
+	if a.scriptPath == "" {
+		return ScanInfo{}, fmt.Errorf("guvenli-temizlik.sh bulunamadı. Lütfen betiği UI projesinin bir üst dizinine koyun.")
+	}
+
+	tmp, err := os.CreateTemp("", "guvenli-temizlik-kesif-*.json")
+	if err != nil {
+		return ScanInfo{}, fmt.Errorf("tarama raporu için geçici dosya oluşturulamadı: %v", err)
+	}
+	reportPath := tmp.Name()
+	tmp.Close()
+	defer os.Remove(reportPath)
+
+	out, err := a.runScript("--kesif", "--json", reportPath)
+	if err != nil {
+		return ScanInfo{Output: out}, err
+	}
+
+	data, err := os.ReadFile(reportPath)
+	if err != nil {
+		return ScanInfo{Output: out}, fmt.Errorf("tarama raporu okunamadı: %v", err)
+	}
+	var report struct {
+		TotalBytes int64       `json:"total_bytes"`
+		Spots      []BloatSpot `json:"spots"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		return ScanInfo{Output: out}, fmt.Errorf("tarama raporu çözümlenemedi: %v", err)
+	}
+	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out}, nil
 }
 
 func (a *App) discardPlan() {

@@ -773,6 +773,197 @@ assert 'TOPLAM (ölçülebilen)' in text
 PY
 echo "PASS: --json geçerli JSON üretiyor, metin çıktı korunuyor" >&2
 
+# --- --kesif: salt okunur sistem şişmesi taraması ---------------------------
+# Ayrı geçici HOME/XDG_STATE_HOME kullanılır. du/journalctl stub'lanır: test
+# gerçek /var'ı (ör. GB'larca Docker dizini) taramaz; sabit ama birbirinden
+# farklı boyutlarla hızlı ve deterministik kalır. Üç şey sınanır:
+#  1) salt okunur: ev ve state dizinlerinde dosya silinmez, taşınmaz, değişmez,
+#  2) --kesif --json geçerli, doğru alanlı ve büyükten küçüğe sıralı rapor yazar;
+#     listede olmayan büyük dizinleri ekler (sabit noktaların atalarına iner),
+#     sabit noktalarla çakışanı ve zaten sayılanın çocuğunu eklemez,
+#  3) --kesif diğer modlarla birleştirilince reddedilir ve stdout boş kalır.
+KESIF_HOME="$TEST_HOME/kesif-home"
+KESIF_STATE="$TEST_HOME/kesif-state"
+KESIF_JSON="$TEST_HOME/kesif-report.json"
+KESIF_OUT="$TEST_HOME/kesif.out"
+KESIF_BIN="$TEST_HOME/kesif-bin"
+mkdir -p "$KESIF_HOME/.cache/kesif" "$KESIF_HOME/.npm/_cacache" \
+    "$KESIF_HOME/.local/share/Trash/files" "$KESIF_HOME/buyuk-klasor" \
+    "$KESIF_HOME/kucuk-klasor" "$KESIF_STATE" "$KESIF_BIN"
+printf 'onbellek-dokunma' > "$KESIF_HOME/.cache/kesif/cache.bin"
+printf 'npm-dokunma' > "$KESIF_HOME/.npm/_cacache/npm.bin"
+printf 'cop-dokunma' > "$KESIF_HOME/.local/share/Trash/files/cop.bin"
+printf 'belge-dokunma' > "$KESIF_HOME/belge.bin"
+
+# Sabit boyutlar bilerek farklı: sıralama doğrulaması boş yere geçemez.
+cat > "$KESIF_BIN/du" <<'STUBEOF'
+#!/bin/sh
+path=""
+depth=""
+prev=""
+for arg in "$@"; do
+    case $prev in
+        -d) depth=$arg ;;
+    esac
+    case $arg in
+        -*) ;;
+        *) path=$arg ;;
+    esac
+    prev=$arg
+done
+# du -d N gibi davran: N verilmemişse yalnızca dizinin kendisi yazılır.
+depth=${depth:-0}
+# Ev taraması: sabit noktanın atası (~/.local) kendisi rapora girmemeli, ama
+# çakışmayan alt dizini (~/.local/share/depo) girmeli. Üst düzey bir dizin zaten
+# rapora giriyorsa çocuğu ikinci kez sayılmamalı. Alt satırlar -d değerine bağlı:
+# derinlik düşürülürse test bunu yakalar.
+case $path in
+    "$HOME/.local")
+        printf '2000000000\t%s/.local\n' "$HOME"
+        if [ "$depth" -ge 1 ]; then printf '1900000000\t%s/.local/share\n' "$HOME"; fi
+        if [ "$depth" -ge 2 ]; then printf '800000000\t%s/.local/share/depo\n' "$HOME"; fi
+        exit 0
+        ;;
+    "$HOME/buyuk-klasor")
+        printf '900000000\t%s/buyuk-klasor\n' "$HOME"
+        if [ "$depth" -ge 1 ]; then printf '850000000\t%s/buyuk-klasor/alt\n' "$HOME"; fi
+        exit 0
+        ;;
+esac
+
+# /var (derinlik 2) taraması: biri sabit noktanın atası (/var/lib/apt), biri
+# gerçekten yeni (/var/lib/buyukdizin). Yalnızca ikincisi rapora girmeli.
+if [ "$path" = "/var" ]; then
+    printf '500000000\t/var/lib/apt\n'
+    printf '700000000\t/var/lib/buyukdizin\n'
+    exit 0
+fi
+case $path in
+    */systemd/coredump) size=5000000 ;;
+    */lib/flatpak) size=900000000 ;;
+    */apt/lists) size=128000000 ;;
+    */apt/archives) size=12345678 ;;
+    */.cache) size=600000000 ;;
+    */.npm) size=195000000 ;;
+    */buyuk-klasor) size=900000000 ;;
+    */Trash) size=1400000 ;;
+    */var/tmp) size=0 ;;
+    *) size=1000 ;;
+esac
+printf '%s\t%s\n' "$size" "$path"
+STUBEOF
+cat > "$KESIF_BIN/journalctl" <<'STUBEOF'
+#!/bin/sh
+printf 'Archived and active journals take up 7M in the file system.\n'
+STUBEOF
+chmod +x "$KESIF_BIN/du" "$KESIF_BIN/journalctl"
+
+# Silme/taşınma kanıtı: çalıştırma öncesi tam kopya ile sonrası diff -r.
+# (diff -r içerik, eklenen ve eksilen yolları karşılaştırır; mtime/atime
+# karşılaştırmaz, okuma atime'ı zaten değişiklik sayılmamalı.)
+cp -a "$KESIF_HOME" "$TEST_HOME/kesif-home-before"
+cp -a "$KESIF_STATE" "$TEST_HOME/kesif-state-before"
+
+if ! PATH="$KESIF_BIN:$PATH" env HOME="$KESIF_HOME" XDG_STATE_HOME="$KESIF_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif --json "$KESIF_JSON" >"$KESIF_OUT" 2>&1; then
+    echo "FAIL: --kesif sıfır olmayan kodla çıktı" >&2
+    cat "$KESIF_OUT" >&2
+    exit 1
+fi
+require_text "$KESIF_OUT" "SİSTEM ŞİŞMESİ KEŞFİ (salt okunur)" || exit 1
+require_text "$KESIF_OUT" "hiçbir dosya silmez" || exit 1
+if ! diff -r "$TEST_HOME/kesif-home-before" "$KESIF_HOME" >&2; then
+    echo "FAIL: --kesif ev dizininde dosya sildi, taşıdı ya da değiştirdi" >&2
+    exit 1
+fi
+if ! diff -r "$TEST_HOME/kesif-state-before" "$KESIF_STATE" >&2; then
+    echo "FAIL: --kesif XDG_STATE_HOME altında dosya oluşturdu ya da değiştirdi" >&2
+    exit 1
+fi
+echo "PASS: --kesif salt okunur (ev dizini ve XDG_STATE_HOME değişmedi)" >&2
+
+# JSON: geçerli, beklenen alanlarla, büyükten küçüğe sıralı; toplam yalnızca
+# ölçülebilen (status=ok) konumları kapsamalı. Ev önbelleği satırı, $HOME'un
+# KESIF_SPOTS içinde doğru genişlediğini kanıtlar.
+python3 - "$KESIF_JSON" "$KESIF_HOME" <<'PY'
+import json, sys
+path, home = sys.argv[1], sys.argv[2]
+with open(path) as handle:
+    report = json.load(handle)
+assert report["schema_version"] == 1, report.get("schema_version")
+assert isinstance(report["total_bytes"], int) and report["total_bytes"] > 0
+spots = report["spots"]
+assert isinstance(spots, list) and spots, "rapor boş"
+required = {"path", "label", "hint", "step", "bytes", "status"}
+for spot in spots:
+    assert required <= set(spot), spot
+    assert isinstance(spot["path"], str) and spot["path"], spot
+    assert isinstance(spot["bytes"], int) and spot["bytes"] >= 0
+    assert spot["status"] in ("ok", "denied"), spot
+    assert spot["hint"], spot
+sizes = [spot["bytes"] for spot in spots]
+assert sizes == sorted(sizes, reverse=True), sizes
+assert report["total_bytes"] == sum(
+    spot["bytes"] for spot in spots if spot["status"] == "ok"
+)
+cache = [spot for spot in spots if spot["path"] == home + "/.cache"]
+assert cache, "geçici ev dizininin .cache satırı raporda yok"
+# Stub 4 MB diyor: satır $HOME/.cache'i ölçmeli, ev dizinini ya da başka bir
+# yolu değil (yanlış genişleme 1000 bayta düşer ve burada yakalanır).
+assert cache[0]["bytes"] == 600000000, cache[0]
+# Listede olmayan büyük dizinler: eşik üstü ikisi de raporda olmalı.
+extra = [spot for spot in spots if spot["path"] in (home + "/buyuk-klasor", "/var/lib/buyukdizin")]
+assert {spot["path"] for spot in extra} == {home + "/buyuk-klasor", "/var/lib/buyukdizin"}, extra
+assert {spot["bytes"] for spot in extra} == {900000000, 700000000}, extra
+assert all(spot["label"] == "Listede olmayan büyük dizin" for spot in extra), extra
+# Eşik altı dizin, sabit noktanın atası ve sabit noktanın kendisi yinelenmemeli.
+assert not [spot for spot in spots if spot["path"] == home + "/kucuk-klasor"]
+assert not [spot for spot in spots if spot["path"] == "/var/lib/apt"]
+assert sum(1 for spot in spots if spot["path"] == home + "/.cache") == 1, "sabit nokta iki kez sayıldı"
+# Sabit noktanın atası kendisi yazılmaz; çakışmayan alt dizini yazılır.
+assert not [spot for spot in spots if spot["path"] in (home + "/.local", home + "/.local/share")]
+depo = [spot for spot in spots if spot["path"] == home + "/.local/share/depo"]
+assert len(depo) == 1 and depo[0]["bytes"] == 800000000, depo
+# Üst düzey dizin rapora girdiyse çocuğu ayrıca sayılmaz.
+assert not [spot for spot in spots if spot["path"] == home + "/buyuk-klasor/alt"]
+# Günlükler kalıcı ya da geçici tutulabildiği için satır bir dizin değil,
+# ölçümün kaynağını göstermeli; olmayan bir /var/log/journal yolu boyutla
+# birlikte gösterilmemeli. Stub 7 MB diyor.
+journal = [spot for spot in spots if spot["path"] == "journalctl --disk-usage"]
+assert journal, "günlük satırı ölçüm kaynağını göstermiyor"
+assert journal[0]["status"] == "ok", journal[0]
+assert journal[0]["bytes"] == 7000000, journal[0]
+PY
+echo "PASS: --kesif --json geçerli ve alanları doğru JSON üretiyor" >&2
+
+# Diğer modlarla birleşim reddedilmeli; hata stderr'e, stdout boş kalmalı.
+KESIF_CONFLICT_OUT="$TEST_HOME/kesif-conflict.out"
+KESIF_CONFLICT_ERR="$TEST_HOME/kesif-conflict.err"
+check_kesif_conflict() {
+    local label=$1
+    shift
+    if env HOME="$KESIF_HOME" XDG_STATE_HOME="$KESIF_STATE" \
+        "$TEST_HOME/guvenli-temizlik.sh" --kesif "$@" \
+        >"$KESIF_CONFLICT_OUT" 2>"$KESIF_CONFLICT_ERR"; then
+        echo "FAIL: --kesif $label ile birlikte kabul edildi" >&2
+        return 1
+    fi
+    if [[ -s $KESIF_CONFLICT_OUT ]]; then
+        echo "FAIL: --kesif $label hatası stdout'a yazıldı" >&2
+        return 1
+    fi
+    require_text "$KESIF_CONFLICT_ERR" "--kesif diğer modlarla birlikte kullanılamaz." || return 1
+}
+
+check_kesif_conflict "--dry-run" --dry-run || exit 1
+check_kesif_conflict "--plan" --plan "$TEST_HOME/kesif-bos-plan.tsv" || exit 1
+check_kesif_conflict "--apply" --apply "$TEST_HOME/kesif-bos-plan.tsv" || exit 1
+check_kesif_conflict "--ayarlar" --ayarlar || exit 1
+check_kesif_conflict "--cop-kutusu" --cop-kutusu || exit 1
+check_kesif_conflict "--devam" --devam || exit 1
+check_kesif_conflict "--dogrula" --dogrula || exit 1
+echo "PASS: --kesif diğer modlarla birleştirilince reddediliyor" >&2
+
 # --- Seçili ev dosyalarının güvenli silinmesi -------------------------------
 DELETE_HOME="$TEST_HOME/delete-home"
 DELETE_OUTSIDE="$TEST_HOME/delete-outside"

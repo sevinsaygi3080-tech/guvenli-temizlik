@@ -41,3 +41,7 @@ export function GetCategories() {
 export function PendingPlan() {
   return window['go']['main']['App']['PendingPlan']();
 }
+
+export function ScanBloat() {
+  return window['go']['main']['App']['ScanBloat']();
+}

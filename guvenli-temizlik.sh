@@ -8,6 +8,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 SAFE_DELETE_HELPER="$SCRIPT_DIR/guvenli-temizlik-safe-delete.py"
 
 DRY_RUN=0
+KESIF_MODE=0
 SETTINGS_MODE=0
 VALIDATE_MODE=0
 RESUME_FLAG=0
@@ -212,8 +213,9 @@ step_wanted() {
 usage() {
     local fd=${1:-2}
     {
-        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--kategori KATEGORİLER] [--json DOSYA] [--help]"
+        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--kesif] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--kategori KATEGORİLER] [--json DOSYA] [--help]"
         echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
+        echo "  --kesif           bilinen konumları ve bunların dışında kalan büyük dizinleri ölçer, sıralar; hiçbir şey silmez"
         echo "  --min BOYUT       yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. 100M, 512k, 1048576)"
         echo "  --sadece ADIMLAR  yalnızca bu adımlar çalışır (virgül ya da boşlukla)"
         echo "  --atla ADIMLAR    bu adımlar sorulmadan geçilir"
@@ -242,6 +244,9 @@ parse_args() {
         case $1 in
             --dry-run)
                 DRY_RUN=1
+                ;;
+            --kesif)
+                KESIF_MODE=1
                 ;;
             --ayarlar)
                 SETTINGS_MODE=1
@@ -390,6 +395,10 @@ if (( TRASH_CLEAN_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPL
     echo "--cop-kutusu-temizle diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
+if (( KESIF_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 ]]; then
+    echo "--kesif diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
 
 if [[ $EUID -eq 0 ]]; then
     echo "Bu betiği sudo ile değil, normal kullanıcı olarak çalıştır." >&2
@@ -431,9 +440,9 @@ fi
 # cron, </dev/null) hiçbir onay okunamaz ve tüm adımlar sessizce "Atlandı."
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
 # verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez.
-if [[ $DRY_RUN -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && ! -t 0 ]]; then
+if [[ $DRY_RUN -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && ! -t 0 ]]; then
     echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
-    echo "Etkileşimsiz kullanım için --dry-run, --plan ya da --apply kullan." >&2
+    echo "Etkileşimsiz kullanım için --dry-run, --plan, --apply ya da --kesif kullan." >&2
     exit 1
 fi
 
@@ -2666,6 +2675,283 @@ apply_plan() {
     return 0
 }
 
+# --- Sistem şişmesi keşfi (salt okunur) ------------------------------------
+# Bilinen şişme noktaları ölçülür ve büyükten küçüğe sıralanır. Hiçbir dosya
+# silinmez; her satır ne olduğunu ve güvenli sonraki adımı söyler. Boyutlar
+# mümkünse kaynağın kendi muhasebesinden gelir (journalctl, docker): Docker
+# dizini root'a kapalı olduğu için tek başına du yanıltıcı olurdu. Günlükler
+# kalıcı (/var/log/journal) ya da geçici (/run/log/journal) tutulabildiği ve
+# journalctl ikisini birden ölçtüğü için o satırda KONUM bir dizin değil,
+# ölçümün kaynağı gösterilir; var olmayan bir yol boyutla birlikte gösterilmez.
+KESIF_SPOTS=(
+    "/var/lib/systemd/coredump|Çekirdek dökümleri (crash core)|coredump.conf: MaxUse/KeepFree ile sınırla|du|"
+    "/var/lib/docker|Docker imajları, konteynerleri ve build cache|docker system prune; betik adımı yalnızca build cache'i temizler|docker|docker"
+    "journalctl --disk-usage|systemd günlükleri (kalıcı + geçici)|betik adımı: journal|journal|journal"
+    "/var/cache/apt/archives|APT paket önbelleği|betik adımı: apt|du|apt"
+    "/var/lib/apt/lists|APT paket listeleri|apt update ile yenilenir; gerekirse elle silinir|du|"
+    "/var/lib/flatpak|Flatpak uygulamaları ve depoları|flatpak uninstall --unused|du|"
+    "/var/tmp|Süresi dolmuş geçici dosyalar|betik adımı: tmpfiles|du|tmpfiles"
+    "$HOME/.cache|Kullanıcı önbellekleri|uygulama bazında elle incele|du|"
+    "$HOME/.npm|NPM indirme önbelleği|betik adımı: npm|du|npm"
+    "$HOME/.local/share/Trash|Masaüstü çöp kutusu|elle boşalt|du|"
+)
+
+# Sabit listede olmayan büyük dizinler de rapora eklenir: /var derinlik 2'de
+# tek geçişte (~1 sn), ev dizini üst düzey girdileri paralel ölçülerek. Ev 37 GB
+# iken sıralı du 15 sn sürüyordu; paralel ölçüm ~2,4 sn. Bir sabit noktanın
+# atası olan dizin (ör. ~/.local) tümüyle atlanmaz: sabit noktayla çakışmayan
+# alt dizinleri de görülsün diye o kolda bir seviye daha inilir.
+KESIF_EXTRA_MIN_BYTES=200000000
+KESIF_EXTRA_LIMIT=5
+KESIF_PARALLEL=4
+
+# Yalnızca gerçek yollarla ölçülen sabit noktalar. Günlük satırı bir dizin
+# olmadığı için buraya girmez; çakışma kontrolünde yol sayılmamalı.
+KESIF_PATHS=()
+for _kesif_spot in "${KESIF_SPOTS[@]}"; do
+    IFS='|' read -r _kesif_path _kesif_label _kesif_hint _kesif_source _kesif_step <<<"$_kesif_spot"
+    if [[ $_kesif_source == "du" ]]; then
+        KESIF_PATHS+=("$_kesif_path")
+    fi
+done
+unset _kesif_spot _kesif_path _kesif_label _kesif_hint _kesif_source _kesif_step
+
+# Ev taramasında kaç seviye inileceği: en derin ev sabit noktasına kadar.
+# Örnek: ~/.local/share/Trash (3 bileşen) için üst düzey du -d 2 yeterli.
+KESIF_HOME_DU_DEPTH=0
+for _kesif_path in "${KESIF_PATHS[@]}"; do
+    [[ $_kesif_path == "$HOME"/* ]] || continue
+    _kesif_rel=${_kesif_path#"$HOME"/}
+    IFS=/ read -r -a _kesif_parts <<<"$_kesif_rel"
+    _kesif_depth=${#_kesif_parts[@]}
+    if (( _kesif_depth - 1 > KESIF_HOME_DU_DEPTH )); then
+        KESIF_HOME_DU_DEPTH=$((_kesif_depth - 1))
+    fi
+done
+unset _kesif_path _kesif_rel _kesif_parts _kesif_depth
+
+# kesif_covered <yol>: aday sabit bir noktayla çakışıyor mu? Eşit, onun içinde
+# ya da onu içeren (ata) yollar çakışır: aynı alan iki kez sayılmasın ve sabit
+# bir satır "listede yok" diye ikinci kez görünmesin.
+kesif_covered() {
+    local candidate=$1 spot
+    for spot in "${KESIF_PATHS[@]}"; do
+        if [[ $candidate == "$spot" || $candidate == "$spot"/* || $spot == "$candidate"/* ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# kesif_extra_dirs: sabit listede olmayan, eşik üstü dizinleri "bayt<TAB>yol"
+# olarak yazar. Salt okunur; yalnızca du çalışır. Çakışma kuralı: sabit noktayla
+# eşit/içinde olan ve sabit noktayı içeren (ata) dizinler elenir; kalanlardan da
+# yalnızca en sığ olanı kalır, böylece ata ve çocuğu ayrı ayrı sayılmaz.
+kesif_extra_dirs() {
+    local bytes path candidate keep
+    local -a rows=() kept=()
+    local skip
+
+    # /var: tek geçiş, derinlik 2; bu derinlikte birbirinin atası olan iki aday
+    # olamaz, çakışma filtresi yeter.
+    while IFS=$'\t' read -r bytes path; do
+        [[ $bytes =~ ^[0-9]+$ ]] || continue
+        (( bytes >= KESIF_EXTRA_MIN_BYTES )) || continue
+        kesif_covered "$path" && continue
+        printf '%s\t%s\n' "$bytes" "$path"
+    done < <(du -b -x -d 2 /var 2>/dev/null || true)
+
+    # Ev: her üst düzey dizin ayrı ölçülür, KESIF_PARALLEL kadar paralel;
+    # -print0/-0 boşluklu adları korur. -d KESIF_HOME_DU_DEPTH, sabit noktaların
+    # atası olan kolların alt dizinlerini de görünür kılar.
+    while IFS=$'\t' read -r bytes path; do
+        [[ $bytes =~ ^[0-9]+$ ]] || continue
+        (( bytes >= KESIF_EXTRA_MIN_BYTES )) || continue
+        kesif_covered "$path" && continue
+        rows+=("$bytes"$'\t'"$path")
+    done < <(find "$HOME" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null \
+        | xargs -0 -r -n1 -P"$KESIF_PARALLEL" du -b -x -d "$KESIF_HOME_DU_DEPTH" 2>/dev/null || true)
+
+    # Yol sırasına göre ata, çocuğundan önce gelir; çocuk atlanır.
+    while IFS= read -r candidate; do
+        [[ -z $candidate ]] && continue
+        path=${candidate#*$'\t'}
+        skip=0
+        for keep in "${kept[@]}"; do
+            if [[ $path == "${keep#*$'\t'}"/* ]]; then
+                skip=1
+                break
+            fi
+        done
+        (( skip )) && continue
+        kept+=("$candidate")
+    done < <(printf '%s\n' "${rows[@]}" | LC_ALL=C sort -t$'\t' -k2)
+
+    printf '%s\n' "${kept[@]}" | LC_ALL=C sort -rn
+}
+
+# docker system df boyutları "18.51GB" gibi SI birimleriyle verir; toplam bayt.
+docker_disk_usage_bytes() {
+    command -v docker >/dev/null 2>&1 || return 1
+    local out
+    out=$(docker system df --format '{{.Size}}' 2>/dev/null) || return 1
+    [[ -n $out ]] || return 1
+    printf '%s\n' "$out" | LC_ALL=C awk '
+        function to_bytes(s,   num, unit, mult) {
+            num = s
+            gsub(/,/, ".", num)
+            sub(/[^0-9.].*$/, "", num)
+            if (num == "") return -1
+            unit = s
+            sub(/^[0-9.,]+/, "", unit)
+            unit = toupper(unit)
+            if (unit == "" || unit == "B") mult = 1
+            else if (unit == "KB") mult = 1000
+            else if (unit == "MB") mult = 1000000
+            else if (unit == "GB") mult = 1000000000
+            else if (unit == "TB") mult = 1000000000000
+            else return -1
+            return num * mult
+        }
+        {
+            line = $0
+            gsub(/^[ \t]+|[ \t]+$/, "", line)
+            if (line == "") next
+            b = to_bytes(line)
+            if (b < 0) { bad = 1; next }
+            total += b
+        }
+        END {
+            if (bad) exit 1
+            printf "%.0f\n", total
+        }'
+}
+
+# kesif_measure_spot <yol> <kaynak>: "durum bayt" yazar (ok|missing|denied).
+# Kaynağı journal/docker olan satırlarda "yol" gerçek bir dosya yolu değil,
+# ölçüm kaynağının adıdır (ör. journalctl --disk-usage); varlık kontrolü yalnızca
+# du ile ölçülen gerçek yollar için yapılır.
+kesif_measure_spot() {
+    local path=$1 source=$2 bytes=""
+    case $source in
+        journal)
+            bytes=$(journal_disk_usage_bytes 2>/dev/null) || bytes=""
+            ;;
+        docker)
+            bytes=$(docker_disk_usage_bytes 2>/dev/null) || bytes=""
+            ;;
+    esac
+    if [[ ! $bytes =~ ^[0-9]+$ ]]; then
+        if [[ ! -e $path ]]; then
+            printf 'missing 0'
+            return 0
+        fi
+        if [[ ! -r $path ]]; then
+            printf 'denied 0'
+            return 0
+        fi
+        bytes=$(size_of_paths "$path") || bytes=""
+    fi
+    if [[ ! $bytes =~ ^[0-9]+$ ]]; then
+        printf 'denied 0'
+        return 0
+    fi
+    printf 'ok %s' "$bytes"
+}
+
+# JSON dizelerinde tırnak ve ters bölü kaçışı; yollar buradan geçer.
+json_escape() {
+    local s=${1-}
+    s=${s//\\/\\\\}
+    s=${s//\"/\\\"}
+    s=${s//$'\t'/\\t}
+    printf '%s' "$s"
+}
+
+kesif_report() {
+    section "SİSTEM ŞİŞMESİ KEŞFİ (salt okunur)"
+    echo "  Bilinen şişme noktaları ve bunların dışında kalan büyük dizinler ölçülür; büyükten küçüğe sıralanır."
+    echo "  Hiçbir dosya silinmez; her satır ne olduğunu ve güvenli sonraki adımı söyler."
+    echo
+
+    local entry path label hint source step status bytes sep=$'\x1f'
+    local -a measured=()
+    local denied=0 missing=0 total=0
+    for entry in "${KESIF_SPOTS[@]}"; do
+        IFS='|' read -r path label hint source step <<<"$entry"
+        IFS=' ' read -r status bytes < <(kesif_measure_spot "$path" "$source")
+        if [[ $status == "missing" ]]; then
+            missing=$((missing + 1))
+            continue
+        fi
+        if [[ $status == "denied" ]]; then
+            denied=$((denied + 1))
+        else
+            total=$((total + bytes))
+        fi
+        measured+=("$(printf '%020d%s%s%s%s%s%s%s%s%s%s' "$bytes" "$sep" "$path" "$sep" "$label" "$sep" "$hint" "$sep" "$step" "$sep" "$status")")
+    done
+
+    # Sabit listede olmayan büyük dizinler: en büyük KESIF_EXTRA_LIMIT tanesi.
+    local extra_bytes extra_path
+    while IFS=$'\t' read -r extra_bytes extra_path; do
+        [[ -z ${extra_path:-} ]] && continue
+        total=$((total + extra_bytes))
+        measured+=("$(printf '%020d%s%s%s%s%s%s%s%s%s%s' "$extra_bytes" "$sep" "$extra_path" "$sep" "Listede olmayan büyük dizin" "$sep" "listede yok; silmeden önce içeriğe bak" "$sep" "" "$sep" "ok")")
+    done < <(kesif_extra_dirs | LC_ALL=C sort -rn | head -n "$KESIF_EXTRA_LIMIT")
+
+    printf '%-10s %-40s %s\n' "BOYUT" "KONUM" "NE YAPMALI"
+    printf '%-10s %-40s %s\n' "----------" "----------------------------------------" "---------------------------------------"
+    local -a json_spots=()
+    local human count=0
+    while IFS=$'\x1f' read -r bytes path label hint step status; do
+        [[ -z ${path:-} ]] && continue
+        bytes=$((10#$bytes))
+        count=$((count + 1))
+        if [[ $status == "denied" ]]; then
+            human="ölçülemedi"
+        else
+            human=$(human_bytes "$bytes")
+        fi
+        printf '%-10s %-40s %s\n' "$human" "$path" "$hint"
+        if [[ $status == "denied" ]]; then
+            printf '%-10s %-40s %s\n' "" "" "yetki yok: betik root ile çalışmadığı için bu konum ölçülemedi"
+        fi
+        json_spots+=("$(printf '    {"path": "%s", "label": "%s", "hint": "%s", "step": "%s", "bytes": %s, "status": "%s"}' \
+            "$(json_escape "$path")" "$(json_escape "$label")" "$(json_escape "$hint")" \
+            "$(json_escape "$step")" "$bytes" "$status")")
+    done < <(printf '%s\n' "${measured[@]}" | LC_ALL=C sort -rn)
+
+    echo
+    printf '  Ek tarama: /var (derinlik 2) ve ev dizini (sabit noktalarla çakışmayan en sığ dizinler); eşik %s, en fazla %s satır.\n' \
+        "$(human_bytes "$KESIF_EXTRA_MIN_BYTES")" "$KESIF_EXTRA_LIMIT"
+    printf '  Ölçülen toplam: %s (%s konum)\n' "$(human_bytes "$total")" "$count"
+    if (( denied > 0 )); then
+        printf '  Yetki nedeniyle ölçülemeyen: %s konum\n' "$denied"
+    fi
+    if (( missing > 0 )); then
+        printf '  Bu sistemde bulunmayan: %s konum (listelenmedi)\n' "$missing"
+    fi
+    echo "  Bu mod hiçbir dosya silmez; temizlik için ilgili betik adımını kullanın."
+
+    if [[ -n $JSON_FILE ]]; then
+        {
+            printf '{\n  "schema_version": 1,\n  "total_bytes": %s,\n  "spots": [\n' "$total"
+            local first=1 spot
+            for spot in "${json_spots[@]}"; do
+                if (( first )); then first=0; else printf ',\n'; fi
+                printf '%s' "$spot"
+            done
+            printf '\n  ]\n}\n'
+        } > "$JSON_FILE" || {
+            echo "JSON raporu yazılamadı: $JSON_FILE" >&2
+            return 1
+        }
+        echo "  JSON raporu yazıldı: $JSON_FILE"
+    fi
+    return 0
+}
+
 # --- Çalıştırma ------------------------------------------------------------
 check_dependencies
 
@@ -2717,6 +3003,13 @@ fi
 # --ayarlar yalnızca ayarlar ekranını açar; hiçbir temizlik adımı çalışmaz.
 if (( SETTINGS_MODE == 1 )); then
     settings_menu
+    exit 0
+fi
+
+# --kesif yalnızca ölçer ve raporlar; hiçbir dosya silinmez, taşınmaz ya da
+# değiştirilmez. Onay sormaz, TTY istemez.
+if (( KESIF_MODE == 1 )); then
+    kesif_report || exit 1
     exit 0
 fi
 
