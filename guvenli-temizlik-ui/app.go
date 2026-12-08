@@ -134,9 +134,11 @@ func (a *App) GetAvailableSteps() []StepInfo {
 
 // runScript runs the cleanup script with the given arguments and returns its
 // combined output. Non-zero exits keep the output so the UI can show why.
+// GUVENLI_TEMIZLIK_UI marks the caller as the app, which the script requires
+// before it honours its auto-confirm flag (--evet).
 func (a *App) runScript(args ...string) (string, error) {
 	cmd := exec.Command("bash", append([]string{a.scriptPath}, args...)...)
-	cmd.Env = append(append([]string{}, os.Environ()...), "LANG=C.UTF-8")
+	cmd.Env = append(append([]string{}, os.Environ()...), "LANG=C.UTF-8", "GUVENLI_TEMIZLIK_UI=1")
 
 	output, err := cmd.CombinedOutput()
 	outStr := strings.TrimSpace(string(output))
@@ -166,6 +168,26 @@ func (a *App) DryRunCleanupFiltered(steps []string, categories []string) (string
 		args = append(args, "--kategori", strings.Join(clean, ","))
 	}
 	return a.runScript(args...)
+}
+
+// CleanStep runs one cleanup step for real (no dry-run). Only system steps are
+// allowed: file steps (dup, big) go through the plan/apply flow instead. The
+// --evet flag auto-confirms the step's single prompt; the UI gates this behind
+// its own confirmation dialog.
+func (a *App) CleanStep(step string) (string, error) {
+	if a.scriptPath == "" {
+		return "", fmt.Errorf("guvenli-temizlik.sh bulunamadı. Lütfen betiği UI projesinin bir üst dizinine koyun.")
+	}
+	clean := cleanSteps([]string{step})
+	if len(clean) == 0 {
+		return "", fmt.Errorf("Geçersiz adım: %s", step)
+	}
+	if clean[0] == "dup" || clean[0] == "big" {
+		return "", fmt.Errorf("%s adımı plan/uygula akışıyla çalıştırılmalıdır.", clean[0])
+	}
+	// The script only accepts --evet from the app (see runScript), so the flag
+	// cannot be used to run a destructive step silently from a shell.
+	return a.runScript("--sadece", clean[0], "--evet")
 }
 
 // planPathLimit is how many candidate paths per step the confirmation dialog

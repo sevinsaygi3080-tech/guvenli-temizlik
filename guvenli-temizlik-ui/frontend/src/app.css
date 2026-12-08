@@ -293,6 +293,13 @@ footer {
   opacity: 0.85;
 }
 
+.scan-row-actions {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  white-space: nowrap;
+}
+
 .output-header {
   display: flex;
   justify-content: space-between;

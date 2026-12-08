@@ -4,6 +4,8 @@ import {main} from '../models';
 
 export function ApplyPlan():Promise<string>;
 
+export function CleanStep(arg1:string):Promise<string>;
+
 export function CreatePlan(arg1:Array<string>):Promise<main.PlanInfo>;
 
 export function CreatePlanFiltered(arg1:Array<string>,arg2:Array<string>):Promise<main.PlanInfo>;

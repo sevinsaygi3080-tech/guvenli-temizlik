@@ -6,6 +6,10 @@ export function ApplyPlan() {
   return window['go']['main']['App']['ApplyPlan']();
 }
 
+export function CleanStep(arg1) {
+  return window['go']['main']['App']['CleanStep'](arg1);
+}
+
 export function CreatePlan(arg1) {
   return window['go']['main']['App']['CreatePlan'](arg1);
 }

@@ -409,6 +409,51 @@ check_arg_error "--sadece (değer yok)" "--sadece için en az bir adım adı ger
 check_arg_error "--sadece yok" "Geçersiz adım adı: yok" --sadece yok || exit 1
 echo "PASS: argüman hataları yalnızca stderr'e yazılıyor" >&2
 
+# Kontrol: --evet yıkıcı adımları onaysız çalıştıran iç bayraktır; yalnızca
+# arayüzün ayarladığı GUVENLI_TEMIZLIK_UI=1 ile kabul edilmelidir. Aksi hâlde
+# komut satırından sessizce temizlik yapılabilirdi (önceki TTY güvencesi kalkardı).
+EVET_GATE_OUT="$TEST_HOME/evet-gate.out"
+EVET_GATE_ERR="$TEST_HOME/evet-gate.err"
+if env -u GUVENLI_TEMIZLIK_UI HOME="$TEST_HOME" XDG_STATE_HOME="$TEST_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece npm --evet \
+    >"$EVET_GATE_OUT" 2>"$EVET_GATE_ERR"; then
+    echo "FAIL: --evet arayüz katılımı olmadan kabul edildi" >&2
+    exit 1
+fi
+if [[ -s $EVET_GATE_OUT ]]; then
+    echo "FAIL: --evet kapısı stdout'a yazdı" >&2
+    exit 1
+fi
+require_text "$EVET_GATE_ERR" "--evet yalnızca arayüz tarafından kullanılabilir" || exit 1
+echo "PASS: --evet arayüz katılımı olmadan reddediliyor" >&2
+
+# Pozitif kontrol: arayüz katılımıyla --evet onay sormadan çalışmalı, böylece
+# tek tıkla temizleme akışı bozulmaz. npm komutu stub'lanır; geçici ev dizini
+# dışına dokunulmaz.
+EVET_BIN="$TEST_HOME/evet-bin"
+mkdir -p "$EVET_BIN"
+cat > "$EVET_BIN/npm" <<'STUBEOF'
+#!/bin/sh
+rm -rf "$HOME/.npm/_cacache"
+STUBEOF
+chmod +x "$EVET_BIN/npm"
+EVET_HOME="$TEST_HOME/evet-home"
+mkdir -p "$EVET_HOME/.npm/_cacache"
+printf 'blob' > "$EVET_HOME/.npm/_cacache/blob"
+EVET_OK_OUT="$TEST_HOME/evet-ok.out"
+if ! PATH="$EVET_BIN:$PATH" HOME="$EVET_HOME" XDG_STATE_HOME="$TEST_STATE" \
+    GUVENLI_TEMIZLIK_UI=1 "$TEST_HOME/guvenli-temizlik.sh" --sadece npm --evet \
+    >"$EVET_OK_OUT" 2>&1; then
+    echo "FAIL: arayüz katılımıyla --evet başarısız oldu" >&2
+    cat "$EVET_OK_OUT" >&2 || true
+    exit 1
+fi
+if [[ -e $EVET_HOME/.npm/_cacache/blob ]]; then
+    echo "FAIL: arayüz katılımıyla --evet temizliği çalıştırmadı" >&2
+    exit 1
+fi
+echo "PASS: arayüz katılımıyla --evet onay sormadan temizliyor" >&2
+
 # Kontrol: açıkça istenen yardım stdout'a yazılmalı ve 0 ile çıkmalı.
 HELP_OUT="$TEST_HOME/help.out"
 HELP_ERR="$TEST_HOME/help.err"

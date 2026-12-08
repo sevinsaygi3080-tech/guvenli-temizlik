@@ -8,6 +8,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 SAFE_DELETE_HELPER="$SCRIPT_DIR/guvenli-temizlik-safe-delete.py"
 
 DRY_RUN=0
+EVET=0
 KESIF_MODE=0
 SETTINGS_MODE=0
 VALIDATE_MODE=0
@@ -245,6 +246,16 @@ parse_args() {
             --dry-run)
                 DRY_RUN=1
                 ;;
+            --evet)
+                # Yalnızca arayüzün tek tıkla temizleme akışı içindir: onayı kullanıcı
+                # arayüzde verir. Komut satırından sessiz yıkıcı temizliği önlemek
+                # için arayüzün ayarladığı açık katılım olmadan reddedilir.
+                if [[ ${GUVENLI_TEMIZLIK_UI:-} != 1 ]]; then
+                    echo "--evet yalnızca arayüz tarafından kullanılabilir; komut satırından etkileşimli modu kullanın." >&2
+                    exit 1
+                fi
+                EVET=1
+                ;;
             --kesif)
                 KESIF_MODE=1
                 ;;
@@ -399,6 +410,20 @@ if (( KESIF_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE
     echo "--kesif diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
+if (( EVET == 1 )); then
+    if [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $KESIF_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 ]]; then
+        echo "--evet diğer modlarla birlikte kullanılamaz." >&2
+        exit 1
+    fi
+    if [[ -z $ONLY ]]; then
+        echo "--evet için --sadece ile en az bir adım seçin." >&2
+        exit 1
+    fi
+    if [[ " $ONLY " == *" dup "* || " $ONLY " == *" big "* ]]; then
+        echo "--evet dup/big adımlarıyla kullanılamaz (etkileşimli seçime ihtiyaç var)." >&2
+        exit 1
+    fi
+fi
 
 if [[ $EUID -eq 0 ]]; then
     echo "Bu betiği sudo ile değil, normal kullanıcı olarak çalıştır." >&2
@@ -439,8 +464,9 @@ fi
 # Etkileşimli moddaki onaylar stdin'den okunur. stdin bir uçbirim değilse (ör.
 # cron, </dev/null) hiçbir onay okunamaz ve tüm adımlar sessizce "Atlandı."
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
-# verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez.
-if [[ $DRY_RUN -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && ! -t 0 ]]; then
+# verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez. --evet de onay
+# sormaz ama yalnızca arayüzün ayarladığı GUVENLI_TEMIZLIK_UI=1 ile kabul edilir.
+if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && ! -t 0 ]]; then
     echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
     echo "Etkileşimsiz kullanım için --dry-run, --plan, --apply ya da --kesif kullan." >&2
     exit 1
@@ -532,6 +558,9 @@ if command -v flock >/dev/null 2>&1; then
 fi
 
 confirm() {
+    if (( EVET == 1 )); then
+        return 0
+    fi
     local answer
     read -r -p "$1 [e/H]: " answer
     [[ "$answer" =~ ^([eEyY])$ ]]

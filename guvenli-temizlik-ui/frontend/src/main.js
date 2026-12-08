@@ -1,7 +1,7 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CreatePlanFiltered, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, PendingPlan, ScanBloat} from '../wailsjs/go/main/App';
+import {ApplyPlan, CleanStep, CreatePlanFiltered, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, PendingPlan, ScanBloat} from '../wailsjs/go/main/App';
 import {formatBytes, spotSizeText} from './scan-format.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
@@ -413,22 +413,86 @@ btnDryRun.onclick = async () => {
   }
 };
 
-// The scan is read-only: it ranks known space hogs and names the safe next
-// step; it never offers to delete anything.
+// The scan ranks known space hogs and names the safe next step. Rows whose step
+// is a system step get a "Temizle" button (dry-run first, then confirmed run).
 function renderScan(scan) {
   const spots = scan.spots || [];
   scanEl.hidden = spots.length === 0;
   scanSummaryEl.innerText = `${spots.length} konum · ${formatBytes(scan.totalBytes)}`;
-  scanListEl.innerHTML = spots.map((spot) => `
+  scanListEl.innerHTML = spots.map((spot, i) => `
     <li>
       <span>
         <code>${escapeHTML(spot.path)}</code>
         <span class="step-desc"> — ${escapeHTML(spot.label)}</span>
         ${spot.hint ? `<span class="step-desc"> · ${escapeHTML(spot.hint)}</span>` : ""}
       </span>
-      <span>${spotSizeText(spot)}</span>
+      <span class="scan-row-actions">
+        <span>${spotSizeText(spot)}</span>
+        ${spot.step ? `<button class="btn-link scan-clean-btn" data-index="${i}">Temizle</button>` : ""}
+      </span>
     </li>
   `).join("");
+
+  // Each row's button cleans that spot: dry-run first, then a confirmed run.
+  scanListEl.querySelectorAll('.scan-clean-btn').forEach((btn) => {
+    btn.onclick = () => runSpotClean(spots[Number(btn.dataset.index)]);
+  });
+}
+
+// Runs a single scan spot's cleanup: dry-run first (read-only preview), then — only
+// after the user confirms — the real step. System steps only; file steps go
+// through the plan/apply flow.
+async function runSpotClean(spot) {
+  if (busy || !spot?.step) return;
+  setBusy(true);
+  showStatus(`Dry-run: ${spot.step}...`, "running");
+  outputEl.innerText = "Bekleyin...";
+  let dryRunOk = false;
+  try {
+    const result = await DryRunCleanup([spot.step]);
+    outputEl.innerText = result || "(Boş çıktı)";
+    dryRunOk = true;
+    showStatus(`Dry-run tamamlandı: ${spot.step}.`, "success");
+  } catch (err) {
+    outputEl.innerText = String(err);
+    showStatus("Dry-run başarısız (çıktıya bakın).", "error");
+  } finally {
+    setBusy(false);
+  }
+  if (!dryRunOk) return;
+
+  // Ask before doing anything destructive. The dry-run above is the preview.
+  const ok = window.confirm(
+    `"${spot.step}" adımı gerçekten çalıştırılsın mı?\n\n` +
+    `Konum: ${spot.path}\n` +
+    `Ölçülen: ${spotSizeText(spot)}\n\n` +
+    `Bu işlem geri alınamaz.`
+  );
+  if (!ok) {
+    showStatus("İptal edildi. Hiçbir dosya silinmedi.", "");
+    return;
+  }
+
+  setBusy(true);
+  showStatus(`${spot.step} çalıştırılıyor...`, "running");
+  outputEl.innerText = "Bekleyin...";
+  try {
+    const result = await CleanStep(spot.step);
+    outputEl.innerText = result || "(Boş çıktı)";
+    // Refresh scan list so sizes reflect the cleanup; keep the clean output.
+    try {
+      const scan = await ScanBloat();
+      renderScan(scan);
+    } catch (e) {
+      console.error(e);
+    }
+    showStatus(`${spot.step} tamamlandı.`, "success");
+  } catch (err) {
+    outputEl.innerText = String(err);
+    showStatus("Adım başarısız (çıktıya bakın).", "error");
+  } finally {
+    setBusy(false);
+  }
 }
 
 btnScan.onclick = async () => {
