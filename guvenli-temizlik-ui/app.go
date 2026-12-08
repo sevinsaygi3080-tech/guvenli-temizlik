@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -15,6 +17,16 @@ import (
 // planSteps are the steps the script can write to a plan file. The other steps
 // clean system-wide caches, which the plan format does not cover.
 var planSteps = []string{"dup", "big"}
+
+// isPlanStep reports whether step is a file step, which goes through the
+// plan/apply flow instead of running directly.
+func isPlanStep(step string) bool {
+	return slices.Contains(planSteps, step)
+}
+
+// errScriptMissing is returned when the UI could not locate the cleanup script,
+// which every command needs.
+var errScriptMissing = errors.New("guvenli-temizlik.sh bulunamadı. Lütfen betiği UI projesinin bir üst dizinine koyun.")
 
 // App struct
 type App struct {
@@ -157,7 +169,7 @@ func (a *App) DryRunCleanup(steps []string) (string, error) {
 // DryRunCleanupFiltered runs dry-run with optional dup/big category filter.
 func (a *App) DryRunCleanupFiltered(steps []string, categories []string) (string, error) {
 	if a.scriptPath == "" {
-		return "", fmt.Errorf("guvenli-temizlik.sh bulunamadı. Lütfen betiği UI projesinin bir üst dizinine koyun.")
+		return "", errScriptMissing
 	}
 
 	args := []string{"--dry-run"}
@@ -176,13 +188,13 @@ func (a *App) DryRunCleanupFiltered(steps []string, categories []string) (string
 // its own confirmation dialog.
 func (a *App) CleanStep(step string) (string, error) {
 	if a.scriptPath == "" {
-		return "", fmt.Errorf("guvenli-temizlik.sh bulunamadı. Lütfen betiği UI projesinin bir üst dizinine koyun.")
+		return "", errScriptMissing
 	}
 	clean := cleanSteps([]string{step})
 	if len(clean) == 0 {
 		return "", fmt.Errorf("Geçersiz adım: %s", step)
 	}
-	if clean[0] == "dup" || clean[0] == "big" {
+	if isPlanStep(clean[0]) {
 		return "", fmt.Errorf("%s adımı plan/uygula akışıyla çalıştırılmalıdır.", clean[0])
 	}
 	// The script only accepts --evet from the app (see runScript), so the flag
@@ -251,17 +263,13 @@ func (a *App) CreatePlan(steps []string) (PlanInfo, error) {
 // CreatePlanFiltered writes a plan for selected file steps with optional category filter.
 func (a *App) CreatePlanFiltered(steps []string, categories []string) (PlanInfo, error) {
 	if a.scriptPath == "" {
-		return PlanInfo{}, fmt.Errorf("guvenli-temizlik.sh bulunamadı. Lütfen betiği UI projesinin bir üst dizinine koyun.")
+		return PlanInfo{}, errScriptMissing
 	}
 
 	selected := cleanSteps(steps)
-	index := make(map[string]bool, len(selected))
-	for _, id := range selected {
-		index[id] = true
-	}
 	var wanted []string
 	for _, id := range planSteps {
-		if index[id] {
+		if slices.Contains(selected, id) {
 			wanted = append(wanted, id)
 		}
 	}
@@ -411,7 +419,7 @@ func (a *App) DiscardPlan() {
 // largest first. The scan is read-only: it does not delete or move anything.
 func (a *App) ScanBloat() (ScanInfo, error) {
 	if a.scriptPath == "" {
-		return ScanInfo{}, fmt.Errorf("guvenli-temizlik.sh bulunamadı. Lütfen betiği UI projesinin bir üst dizinine koyun.")
+		return ScanInfo{}, errScriptMissing
 	}
 
 	tmp, err := os.CreateTemp("", "guvenli-temizlik-kesif-*.json")
@@ -470,7 +478,7 @@ func readPlan(path string) (PlanInfo, error) {
 			continue
 		}
 		step := fields[0]
-		if step != "dup" && step != "big" {
+		if !isPlanStep(step) {
 			continue
 		}
 		size, err := strconv.ParseInt(fields[5], 10, 64)
