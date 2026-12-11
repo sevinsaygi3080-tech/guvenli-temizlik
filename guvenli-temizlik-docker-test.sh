@@ -7,13 +7,13 @@ set -Eeuo pipefail
 # Sınananlar:
 #  - "Build cache usage:" satırından toplam boyut okuma ($4)
 #  - önbellek tablosunda boyut ($3), USAGE ($(NF-1)) ve SHARED ($NF) sütunları
-#  - LAST USED alanından yaş hesabı ve 7 günden eski filtresi
-#  - internal/frontend girdilerinin eskime hesabından çıkarılması
+#  - toplam boyutun tamamının raporlanması (temizlik önbelleği tamamen siler)
 #  - ondalık virgüllü biçim (1,5GB) ve bilinmeyen birim davranışı
+#  - kullanılmayan imaj payı ve --evet/--dry-run prune çağrıları (sahte docker)
 #
 # Test, şu durumlarda FAIL yapar:
 #  - docker çıktısının sütun yerleşimi ya da birim biçimi değişmişse
-#  - eskime eşiği (7 gün) ya da çıktı biçimi (%.0f) bozulmuşsa
+#  - toplam boyut okuması ya da çıktı biçimi (%.0f) bozulmuşsa
 
 DIR=$(cd "$(dirname "$0")" && pwd)
 SCRIPT="$DIR/guvenli-temizlik.sh"
@@ -62,7 +62,7 @@ check() {
     fi
 }
 
-# 1. Tipik çıktı. total 1.5GB, all 1.8GB, 7 günden eski 1GB -> 1.5e9*1e9/1.8e9
+# 1. Tipik çıktı: başlıktaki toplam (1.5GB) aynen raporlanır.
 cat >"$TMP/f1.txt" <<'EOF'
 Images space usage:
 
@@ -80,13 +80,13 @@ bbbb        regular      1GB      3 months ago   2 months ago   0       false
 cccc        regular      200MB    1 hour ago     1 hour ago     0       true
 dddd        internal     100MB    3 weeks ago    3 weeks ago    1       true
 EOF
-check "tipik çıktı (yaş filtresi + internal dışlama)" "833333333" 0 "$TMP/f1.txt"
+check "tipik çıktı (toplam boyut)" "1500000000" 0 "$TMP/f1.txt"
 
 # 2. Build cache usage satırı yok: ölçüm yapılamaz, çıkış kodu 1, çıktı boş.
 printf 'Images space usage:\n\nREPOSITORY  TAG\n' >"$TMP/f2.txt"
 check "build cache satırı yok" "" 1 "$TMP/f2.txt"
 
-# 3. Tüm girdiler 7 günden eski: tahmin toplamın tamamı.
+# 3. Tüm girdiler eski: tahmin yine toplamın tamamı.
 cat >"$TMP/f3.txt" <<'EOF'
 Build cache usage: 2GB
 
@@ -94,7 +94,7 @@ CACHE ID   CACHE TYPE   SIZE    CREATED       LAST USED     USAGE   SHARED
 x1         regular      1GB     2 weeks ago   2 weeks ago   0       true
 x2         regular      1GB     1 month ago   1 month ago   0       true
 EOF
-check "tüm girdiler eski" "2000000000" 0 "$TMP/f3.txt"
+check "tüm girdiler eski (toplam)" "2000000000" 0 "$TMP/f3.txt"
 
 # 4. Ondalık virgüllü biçim: 1,5GB = 1.5e9 (eskiden 1 bayt okunuyordu).
 cat >"$TMP/f4.txt" <<'EOF'
@@ -114,7 +114,7 @@ x1         regular      1GB     2 weeks ago   2 weeks ago   0       true
 EOF
 check "bilinmeyen birim" "" 1 "$TMP/f5.txt"
 
-# 6. Sadece yeni girdiler: eskime payı sıfır.
+# 6. Sadece yeni girdiler: yaşa bakılmaksızın toplam raporlanır.
 cat >"$TMP/f6.txt" <<'EOF'
 Build cache usage: 2GB
 
@@ -122,7 +122,61 @@ CACHE ID   CACHE TYPE   SIZE    CREATED       LAST USED     USAGE   SHARED
 x1         regular      1GB     1 hour ago    1 hour ago    0       true
 x2         regular      1GB     About a minute ago   About a minute ago   0   true
 EOF
-check "yeni girdiler (pay sıfır)" "0" 0 "$TMP/f6.txt"
+check "yeni girdiler (toplam)" "2000000000" 0 "$TMP/f6.txt"
+
+# --- Uçtan uca: sahte docker ile gerçek silme çağrıları -------------------
+# --evet iki prune'ı da çağırmalı, --dry-run hiç çağırmamalı.
+mkdir -p "$TMP/bin" "$TMP/home"
+cat >"$TMP/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "docker $*" >>"$DOCKER_CALLS"
+if [[ $* == *"df --format"* ]]; then
+    echo "29.27GB (100%)"
+elif [[ $* == *"system df -v"* ]]; then
+    cat "$DOCKER_FIXTURE"
+elif [[ $* == *"system df"* ]]; then
+    printf 'TYPE          TOTAL     ACTIVE      SIZE      RECLAIMABLE\nImages        42        0         29.27GB   29.27GB (100%%)\nBuild Cache   208       0         1.417MB   1.417MB\n'
+elif [[ $* == *"image prune"* ]]; then
+    echo "Total reclaimed space: 29.27GB"
+elif [[ $* == *"builder prune"* ]]; then
+    echo "Total reclaimed space: 1GB"
+fi
+STUB
+chmod +x "$TMP/bin/docker"
+export DOCKER_CALLS="$TMP/calls.log" DOCKER_FIXTURE="$TMP/f1.txt"
+
+run_stub() {
+    : >"$DOCKER_CALLS"
+    # --evet yalnızca arayüz yolunda kabul edilir (GUVENLI_TEMIZLIK_UI=1);
+    # etkileşimli terminal onayı da aynı clean_step/do_docker yolunu kullanır.
+    GUVENLI_TEMIZLIK_UI=1 PATH="$TMP/bin:$PATH" HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/conf" \
+        XDG_STATE_HOME="$TMP/state" TMPDIR="$TMP" \
+        bash "$SCRIPT" --sadece docker "$@" >"$TMP/stub-out.txt" 2>&1
+}
+
+stub_rc=0
+run_stub --evet || stub_rc=$?
+if [[ $stub_rc -eq 0 ]] \
+    && grep -Fq "image prune -a -f" "$DOCKER_CALLS" \
+    && grep -Fq "builder prune -a -f" "$DOCKER_CALLS"; then
+    echo "PASS: --evet ile kullanılmayan imajlar ve önbelleğin tamamı gerçekten silinir" >&2
+    pass=$((pass + 1))
+else
+    echo "FAIL: --evet ile prune çağrıları (rc=$stub_rc)" >&2
+    cat "$DOCKER_CALLS" >&2
+    fail=$((fail + 1))
+fi
+
+stub_rc=0
+run_stub --dry-run || stub_rc=$?
+if [[ $stub_rc -eq 0 ]] && ! grep -Fq "prune" "$DOCKER_CALLS"; then
+    echo "PASS: --dry-run hiçbir prune çağırmaz" >&2
+    pass=$((pass + 1))
+else
+    echo "FAIL: --dry-run prune çağrısı yaptı (rc=$stub_rc)" >&2
+    cat "$DOCKER_CALLS" >&2
+    fail=$((fail + 1))
+fi
 
 echo "PASS: $pass, FAIL: $fail" >&2
 

@@ -169,7 +169,7 @@ for out in "$OUT1" "$OUT2" "$OUT3"; do
     fi
 done
 
-require_sections "$OUT1" "1. APT ÖNBELLEĞİ" "5. DOCKER BUILD CACHE" \
+require_sections "$OUT1" "1. APT ÖNBELLEĞİ" "5. DOCKER" \
     "8. BİREBİR AYNI DOSYALAR" "9. BÜYÜK DOSYALAR" "KURU ÇALIŞTIRMA ÖZETİ" \
     || exit 1
 require_sections "$OUT3" "1. APT ÖNBELLEĞİ" "8. BİREBİR AYNI DOSYALAR" \
@@ -351,7 +351,7 @@ run_real "$SEL_REAL" "" "$TEST_HOME/guvenli-temizlik.sh" --sadece pycache || tru
 
 require_text "$SEL_OUT" "1. APT ÖNBELLEĞİ" || exit 1
 require_text "$SEL_OUT" "seçilmedi" || exit 1
-for heading in "2. ESKİ SİSTEM GÜNLÜKLERİ" "5. DOCKER BUILD CACHE" \
+for heading in "2. ESKİ SİSTEM GÜNLÜKLERİ" "5. DOCKER" \
     "6. PYTHON PAKET ÖNBELLEKLERİ" "8. BİREBİR AYNI DOSYALAR" "9. BÜYÜK DOSYALAR"; do
     if grep -Fxq "$heading" "$SEL_OUT"; then
         echo "FAIL: --sadece apt iken seçilmeyen adım çalıştı: $heading" >&2
@@ -359,7 +359,7 @@ for heading in "2. ESKİ SİSTEM GÜNLÜKLERİ" "5. DOCKER BUILD CACHE" \
     fi
 done
 
-if grep -Fxq "5. DOCKER BUILD CACHE" "$SKIP_OUT" || grep -Fxq "6. PYTHON PAKET ÖNBELLEKLERİ" "$SKIP_OUT"; then
+if grep -Fxq "5. DOCKER" "$SKIP_OUT" || grep -Fxq "6. PYTHON PAKET ÖNBELLEKLERİ" "$SKIP_OUT"; then
     echo "FAIL: --atla docker,pip ile atlanan adım çalıştı" >&2
     exit 1
 fi
@@ -561,9 +561,9 @@ echo "PASS: sudo yokken adım açık mesajla başarısız ve çıkış kodu 1" >
 
 # Kontrol: docker builder prune ikinci bir onay istememeli ("-f"); aksi hâlde
 # gerçek modda temizlik kendi onayından sonra Docker'ın sorusunda asılı kalır.
-if ! grep -Fq "docker builder prune -f --filter 'until=168h'" \
+if ! grep -Fq "docker builder prune -a -f" \
     "$TEST_HOME/guvenli-temizlik.sh"; then
-    echo "FAIL: docker builder prune -f olmadan çağrılıyor" >&2
+    echo "FAIL: docker builder prune -a -f olmadan çağrılıyor" >&2
     exit 1
 fi
 echo "PASS: docker builder prune ikinci onay sormuyor (-f)" >&2
@@ -901,6 +901,15 @@ case $path in
         exit 1
         ;;
     */var/tmp) size=0 ;;
+    # /var/log journald dizini dışlanarak ölçülmeli. Dışlama bayrağı gelmezse
+    # farklı (yanlış) boyut döner; JSON kontrolü doğru olanı bekler.
+    /var/log)
+        case " $* " in
+            *" --exclude=journal "*) printf '4000000\t/var/log\n' ;;
+            *) printf '999999999\t/var/log\n' ;;
+        esac
+        exit 0
+        ;;
     *) size=1000 ;;
 esac
 printf '%s\t%s\n' "$size" "$path"
@@ -1024,6 +1033,14 @@ journal = [spot for spot in spots if spot["path"] == "journalctl --disk-usage"]
 assert journal, "günlük satırı ölçüm kaynağını göstermiyor"
 assert journal[0]["status"] == "ok", journal[0]
 assert journal[0]["bytes"] == 7000000, journal[0]
+# Eski günlük satırı du ile ölçülür ama journald dizinini dışlar; dışlama
+# kaybolursa stub 999999999 döner. Silme adımı yok: sistem günlükleri elle ve
+# yükseltilmiş yetkiyle silinir, tek tıkla temizlenmemeli.
+logs = [spot for spot in spots if spot["path"] == "/var/log"]
+assert len(logs) == 1, logs
+assert logs[0]["status"] == "ok", logs[0]
+assert logs[0]["bytes"] == 4000000, logs[0]
+assert logs[0]["step"] == "", logs[0]
 PY
 echo "PASS: --kesif --json geçerli ve alanları doğru JSON üretiyor" >&2
 
@@ -1724,7 +1741,7 @@ AYAR_ATLA_RESET_OUT="$TEST_HOME/ayarlar-atla-reset.out"
 run_real "$AYAR_ATLA_OUT" $'3\n1\n5\n' \
     env HOME="$AYAR_HOME" XDG_CONFIG_HOME="$AYAR_ATLA_CONF" XDG_STATE_HOME="$AYAR_ATLA_STATE" \
     "$TEST_HOME/guvenli-temizlik.sh" --ayarlar || true
-require_text "$AYAR_ATLA_OUT" "Docker build cache" || exit 1
+require_text "$AYAR_ATLA_OUT" "Docker kullanılmayan imajlar" || exit 1
 require_text "$AYAR_ATLA_OUT" "Kalan kalıcı atlanan adımlar: docker" || exit 1
 require_text "$AYAR_ATLA_CONF/guvenli-temizlik.conf" "ATLA=docker" || exit 1
 require_text "$AYAR_ATLA_CONF/guvenli-temizlik.conf" "# korunacak yorum" || exit 1
@@ -2215,3 +2232,215 @@ if (( rc != 0 )); then
     exit 1
 fi
 echo "PASS: çöp kutusu çapraz dosya sistemi / güvenli geri alma testleri" >&2
+
+# --- --envanter: akıllı takip (kalıcı görüntü, fark, salt-okunur tarama) ----
+# Üç şey sınanır: 1) taranan hiçbir dosya silinmez/değişmez ve yalnızca durum
+# dosyası yazılır, 2) ilk çalıştırmada gizli dizinler dahil ölçüm + JSON,
+# ikinci çalıştırmada büyüme/kaybolma farkı, 3) --envanter diğer modlarla
+# birleştirilince ve geçersiz ayarla reddedilir. Gerçek betik ($SRC) kullanılır
+# (stub'lanan find bu yolda devreye girmez; yardımcı dosyası SRC yanında).
+# dd gerçek blok ayırır; truncate sparse yapardı ve disk boyutu 0 olurdu.
+ENV_HOME="$TEST_HOME/envanter-home"
+ENV_STATE="$TEST_HOME/envanter-state"
+ENV_TMP="$TEST_HOME/envanter-tmp"
+ENV_JSON1="$TEST_HOME/envanter1.json"
+ENV_JSON2="$TEST_HOME/envanter2.json"
+ENV_OUT1="$TEST_HOME/envanter1.out"
+ENV_OUT2="$TEST_HOME/envanter2.out"
+mkdir -p "$ENV_HOME/Videolar" "$ENV_HOME/.cache/uyg" "$ENV_HOME/Belgeler" \
+    "$ENV_STATE" "$ENV_TMP"
+dd if=/dev/zero of="$ENV_HOME/Videolar/film.mkv" bs=1M count=3 status=none
+dd if=/dev/zero of="$ENV_HOME/.cache/uyg/onbellek.bin" bs=1M count=2 status=none
+dd if=/dev/zero of="$ENV_HOME/Belgeler/belge.pdf" bs=1M count=2 status=none
+printf 'dokunma' > "$ENV_HOME/Belgeler/kucuk.txt"
+# lsof stub'ı: gerçek lsof'un çıktısına bağlı kalmadan silinmiş-açık dosya
+# ayrıştırmasını doğrular (alan biçimi: -F pcsn satırları).
+mkdir -p "$ENV_TMP/bin"
+cat > "$ENV_TMP/bin/lsof" <<'LOFSTUB'
+#!/bin/sh
+printf '%s\n' 'p4242' 'cstubsurec' 's2097152' 'i777' 'n/var/log/stub.log (deleted)'
+LOFSTUB
+chmod +x "$ENV_TMP/bin/lsof"
+
+if ! env PATH="$ENV_TMP/bin:$PATH" HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE" TMPDIR="$ENV_TMP" \
+    "$SRC" --envanter --json "$ENV_JSON1" >"$ENV_OUT1" 2>&1; then
+    echo "FAIL: --envanter (ilk görüntü) sıfır olmayan kodla çıktı" >&2
+    cat "$ENV_OUT1" >&2
+    exit 1
+fi
+require_text "$ENV_OUT1" "ENVANTER (akıllı takip" || exit 1
+require_text "$ENV_OUT1" "hiçbir dosya silinmez" || exit 1
+require_text "$ENV_OUT1" ".cache" || exit 1
+for _env_file in "$ENV_HOME/Videolar/film.mkv" "$ENV_HOME/.cache/uyg/onbellek.bin" \
+    "$ENV_HOME/Belgeler/belge.pdf" "$ENV_HOME/Belgeler/kucuk.txt"; do
+    [[ -f $_env_file ]] || { echo "FAIL: --envanter dosyayı değiştirdi/sildi: $_env_file" >&2; exit 1; }
+ done
+[[ -f "$ENV_STATE/guvenli-temizlik/envanter.tsv" ]] || {
+    echo "FAIL: --envanter durum dosyası yazılmadı" >&2; exit 1; }
+python3 - "$ENV_JSON1" <<'PY' || exit 1
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    d = json.load(fh)
+assert d["previous_snapshot"] is False
+assert d["complete"] is True
+assert d["tracked_files"] >= 3
+assert d["small_files"] >= 1  # kucuk.txt: eşik altı, dizin toplamında
+assert d["total_disk_bytes"] > 0
+assert {k["path"] for k in d["dirs_level1"]} >= {".cache", "Videolar"}
+assert d["filesystem"]["total_bytes"] > 0
+assert d["open_deleted"]["count"] == 1 and d["open_deleted"]["total_bytes"] == 2097152, d["open_deleted"]
+PY
+
+# İkinci görüntü: film büyür, belge kaybolur -> fark bunları söylemeli.
+dd if=/dev/zero of="$ENV_HOME/Videolar/film.mkv" bs=1M count=6 status=none
+rm -f -- "$ENV_HOME/Belgeler/belge.pdf"
+if ! env PATH="$ENV_TMP/bin:$PATH" HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE" TMPDIR="$ENV_TMP" \
+    "$SRC" --envanter --json "$ENV_JSON2" >"$ENV_OUT2" 2>&1; then
+    echo "FAIL: --envanter (ikinci görüntü) sıfır olmayan kodla çıktı" >&2
+    cat "$ENV_OUT2" >&2
+    exit 1
+fi
+require_text "$ENV_OUT2" "büyüyen 1" || exit 1
+require_text "$ENV_OUT2" "kaybolan 1" || exit 1
+python3 - "$ENV_JSON2" <<'PY' || exit 1
+import json, os, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    d = json.load(fh)
+c = d["changes"]
+assert c["has_previous"] is True, c
+assert c["grown_count"] == 1, c
+assert c["disappeared_count"] == 1, c
+assert d["growing"] and os.path.basename(d["growing"][0]["yol"]) == "film.mkv"
+# İkinci çalıştırmada ilk görüntü arşivlendi: eğilimde en az 2 nokta olur.
+assert len(d["history"]) >= 2, d["history"]
+PY
+echo "PASS: --envanter kalıcı takip, büyüme/kaybolma farkı ve salt-okunur tarama" >&2
+
+# Yardımcının birim testleri (hardlink/sparse/taşınma/kısmi tarama).
+if ! python3 "$SRC_DIR/tests/test_envanter.py" >"$TEST_HOME/envanter-unit.out" 2>&1; then
+    echo "FAIL: tests/test_envanter.py" >&2
+    cat "$TEST_HOME/envanter-unit.out" >&2
+    exit 1
+fi
+echo "PASS: envanter yardımcısı birim testleri" >&2
+
+# Çakışan modlar reddedilir ve stdout boş kalır; geçersiz ayar da öyle.
+ENV_CONFLICT_OUT="$TEST_HOME/envanter-conflict.out"
+ENV_CONFLICT_ERR="$TEST_HOME/envanter-conflict.err"
+check_envanter_conflict() {
+    local label=$1
+    shift
+    if env HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE" TMPDIR="$ENV_TMP" \
+        "$SRC" --envanter "$@" >"$ENV_CONFLICT_OUT" 2>"$ENV_CONFLICT_ERR"; then
+        echo "FAIL: --envanter $label ile birlikte kabul edildi" >&2
+        exit 1
+    fi
+    if [[ -s $ENV_CONFLICT_OUT ]]; then
+        echo "FAIL: --envanter $label hatası stdout'a yazıldı" >&2
+        exit 1
+    fi
+}
+check_envanter_conflict "--kesif" --kesif
+check_envanter_conflict "--dry-run" --dry-run
+check_envanter_conflict "--plan" --plan "$TEST_HOME/envanter-bos-plan.tsv"
+# --min/--kategori envanterde sessizce yok sayılmamalı: reddedilmeli.
+check_envanter_conflict "--min" --min 10M
+check_envanter_conflict "--kategori" --kategori video
+require_text "$ENV_CONFLICT_ERR" "--envanter diğer modlarla birlikte kullanılamaz" || exit 1
+if env HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE" TMPDIR="$ENV_TMP" \
+    ENVANTER_MIN_BYTES=abc "$SRC" --dogrula >"$ENV_CONFLICT_OUT" 2>"$ENV_CONFLICT_ERR"; then
+    echo "FAIL: geçersiz ENVANTER_MIN_BYTES kabul edildi" >&2
+    exit 1
+fi
+echo "PASS: --envanter mod çakışmaları ve geçersiz ayar reddediliyor" >&2
+
+# --- --envanter ek senaryolar ------------------------------------------------
+# Büyüme uyarısı uçtan uca: film 6->8 MiB büyür, eşik 1 MiB -> DİKKAT + JSON.
+dd if=/dev/zero of="$ENV_HOME/Videolar/film.mkv" bs=1M count=8 status=none
+ENV_OUT3="$TEST_HOME/envanter3.out"
+ENV_JSON3="$TEST_HOME/envanter3.json"
+if ! env PATH="$ENV_TMP/bin:$PATH" HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE" \
+    TMPDIR="$ENV_TMP" ENVANTER_ALERT_BYTES=1048576 \
+    "$SRC" --envanter --json "$ENV_JSON3" >"$ENV_OUT3" 2>&1; then
+    echo "FAIL: --envanter (uyarı koşusu) sıfır olmayan kodla çıktı" >&2
+    cat "$ENV_OUT3" >&2; exit 1
+fi
+require_text "$ENV_OUT3" "büyüme uyarı eşiği" || exit 1
+python3 - "$ENV_JSON3" <<'PY' || exit 1
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    d = json.load(fh)
+assert d["changes"]["alert"] is True, d["changes"]
+PY
+echo "PASS: --envanter büyüme uyarı eşiği uçtan uca (metin + JSON)" >&2
+
+# Arşiv kapalı (ENVANTER_HISTORY=0): arsiv dizini oluşmaz.
+ENV_STATE3="$TEST_HOME/envanter-state3"
+mkdir -p "$ENV_STATE3"
+if ! env HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE3" TMPDIR="$ENV_TMP" \
+    ENVANTER_HISTORY=0 "$SRC" --envanter >"$TEST_HOME/envanter-h0.out" 2>&1; then
+    echo "FAIL: --envanter (HISTORY=0) sıfır olmayan kodla çıktı" >&2; exit 1
+fi
+[[ ! -e "$ENV_STATE3/guvenli-temizlik/arsiv" ]] || {
+    echo "FAIL: ENVANTER_HISTORY=0 iken arsiv dizini oluştu" >&2; exit 1; }
+echo "PASS: ENVANTER_HISTORY=0 arşivi kapatıyor" >&2
+
+# Yardımcı eksikse betik sessizce devam etmez, açık hata verir.
+ENV_YARDIMSIZ="$ENV_TMP/yardimsiz"
+mkdir -p "$ENV_YARDIMSIZ"
+cp "$SRC" "$ENV_YARDIMSIZ/guvenli-temizlik.sh"
+if env HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE" TMPDIR="$ENV_TMP" \
+    bash "$ENV_YARDIMSIZ/guvenli-temizlik.sh" --envanter \
+    >"$ENV_CONFLICT_OUT" 2>"$ENV_CONFLICT_ERR"; then
+    echo "FAIL: yardımcı eksikken --envanter kabul edildi" >&2; exit 1
+fi
+require_text "$ENV_CONFLICT_ERR" "Envanter yardımcısı bulunamadı" || exit 1
+echo "PASS: eksik envanter yardımcısı açık hatayla reddediliyor" >&2
+
+# Aralık dışı ayarlar (--dogrula) reddedilir.
+for _env_kv in "ENVANTER_LIMIT=0" "ENVANTER_HISTORY=9999" "ENVANTER_ALERT_BYTES=-5"; do
+    if env HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE" TMPDIR="$ENV_TMP" \
+        "$_env_kv" "$SRC" --dogrula >"$ENV_CONFLICT_OUT" 2>"$ENV_CONFLICT_ERR"; then
+        echo "FAIL: geçersiz ayar kabul edildi: $_env_kv" >&2; exit 1
+    fi
+done
+echo "PASS: aralık dışı ENVANTER_* ayarları reddediliyor" >&2
+
+# Yapılandırma dosyası beyaz listesi: ENVANTER_MIN_BYTES conf'tan okunur.
+ENV_CONF_HOME="$ENV_TMP/conf-home"
+mkdir -p "$ENV_CONF_HOME"
+printf 'ENVANTER_MIN_BYTES=2097152\n' > "$ENV_CONF_HOME/guvenli-temizlik.conf"
+ENV_STATE4="$TEST_HOME/envanter-state4"
+ENV_JSON4="$TEST_HOME/envanter4.json"
+mkdir -p "$ENV_STATE4"
+if ! env HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE4" XDG_CONFIG_HOME="$ENV_CONF_HOME" \
+    TMPDIR="$ENV_TMP" "$SRC" --envanter --json "$ENV_JSON4" \
+    >"$TEST_HOME/envanter-conf.out" 2>&1; then
+    echo "FAIL: --envanter (conf koşusu) sıfır olmayan kodla çıktı" >&2; exit 1
+fi
+python3 - "$ENV_JSON4" <<'PY' || exit 1
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    d = json.load(fh)
+assert d["threshold_bytes"] == 2097152, d["threshold_bytes"]
+PY
+echo "PASS: ENVANTER_MIN_BYTES yapılandırma dosyasından okunuyor" >&2
+
+# Yazılamayan JSON yolu sıfır olmayan kodla çıkar (durum yine de yazılır ama
+# çağıran başarısızlığı görür).
+if env HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE" TMPDIR="$ENV_TMP" \
+    "$SRC" --envanter --json "$ENV_TMP/olmayan-dizin/r.json" \
+    >"$ENV_CONFLICT_OUT" 2>"$ENV_CONFLICT_ERR"; then
+    echo "FAIL: yazılamayan --json yolu kabul edildi" >&2; exit 1
+fi
+echo "PASS: yazılamayan --json yolu hata veriyor" >&2
+
+# Zamanlayıcı birimleri repoda ve doğru içerikte.
+ENV_TIMER="$SRC_DIR/systemd/guvenli-temizlik-envanter.timer"
+ENV_SERVICE="$SRC_DIR/systemd/guvenli-temizlik-envanter.service"
+[[ -f $ENV_TIMER && -f $ENV_SERVICE ]] || {
+    echo "FAIL: systemd envanter birimleri eksik" >&2; exit 1; }
+grep -Fq "OnCalendar=weekly" "$ENV_TIMER" || { echo "FAIL: timer haftalık değil" >&2; exit 1; }
+grep -Fq "Persistent=true" "$ENV_TIMER" || { echo "FAIL: timer Persistent değil" >&2; exit 1; }
+grep -Fq -- "--envanter" "$ENV_SERVICE" || { echo "FAIL: servis --envanter çalıştırmıyor" >&2; exit 1; }
+echo "PASS: systemd envanter zamanlayıcı birimleri doğru" >&2

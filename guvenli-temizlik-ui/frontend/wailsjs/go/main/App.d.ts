@@ -25,3 +25,5 @@ export function GetCategories():Promise<Array<main.CategoryInfo>>;
 export function PendingPlan():Promise<main.PlanInfo>;
 
 export function ScanBloat():Promise<main.ScanInfo>;
+
+export function ScanInventory():Promise<main.InventoryInfo>;

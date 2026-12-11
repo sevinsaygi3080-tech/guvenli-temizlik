@@ -6,10 +6,12 @@ set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 SAFE_DELETE_HELPER="$SCRIPT_DIR/guvenli-temizlik-safe-delete.py"
+ENVANTER_HELPER="$SCRIPT_DIR/guvenli-temizlik-envanter.py"
 
 DRY_RUN=0
 EVET=0
 KESIF_MODE=0
+ENVANTER_MODE=0
 SETTINGS_MODE=0
 VALIDATE_MODE=0
 RESUME_FLAG=0
@@ -61,7 +63,7 @@ STEP_TABLE=(
     "journal:14 günden eski systemd günlükleri"
     "tmpfiles:Süresi dolmuş geçici dosyalar"
     "npm:NPM indirme önbelleği"
-    "docker:Docker build cache (7 günden eski)"
+    "docker:Docker kullanılmayan imajlar ve build cache"
     "pip:pip ve uv paket önbellekleri"
     "pycache:Python __pycache__ dizinleri"
     "dup:Birebir aynı dosyalar"
@@ -214,14 +216,15 @@ step_wanted() {
 usage() {
     local fd=${1:-2}
     {
-        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--kesif] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--kategori KATEGORİLER] [--json DOSYA] [--help]"
+        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--kesif] [--envanter] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--kategori KATEGORİLER] [--json DOSYA] [--help]"
         echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
         echo "  --kesif           bilinen konumları ve bunların dışında kalan büyük dizinleri ölçer, sıralar; hiçbir şey silmez"
+        echo "  --envanter        ev dizininde eşik üstü dosyaları kalıcı olarak izler: dizin/kategori toplamları, yaş, önceki görüntüye göre büyüme; yalnızca kendi durum dosyasını yazar"
         echo "  --min BOYUT       yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. 100M, 512k, 1048576)"
         echo "  --sadece ADIMLAR  yalnızca bu adımlar çalışır (virgül ya da boşlukla)"
         echo "  --atla ADIMLAR    bu adımlar sorulmadan geçilir"
         echo "  --kategori KATEGORİLER  dup/big için dosya kategorisi filtresi (belgeler,gorseller,arsivler,video,diger)"
-        echo "  --json DOSYA      kuru çalıştırmada makinece okunabilir JSON raporu yazar (metin çıktıya dokunmaz)"
+        echo "  --json DOSYA      --dry-run/--kesif/--envanter için makinece okunabilir JSON raporu yazar (metin çıktıya dokunmaz)"
         echo "  --plan DOSYA      adayları ve dosya özetlerini DOSYA'ya yazar; hiçbir şey silinmez"
         echo "  --apply DOSYA     yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler"
         echo "  --ayarlar         ayarlar ekranı: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar"
@@ -258,6 +261,9 @@ parse_args() {
                 ;;
             --kesif)
                 KESIF_MODE=1
+                ;;
+            --envanter)
+                ENVANTER_MODE=1
                 ;;
             --ayarlar)
                 SETTINGS_MODE=1
@@ -386,11 +392,11 @@ if (( SETTINGS_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -e
     echo "--ayarlar, --dry-run/--plan/--apply ile birlikte kullanılamaz." >&2
     exit 1
 fi
-if (( VALIDATE_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 ]]; then
+if (( VALIDATE_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $ENVANTER_MODE -eq 1 ]]; then
     echo "--dogrula diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
-if (( RESUME_FLAG == 1 || RESET_RESUME == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $VALIDATE_MODE -eq 1 ]]; then
+if (( RESUME_FLAG == 1 || RESET_RESUME == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $ENVANTER_MODE -eq 1 ]]; then
     echo "--devam/--devam-sifirla diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
@@ -406,8 +412,12 @@ if (( TRASH_CLEAN_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPL
     echo "--cop-kutusu-temizle diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
-if (( KESIF_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 ]]; then
+if (( KESIF_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $ENVANTER_MODE -eq 1 ]]; then
     echo "--kesif diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
+if (( ENVANTER_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $KESIF_MODE -eq 1 || $EVET -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER ]]; then
+    echo "--envanter diğer modlarla birlikte kullanılamaz; --json kullanılabilir." >&2
     exit 1
 fi
 if (( EVET == 1 )); then
@@ -466,9 +476,9 @@ fi
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
 # verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez. --evet de onay
 # sormaz ama yalnızca arayüzün ayarladığı GUVENLI_TEMIZLIK_UI=1 ile kabul edilir.
-if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && ! -t 0 ]]; then
+if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && ! -t 0 ]]; then
     echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
-    echo "Etkileşimsiz kullanım için --dry-run, --plan, --apply ya da --kesif kullan." >&2
+    echo "Etkileşimsiz kullanım için --dry-run, --plan, --apply, --kesif ya da --envanter kullan." >&2
     exit 1
 fi
 
@@ -489,7 +499,7 @@ if [[ -r $CONFIG_FILE ]]; then
         cfg_value=${cfg_value%"${cfg_value##*[![:space:]]}"}
         [[ -z $cfg_key ]] && continue
         case $cfg_key in
-            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|SCAN_DEPTH|SCAN_TIMEOUT)
+            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|SCAN_DEPTH|SCAN_TIMEOUT|ENVANTER_MIN_BYTES|ENVANTER_LIMIT|ENVANTER_HISTORY|ENVANTER_ALERT_BYTES)
                 if [[ -z ${!cfg_key+x} ]]; then
                     printf -v "$cfg_key" '%s' "$cfg_value"
                 fi
@@ -899,6 +909,14 @@ SCAN_DEPTH=${SCAN_DEPTH:-5}
 # Eşikler ortam değişkeniyle ayarlanabilir; varsayılanlar değişmedi.
 MIN_FILE_BYTES=${MIN_FILE_BYTES:-10485760}
 BIG_LIST_LIMIT=${BIG_LIST_LIMIT:-15}
+# --envanter takibi silme adaylarından ayrıdır: gizli/korunan yollar da
+# ÖLÇÜLÜR (silinmezler) ve eşik düşüktür; yoksa alanın çoğu görünmez kalır.
+ENVANTER_MIN_BYTES=${ENVANTER_MIN_BYTES:-1048576}
+ENVANTER_LIMIT=${ENVANTER_LIMIT:-20}
+# Saklanacak en fazla geçmiş envanter görüntüsü (0 = arşivleme kapalı).
+ENVANTER_HISTORY=${ENVANTER_HISTORY:-30}
+# Büyüme uyarı eşiği (bayt); 0 = kapalı. Aşılınca rapor DİKKAT satırı basar.
+ENVANTER_ALERT_BYTES=${ENVANTER_ALERT_BYTES:-0}
 LOG_MAX_BYTES=${LOG_MAX_BYTES:-1048576}
 # Birebir aynı dosya gruplamasında özet için okunan örnek boyutu (dosyanın başı ve
 # sonu). Küçük değer daha az okuma ama daha çok aday demek; silme yine cmp ile
@@ -939,6 +957,10 @@ require_int_setting BIG_LIST_LIMIT "$BIG_LIST_LIMIT" 1 100000 || SETTINGS_OK=0
 require_int_setting LOG_MAX_BYTES "$LOG_MAX_BYTES" || SETTINGS_OK=0
 require_int_setting SCAN_DEPTH "$SCAN_DEPTH" 0 64 || SETTINGS_OK=0
 require_int_setting SCAN_TIMEOUT "$SCAN_TIMEOUT" 1 86400 || SETTINGS_OK=0
+require_int_setting ENVANTER_MIN_BYTES "$ENVANTER_MIN_BYTES" || SETTINGS_OK=0
+require_int_setting ENVANTER_LIMIT "$ENVANTER_LIMIT" 1 10000 || SETTINGS_OK=0
+require_int_setting ENVANTER_HISTORY "$ENVANTER_HISTORY" 0 365 || SETTINGS_OK=0
+require_int_setting ENVANTER_ALERT_BYTES "$ENVANTER_ALERT_BYTES" || SETTINGS_OK=0
 if (( SETTINGS_OK == 0 )); then
     echo "Ayar hatası: yukarıdaki değerleri düzeltip tekrar dene (kaynak: ortam değişkeni ya da $CONFIG_FILE)." >&2
     exit 1
@@ -957,6 +979,10 @@ if (( VALIDATE_MODE == 1 )); then
     echo "  LOG_MAX_BYTES=$LOG_MAX_BYTES"
     echo "  SCAN_DEPTH=$SCAN_DEPTH"
     echo "  SCAN_TIMEOUT=$SCAN_TIMEOUT"
+    echo "  ENVANTER_MIN_BYTES=$ENVANTER_MIN_BYTES"
+    echo "  ENVANTER_LIMIT=$ENVANTER_LIMIT"
+    echo "  ENVANTER_HISTORY=$ENVANTER_HISTORY"
+    echo "  ENVANTER_ALERT_BYTES=$ENVANTER_ALERT_BYTES"
     echo "  TRASH_RETENTION_DAYS=$TRASH_RETENTION_DAYS"
     echo "  TRASH_MAX_BYTES=$TRASH_MAX_BYTES"
     echo "  TRASH_MAX_SESSIONS=$TRASH_MAX_SESSIONS"
@@ -1288,6 +1314,7 @@ scan_scope_note() {
     echo "  Tarama kapsamı: HOME altında normal dosyalar; aynı dosya sistemi, en fazla $SCAN_DEPTH dizin derinliği, $SCAN_TIMEOUT s sınır."
     echo "  Boyut eşiği: en az $(human_bytes "$MIN_FILE_BYTES"); daha küçük dosyalar taramaya dahil değil."
     echo "  Dışarıda: gizli yollar, .git, node_modules, __pycache__, .venv/venv ve diğer dosya sistemleri."
+    echo "  Tam takip (gizli/korunan yollar ölçülür ama silinmez; dizin toplamları, yaş ve büyüme): --envanter."
     echo "  Sekme veya satır sonu içeren dosya adları sonuç biçimi nedeniyle atlanır."
     echo "  Tarama durumu: ${SCAN_STATUS_TEXT:-$(scan_status_text)}."
     if (( SCAN_STATUS != 0 )); then
@@ -1911,14 +1938,47 @@ measure_docker() {
         }
         END {
             if (!in_cache) exit 1
-            if (total <= 0 || all_sum <= 0) { print 0; exit 0 }
-            printf "%.0f\n", total * old_sum / all_sum
+            if (total <= 0) { print 0; exit 0 }
+            printf "%.0f\n", total
         }
     ') || return 1
     if [[ -z ${estimate:-} ]]; then
         return 1
     fi
-    echo "$estimate"
+    # Kullanılmayan imajların geri kazanılabilir boyutu Docker'ın kendi
+    # muhasebesinden alınır (ör. "29.27GB (100%)" → ilk alan). Alınamazsa
+    # yalnızca önbellek payı raporlanır; ölçüm yine de geçerlidir.
+    local image_bytes=0 image_raw=""
+    image_raw=$(docker system df --format '{{if eq .Type "Images"}}{{.Reclaimable}}{{end}}' 2>/dev/null || true)
+    if [[ -n $image_raw ]]; then
+        image_bytes=$(printf '%s' "$image_raw" | awk '{print $1}' | LC_ALL=C awk '
+            function to_bytes(s,   num, unit, mult) {
+                num = s
+                if (num !~ /\./) gsub(/,/, ".", num)
+                sub(/[^0-9.].*$/, "", num)
+                if (num == "") return -1
+                unit = s
+                sub(/^[0-9.,]+/, "", unit)
+                unit = toupper(unit)
+                sub(/I?B$/, "", unit)
+                mult = 1
+                if (unit == "") mult = 1
+                else if (unit == "K") mult = 1e3
+                else if (unit == "M") mult = 1e6
+                else if (unit == "G") mult = 1e9
+                else if (unit == "T") mult = 1e12
+                else if (unit == "P") mult = 1e15
+                else return -1
+                return num * mult
+            }
+            {
+                v = to_bytes($0)
+                print (v < 0 ? 0 : v)
+            }
+        ')
+        [[ $image_bytes =~ ^[0-9]+$ ]] || image_bytes=0
+    fi
+    echo $((estimate + image_bytes))
 }
 
 # --- Durum ve sayaçlar ----------------------------------------------------
@@ -2181,6 +2241,10 @@ settings_menu() {
         printf '  Büyük dosya listesi (BIG_LIST_LIMIT): %s\n' "$BIG_LIST_LIMIT"
         printf '  Tarama derinliği (SCAN_DEPTH): %s, süre sınırı (SCAN_TIMEOUT): %s s\n' \
             "$SCAN_DEPTH" "$SCAN_TIMEOUT"
+        printf '  Envanter eşiği (ENVANTER_MIN_BYTES): %s, liste (ENVANTER_LIMIT): %s, geçmiş görüntü (ENVANTER_HISTORY): %s\n' \
+            "$(human_bytes "$ENVANTER_MIN_BYTES")" "$ENVANTER_LIMIT" "$ENVANTER_HISTORY"
+        printf '  Envanter büyüme uyarı eşiği (ENVANTER_ALERT_BYTES): %s (0 = kapalı)\n' \
+            "$(human_bytes "$ENVANTER_ALERT_BYTES")"
         printf '  Günlük sınırı (LOG_MAX_BYTES): %s\n' "$(human_bytes "$LOG_MAX_BYTES")"
         if [[ -n $(current_skip_ids) ]]; then
             echo '  Kalıcı atlanan adımlar (ATLA):'
@@ -2493,7 +2557,7 @@ clean_step() {
             echo "HATA: \"$name\" adımı başarısız oldu (çıkış kodu $status). Sonraki adımlara geçiliyor."
         fi
         # Kazancın niteliği: temizlik adımları önce/sonra ölçümüyle belirlenir;
-        # Docker adımı 7 günden eski paya dayalı bir tahmin kullanır.
+        # Docker adımı silinecek toplamlar üzerinden ölçüm yapar.
         RESULTS+=("$name|$status_text; kazanç: $(gain_text "${gain:-}")")
         log_line "$name: $status_text, kazanç $(gain_text "$gain"), ölçüm: ${basis_text:-$basis}"
         record_decision "$name" evet
@@ -2566,7 +2630,12 @@ do_npm() {
 # -f olmadan Docker ikinci kez onay ister; betik zaten kendi onayını aldığı için
 # bu, temizliği ikinci bir soruda asılı bırakıyordu.
 do_docker() {
-    docker builder prune -f --filter 'until=168h'
+    # Kullanılmayan imajlar gerektiğinde yeniden indirilir; konteynere bağlı
+    # imajlara prune dokunmaz, volume'lar hiç silinmez.
+    local status=0
+    docker image prune -a -f || status=$?
+    docker builder prune -a -f || status=$?
+    return "$status"
 }
 
 # --- Plan uygulama ---------------------------------------------------------
@@ -2712,14 +2781,17 @@ apply_plan() {
 # kalıcı (/var/log/journal) ya da geçici (/run/log/journal) tutulabildiği ve
 # journalctl ikisini birden ölçtüğü için o satırda KONUM bir dizin değil,
 # ölçümün kaynağı gösterilir; var olmayan bir yol boyutla birlikte gösterilmez.
+# /var/log satırı du ile ölçülür ama journald dizinini dışlar: kalıcı günlük
+# (/var/log/journal) zaten journalctl satırında sayılıyor, iki kez sayılmasın.
 KESIF_SPOTS=(
     "/var/lib/systemd/coredump|Çekirdek dökümleri (crash core)|coredump.conf: MaxUse/KeepFree ile sınırla|du|"
-    "/var/lib/docker|Docker imajları, konteynerleri ve build cache|docker system prune; betik adımı yalnızca build cache'i temizler|docker|docker"
+    "/var/lib/docker|Docker imajları, konteynerleri ve build cache|docker image prune -a; betik kullanılmayan imajları ve build cache'in tamamını temizler|docker|docker"
     "journalctl --disk-usage|systemd günlükleri (kalıcı + geçici)|betik adımı: journal|journal|journal"
     "/var/cache/apt/archives|APT paket önbelleği|betik adımı: apt|du|apt"
     "/var/lib/apt/lists|APT paket listeleri|apt update ile yenilenir; gerekirse elle silinir|du|"
     "/var/lib/flatpak|Flatpak uygulamaları ve depoları|flatpak uninstall --unused|du|"
     "/var/tmp|Süresi dolmuş geçici dosyalar|betik adımı: tmpfiles|du|tmpfiles"
+    "/var/log|Eski günlük dosyaları (rotasyonlu, journald hariç)|logrotate ayarını sıkılaştır; eski *.gz dosyaları elle silinir|logs|"
     "$HOME/.cache|Kullanıcı önbellekleri|uygulama bazında elle incele|du|"
     "$HOME/.npm|NPM indirme önbelleği|betik adımı: npm|du|npm"
     "$HOME/.local/share/Trash|Masaüstü çöp kutusu|elle boşalt|du|"
@@ -2739,7 +2811,7 @@ KESIF_PARALLEL=4
 KESIF_PATHS=()
 for _kesif_spot in "${KESIF_SPOTS[@]}"; do
     IFS='|' read -r _kesif_path _kesif_label _kesif_hint _kesif_source _kesif_step <<<"$_kesif_spot"
-    if [[ $_kesif_source == "du" ]]; then
+    if [[ $_kesif_source == "du" || $_kesif_source == "logs" ]]; then
         KESIF_PATHS+=("$_kesif_path")
     fi
 done
@@ -2879,12 +2951,15 @@ kesif_permission_failure() {
 # yapılır.
 kesif_measure_spot() {
     local path=$1 source=$2 bytes="" errfile="" errtext=""
+    local -a du_args=(-sbx)
     case $source in
         journal) bytes=$(journal_disk_usage_bytes 2>/dev/null) || bytes="" ;;
         docker) bytes=$(docker_disk_usage_bytes 2>/dev/null) || bytes="" ;;
+        # journald dizini journalctl satırında sayıldığı için buradan çıkarılır.
+        logs) du_args+=(--exclude=journal) ;;
     esac
     if [[ ! $bytes =~ ^[0-9]+$ ]]; then
-        if [[ $source != "du" ]]; then
+        if [[ $source != "du" && $source != "logs" ]]; then
             printf 'error 0'
             return 0
         fi
@@ -2894,7 +2969,7 @@ kesif_measure_spot() {
         fi
         # du'nun stderr'i izin hatasını ayırt eder (stdout'ta boyut, stderr'de hata).
         errfile=$(mktemp 2>/dev/null) || { printf 'error 0'; return 0; }
-        bytes=$(du -sbx -- "$path" 2>"$errfile" | cut -f1) || true
+        bytes=$(du "${du_args[@]}" -- "$path" 2>"$errfile" | cut -f1) || true
         errtext=$(cat -- "$errfile" 2>/dev/null || true)
         rm -f -- "$errfile"
         if [[ ! $bytes =~ ^[0-9]+$ ]]; then
@@ -3070,6 +3145,32 @@ if (( KESIF_MODE == 1 )); then
     exit 0
 fi
 
+# --envanter ev dizinindeki eşik üstü dosyaları kalıcı durum dosyasıyla
+# izler; taradığı hiçbir dosyayı silmez/taşımez. Yazdığı tek şey kendi
+# envanter.tsv durum dosyası (0600, atomik) ve istenirse --json raporudur.
+# Süre sınırı SCAN_TIMEOUT kullanılır; aşılırsa kısmi görüntü "KISMİ"
+# uyarısıyla saklanır, sessizce tam sayılmaz.
+if (( ENVANTER_MODE == 1 )); then
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "python3 bulunamadı; --envanter çalıştırılamıyor." >&2
+        exit 1
+    fi
+    if [[ ! -f $ENVANTER_HELPER || ! -r $ENVANTER_HELPER ]]; then
+        echo "Envanter yardımcısı bulunamadı ya da okunamıyor: $ENVANTER_HELPER" >&2
+        exit 1
+    fi
+    ENVANTER_DURUM="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/envanter.tsv"
+    envanter_args=(--home "$HOME" --durum-dosya "$ENVANTER_DURUM" \
+        --min-bayt "$ENVANTER_MIN_BYTES" --limit "$ENVANTER_LIMIT" \
+        --zaman-asimi "$SCAN_TIMEOUT" --arsiv-siniri "$ENVANTER_HISTORY" \
+        --uyari-bayti "$ENVANTER_ALERT_BYTES")
+    if [[ -n $JSON_FILE ]]; then
+        envanter_args+=(--json "$JSON_FILE")
+    fi
+    python3 "$ENVANTER_HELPER" "${envanter_args[@]}"
+    exit $?
+fi
+
 CHECKPOINT_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/devam.nokta"
 
 if (( RESET_RESUME == 1 )); then
@@ -3122,7 +3223,7 @@ echo "- Opera / Chrome / Chromium / Firefox profilleri"
 echo "- Kayıtlı site şifreleri ve Google hesap bilgileri"
 echo "- Çerezler, oturumlar ve tarayıcı geçmişi"
 echo "- Tarayıcı önbellekleri"
-echo "- Proje dosyaları ve Docker imajları"
+echo "- Proje dosyaları, konteynere bağlı Docker imajları ve volume'lar"
 echo "- Python sanal ortamları (.venv) ve node_modules dizinleri"
 echo
 echo "Bu betik yukarıdaki verilere müdahale ETMEZ."
@@ -3207,28 +3308,28 @@ else
 fi
 
 if step_wanted docker; then
-    section "5. DOCKER BUILD CACHE"
+    section "5. DOCKER"
     if command -v docker >/dev/null 2>&1; then
         docker system df || echo "Docker alan kullanımı okunamadı."
 
         echo
-        echo "Bu işlem eski ve kullanılmayan Docker derleme önbelleğini temizler."
-        echo "Docker imajları ve konteynerleri silinmez."
-        echo "Sonraki derlemeler yeniden önbellek oluşturabilir."
+        echo "Bu işlem kullanılmayan Docker imajlarını (herhangi bir konteynerin başvurmadığı) ve build cache'in tamamını siler."
+        echo "Silinen imajlar gerektiğinde yeniden indirilir; yerelde üretilip hiçbir yere gönderilmemiş imajlar geri getirilemez."
+        echo "Konteynerler ve volume'lar silinmez; sonraki derlemeler önbelleği yeniden oluşturur."
         echo
         echo "Sayfa önbelleği nedeniyle ölçüm sonuçları run-to-run değişebilir;"
         echo "aynı çalıştırma içinde adımların görelilik korunur."
 
-        clean_step "Docker build cache (7 günden eski)" measure_docker \
-            "7 günden eski kullanılmayan Docker build cache temizlensin mi?" \
-            "7 günden eski girdilerin payı, önbelleğin gerçek disk kullanımına uygulandı; paylaşılan katmanlar tekrar sayılmaz." \
-            "build cache'te 7 günden eski girdilerin payı" \
+        clean_step "Docker kullanılmayan imajlar ve build cache" measure_docker \
+            "Kullanılmayan Docker imajları ve build cache'in tamamı temizlensin mi?" \
+            "Kullanılmayan imajların geri kazanılabilir boyutu ve build cache'in tamamı; konteyner ve volume silinmez." \
+            "kullanılmayan imajların geri kazanılabilir boyutu + build cache'in tamamı" \
             do_docker
     else
         echo "Docker bulunamadı."
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
-        RESULTS+=("Docker build cache (7 günden eski)|atlandı (docker bulunamadı)")
-        log_line "Docker build cache (7 günden eski): atlandı (docker bulunamadı)"
+        RESULTS+=("Docker kullanılmayan imajlar ve build cache|atlandı (docker bulunamadı)")
+        log_line "Docker kullanılmayan imajlar ve build cache: atlandı (docker bulunamadı)"
     fi
 else
     skip_step docker

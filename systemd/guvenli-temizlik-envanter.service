@@ -1,0 +1,10 @@
+[Unit]
+Description=Güvenli Temizlik envanter (akıllı alan takibi)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+# Büyük ev dizininde tarama süresi yetmezse ekleyin:
+# Environment=SCAN_TIMEOUT=600
+# Büyüme uyarı eşiği için: Environment=ENVANTER_ALERT_BYTES=1073741824
+ExecStart=%h/.local/bin/guvenli-temizlik --envanter

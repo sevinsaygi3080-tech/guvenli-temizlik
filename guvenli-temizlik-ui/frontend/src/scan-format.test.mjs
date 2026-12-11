@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { formatBytes, spotSizeText } from "./scan-format.mjs";
+import { barPercent, formatBytes, labelClass, signedDelta, spotSizeText } from "./scan-format.mjs";
 
 test("ölçülemeyen konum 'ölçülemedi' yazar", () => {
   const denied = {
@@ -20,6 +20,64 @@ test("bilinmeyen ya da eksik durum boyut uydurmaz", () => {
   assert.equal(spotSizeText({ bytes: 4096, status: "error" }), "ölçülemedi");
   assert.equal(spotSizeText({ bytes: 4096 }), "ölçülemedi");
   assert.equal(spotSizeText(null), "ölçülemedi");
+});
+
+test("formatBytes sınırları: sıfır, negatif, NaN, birim eşikleri", () => {
+  assert.equal(formatBytes(0), "0 B");
+  assert.equal(formatBytes(-1024), "0 B");
+  assert.equal(formatBytes(Number.NaN), "0 B");
+  assert.equal(formatBytes(Number.POSITIVE_INFINITY), "0 B");
+  assert.equal(formatBytes(1023), "1023 B");
+  assert.equal(formatBytes(1024), "1.0 KB");
+  assert.match(formatBytes(5e15), / TB$/);
+});
+
+test("formatBytes ek sınırlar: MB eşiği altı, dizge ve eksik girdiler", () => {
+  assert.equal(formatBytes(1024 * 1024), "1.0 MB");
+  assert.equal(formatBytes(1536), "1.5 KB");
+  // 1 MiB'ın hemen altı KB olarak kalır ve "1024.0 KB" yazar; bilinen davranış.
+  assert.equal(formatBytes(1024 * 1024 - 1), "1024.0 KB");
+  assert.equal(formatBytes("2048"), "0 B");
+  assert.equal(formatBytes(undefined), "0 B");
+  assert.equal(formatBytes(null), "0 B");
+});
+
+test("spotSizeText durum karşılaştırması büyük/küçük harfe duyarlıdır", () => {
+  assert.equal(spotSizeText({ bytes: 1024, status: "OK" }), "ölçülemedi");
+  assert.equal(spotSizeText({ bytes: undefined, status: "ok" }), "0 B");
+});
+
+test("signedDelta büyüme/küçülme/bilinmeyen farkı sınıflandırır", () => {
+  assert.deepEqual(signedDelta(1200000000), { text: "▲ +1.1 GB", kind: "up" });
+  assert.deepEqual(signedDelta(-524288), { text: "▼ -512.0 KB", kind: "down" });
+  assert.deepEqual(signedDelta(0), { text: "—", kind: "flat" });
+  assert.deepEqual(signedDelta(null), { text: "—", kind: "flat" });
+  assert.deepEqual(signedDelta(undefined), { text: "—", kind: "flat" });
+  assert.deepEqual(signedDelta(Number.NaN), { text: "—", kind: "flat" });
+});
+
+test("barPercent ölçekler ve sınırlar içinde tutar", () => {
+  assert.equal(barPercent(500, 1000), 50);
+  assert.equal(barPercent(1000, 1000), 100);
+  assert.equal(barPercent(1500, 1000), 100);
+  assert.equal(barPercent(1, 1000), 3);
+  assert.equal(barPercent(0, 1000), 0);
+  assert.equal(barPercent(-5, 1000), 0);
+  assert.equal(barPercent(10, 0), 0);
+  assert.equal(barPercent(Number.NaN, 100), 0);
+  assert.equal(barPercent(10, undefined), 0);
+});
+
+test("labelClass etiketleri rozet sınıflarına eşler", () => {
+  assert.equal(labelClass("eski-400g"), "lbl old");
+  assert.equal(labelClass("korumali"), "lbl protected");
+  assert.equal(labelClass("sparse"), "lbl sparse");
+  assert.equal(labelClass("cache"), "lbl cache");
+  assert.equal(labelClass("cop"), "lbl cache");
+  assert.equal(labelClass("bilinmeyen"), "lbl");
+  assert.equal(labelClass(""), "lbl");
+  assert.equal(labelClass(null), "lbl");
+  assert.equal(labelClass(undefined), "lbl");
 });
 
 test("ölçülen konum boyutunu biçimlendirir", () => {

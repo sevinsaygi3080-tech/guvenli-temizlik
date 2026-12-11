@@ -49,3 +49,7 @@ export function PendingPlan() {
 export function ScanBloat() {
   return window['go']['main']['App']['ScanBloat']();
 }
+
+export function ScanInventory() {
+  return window['go']['main']['App']['ScanInventory']();
+}

@@ -24,3 +24,36 @@ export function spotSizeText(spot) {
   }
   return formatBytes(spot.bytes);
 }
+
+// İşaretli farkı okunaklı biçime çevirir: büyüme kırmızı "▲ +x", küçülme
+// yeşil "▼ -x"; fark bilinmiyorsa (null/undefined) ya da sıfırsa "—".
+export function signedDelta(deltaBytes) {
+  if (!Number.isFinite(deltaBytes) || deltaBytes === 0) {
+    return { text: "—", kind: "flat" };
+  }
+  if (deltaBytes > 0) {
+    return { text: `▲ +${formatBytes(deltaBytes)}`, kind: "up" };
+  }
+  return { text: `▼ -${formatBytes(-deltaBytes)}`, kind: "down" };
+}
+
+// Çubuk genişliği yüzdesi: değere göre ölçekler, 0–100 aralığında tutar;
+// görünürlük için pozitif en küçük değer %3 çizilir.
+export function barPercent(value, max) {
+  if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0 || value <= 0) {
+    return 0;
+  }
+  const pct = Math.min(100, (value / max) * 100);
+  return pct > 0 && pct < 3 ? 3 : Math.round(pct);
+}
+
+// Envanter dosya etiketini rozet sınıfına eşler: eski amber, korumali mor,
+// sparse mavi-gri, cache/cop nötr gri; bilinmeyen etiket nötr kalır.
+export function labelClass(label) {
+  const text = String(label ?? "");
+  if (text.startsWith("eski")) return "lbl old";
+  if (text.startsWith("korumali")) return "lbl protected";
+  if (text.startsWith("sparse")) return "lbl sparse";
+  if (text.startsWith("cache") || text.startsWith("cop")) return "lbl cache";
+  return "lbl";
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=Güvenli Temizlik envanteri haftalık çalıştırır
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

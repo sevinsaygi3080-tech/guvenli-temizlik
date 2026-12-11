@@ -1,0 +1,347 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// planLine builds one candidate line in the script's plan format:
+// <step>\t<keeper>\t<path>\t<8 snapshot fields>, where the third snapshot
+// field (overall field 6) is the size in bytes, as readPlan expects.
+func planLine(step, keeper, path string, size int64) string {
+	return fmt.Sprintf("%s\t%s\t%s\t100\t200\t%d\t300\t400\t1000\t2000\t1",
+		step, keeper, path, size)
+}
+
+func writeVictim(t *testing.T, dir, name string, size int) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", size)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func writePlan(t *testing.T, dir string, lines ...string) string {
+	t.Helper()
+	path := filepath.Join(dir, "plan.tsv")
+	content := "# guvenli-temizlik plan v1\n" +
+		"home\t" + dir + "\n" +
+		"created\t2026-01-01 00:00:00\n" +
+		strings.Join(lines, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestReadPlanCountsExistingAndMissing(t *testing.T) {
+	dir := t.TempDir()
+	big := writeVictim(t, dir, "buyuk.bin", 100)
+	dupKeep := writeVictim(t, dir, "tutulacak.bin", 50)
+	dupPath := writeVictim(t, dir, "kopya.bin", 50)
+	gone := filepath.Join(dir, "silinmis.bin")
+
+	path := writePlan(t, dir,
+		planLine("big", "-", big, 100),
+		planLine("dup", dupKeep, dupPath, 50),
+		planLine("big", "-", gone, 999),
+		"bozuk-satir",
+		// Geçerli biçimde ama boyut alanı sayı değil: atlanmalı.
+		"big\t-\t"+big+"\t100\t200\tboyut\tsayi\t400\t1000\t2000\t1",
+	)
+
+	info, err := readPlan(path)
+	if err != nil {
+		t.Fatalf("readPlan hata verdi: %v", err)
+	}
+	if info.FileCount != 2 || info.TotalBytes != 150 || info.Missing != 1 {
+		t.Errorf("özet yanlış: count=%d bytes=%d missing=%d",
+			info.FileCount, info.TotalBytes, info.Missing)
+	}
+	if len(info.Steps) != 2 {
+		t.Fatalf("adım sayısı yanlış: %+v", info.Steps)
+	}
+	byID := map[string]PlanPart{}
+	for _, s := range info.Steps {
+		byID[s.ID] = s
+	}
+	if byID["big"].Count != 1 || byID["big"].Bytes != 100 ||
+		len(byID["big"].Paths) != 1 || byID["big"].Paths[0] != big {
+		t.Errorf("big kısmı yanlış: %+v", byID["big"])
+	}
+	if byID["dup"].Count != 1 || byID["dup"].Bytes != 50 {
+		t.Errorf("dup kısmı yanlış: %+v", byID["dup"])
+	}
+}
+
+func TestReadPlanMissingFile(t *testing.T) {
+	if _, err := readPlan(filepath.Join(t.TempDir(), "yok.tsv")); err == nil {
+		t.Fatal("olmayan plan dosyası hata vermeliydi")
+	}
+}
+
+// Regression: excluding paths rewrites the plan; the header lines (comment,
+// home, created) are not candidate lines, and --apply refuses a plan whose
+// 'home' line was dropped, so they must survive the rewrite.
+func TestExcludePlanPathsPreservesPlanHeader(t *testing.T) {
+	dir := t.TempDir()
+	keep := writeVictim(t, dir, "kalacak.bin", 10)
+	exclude := writeVictim(t, dir, "cikarilacak.bin", 10)
+	planPath := writePlan(t, dir,
+		planLine("big", "-", keep, 10),
+		planLine("big", "-", exclude, 10),
+	)
+
+	app := &App{planPath: planPath}
+	info, err := app.ExcludePlanPaths([]string{exclude})
+	if err != nil {
+		t.Fatalf("ExcludePlanPaths hata verdi: %v", err)
+	}
+	if info.FileCount != 1 {
+		t.Errorf("çıkarma sonrası 1 dosya kalmalıydı: %+v", info)
+	}
+
+	raw, err := os.ReadFile(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(raw)
+	for _, want := range []string{
+		"# guvenli-temizlik plan v1",
+		"home\t" + dir,
+		"created\t2026-01-01 00:00:00",
+		keep,
+	} {
+		if !strings.Contains(content, want) {
+			t.Errorf("yeniden yazılan planda bulunamadı: %q\n--- plan ---\n%s", want, content)
+		}
+	}
+	if strings.Contains(content, exclude) {
+		t.Errorf("çıkarılan yol planda kalmamalı\n--- plan ---\n%s", content)
+	}
+}
+
+func TestExcludePlanPathsEmptyKeepsFile(t *testing.T) {
+	dir := t.TempDir()
+	keep := writeVictim(t, dir, "kalacak.bin", 10)
+	planPath := writePlan(t, dir, planLine("big", "-", keep, 10))
+	before, _ := os.ReadFile(planPath)
+
+	app := &App{planPath: planPath}
+	info, err := app.ExcludePlanPaths(nil)
+	if err != nil {
+		t.Fatalf("ExcludePlanPaths hata verdi: %v", err)
+	}
+	if info.FileCount != 1 {
+		t.Errorf("dosya sayısı yanlış: %+v", info)
+	}
+	after, _ := os.ReadFile(planPath)
+	if string(before) != string(after) {
+		t.Error("boş çıkarma listesi plan dosyasını değiştirmemeliydi")
+	}
+}
+
+func TestExcludePlanPathsNoPlan(t *testing.T) {
+	if _, err := (&App{}).ExcludePlanPaths([]string{"/bir/sey"}); err == nil ||
+		!strings.Contains(err.Error(), "Uygulanacak plan yok") {
+		t.Errorf("plan yokken hata bekleniyordu, gelen: %v", err)
+	}
+}
+
+func TestCleanSteps(t *testing.T) {
+	if got := cleanSteps(nil); len(got) != 0 {
+		t.Errorf("nil boş kalmalıydı: %v", got)
+	}
+	got := cleanSteps([]string{" apt ", "", " big", "  ", "dup"})
+	if len(got) != 3 || got[0] != "apt" || got[1] != "big" || got[2] != "dup" {
+		t.Errorf("kırpma/boş atma yanlış: %v", got)
+	}
+}
+
+// writeArgsStub creates a script that echoes its arguments, one per line.
+func writeArgsStub(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "args.sh")
+	body := "#!/bin/bash\nprintf '%s\\n' \"$@\"\n"
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestDryRunCleanupFilteredArgs(t *testing.T) {
+	app := &App{scriptPath: writeArgsStub(t)}
+	out, err := app.DryRunCleanupFiltered([]string{"apt", " dup "}, []string{"video", ""})
+	if err != nil {
+		t.Fatalf("DryRunCleanupFiltered hata verdi: %v", err)
+	}
+	out = strings.Join(strings.Fields(out), " ")
+	for _, want := range []string{"--dry-run", "--sadece apt,dup", "--kategori video"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("argümanlarda bulunamadı: %q\n--- çıktı ---\n%s", want, out)
+		}
+	}
+
+	out, err = app.DryRunCleanupFiltered(nil, nil)
+	if err != nil {
+		t.Fatalf("DryRunCleanupFiltered hata verdi: %v", err)
+	}
+	if strings.Contains(out, "--sadece") || strings.Contains(out, "--kategori") {
+		t.Errorf("boş seçimde --sadece/--kategori olmamalıydı:\n%s", out)
+	}
+}
+
+func TestCleanStepValidationAndArgs(t *testing.T) {
+	if _, err := (&App{}).CleanStep("apt"); !errors.Is(err, errScriptMissing) {
+		t.Errorf("betik yokken errScriptMissing bekleniyordu, gelen: %v", err)
+	}
+
+	app := &App{scriptPath: writeArgsStub(t)}
+	for _, step := range []string{"dup", "big"} {
+		if _, err := app.CleanStep(step); err == nil ||
+			!strings.Contains(err.Error(), "plan/uygula") {
+			t.Errorf("%s plan adımıyken reddedilmeliydi, gelen: %v", step, err)
+		}
+	}
+	if _, err := app.CleanStep("   "); err == nil ||
+		!strings.Contains(err.Error(), "Geçersiz adım") {
+		t.Errorf("boş adım reddedilmeliydi, gelen: %v", err)
+	}
+
+	out, err := app.CleanStep("journal")
+	if err != nil {
+		t.Fatalf("CleanStep hata verdi: %v", err)
+	}
+	out = strings.Join(strings.Fields(out), " ")
+	if !strings.Contains(out, "--sadece journal") || !strings.Contains(out, "--evet") {
+		t.Errorf("sistem adımı --sadece <adım> --evet ile koşmalıydı:\n%s", out)
+	}
+}
+
+// writePlanStub creates a script that writes a minimal valid plan for the
+// given existing file to the --plan path (file size taken from the plan line).
+func writePlanStub(t *testing.T, victim string, size int64) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "plan.sh")
+	body := "#!/bin/bash\n" +
+		"out=''\n" +
+		"while [ $# -gt 0 ]; do case \"$1\" in --plan) out=\"$2\"; shift 2;; *) shift;; esac; done\n" +
+		"{\n" +
+		"printf '# guvenli-temizlik plan v1\\n'\n" +
+		"printf 'home\\t%s\\n' \"$HOME\"\n" +
+		"printf 'created\\t2026-01-01 00:00:00\\n'\n" +
+		fmt.Sprintf("printf 'big\\t-\\t%s\\t100\\t200\\t%d\\t300\\t400\\t1000\\t2000\\t1\\n'\n", victim, size) +
+		"} > \"$out\"\n" +
+		"printf 'plan hazir'\n"
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestCreatePlanFilteredFlow(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+
+	dir := t.TempDir()
+	victim := writeVictim(t, dir, "aday.bin", 1234)
+	app := &App{scriptPath: writePlanStub(t, victim, 1234)}
+
+	if _, err := app.CreatePlanFiltered([]string{"apt"}, nil); err == nil ||
+		!strings.Contains(err.Error(), "Plan yalnızca dosya adımlarını kapsar") {
+		t.Fatalf("yalnızca sistem adımı reddedilmeliydi, gelen: %v", err)
+	}
+	if _, err := (&App{}).CreatePlanFiltered([]string{"big"}, nil); !errors.Is(err, errScriptMissing) {
+		t.Fatalf("betik yokken errScriptMissing bekleniyordu, gelen: %v", err)
+	}
+
+	info, err := app.CreatePlanFiltered([]string{"apt", "big"}, nil)
+	if err != nil {
+		t.Fatalf("CreatePlanFiltered hata verdi: %v", err)
+	}
+	if info.FileCount != 1 || info.TotalBytes != 1234 {
+		t.Errorf("plan özeti yanlış: %+v", info)
+	}
+	if app.planPath == "" {
+		t.Fatal("plan yolu kaydedilmeliydi")
+	}
+	if _, err := os.Stat(app.planPath); err != nil {
+		t.Fatalf("plan dosyası bulunamadı: %v", err)
+	}
+
+	pending, err := app.PendingPlan()
+	if err != nil || pending.FileCount != 1 {
+		t.Errorf("bekleyen plan yanlış: %+v err=%v", pending, err)
+	}
+
+	planDirPath := filepath.Dir(app.planPath)
+	app.DiscardPlan()
+	if app.planPath != "" {
+		t.Error("DiscardPlan sonrası planPath boş olmalıydı")
+	}
+	if _, err := os.Stat(planDirPath); !os.IsNotExist(err) {
+		t.Errorf("DiscardPlan plan dizinini kaldırmalıydı, stat err=%v", err)
+	}
+}
+
+func TestPendingPlanNoneAndVanished(t *testing.T) {
+	info, err := (&App{}).PendingPlan()
+	if err != nil || info.FileCount != 0 {
+		t.Errorf("plansız başlangıç boş dönmeliydi: %+v err=%v", info, err)
+	}
+
+	app := &App{planPath: filepath.Join(t.TempDir(), "alt", "plan.tsv")}
+	if _, err := app.PendingPlan(); err == nil {
+		t.Fatal("silinmiş plan dosyası hata vermeliydi")
+	}
+	if app.planPath != "" {
+		t.Error("kaybolan plan sonrası planPath temizlenmeliydi")
+	}
+}
+
+func TestApplyPlanWithoutPlan(t *testing.T) {
+	if _, err := (&App{}).ApplyPlan(); err == nil ||
+		!strings.Contains(err.Error(), "Önce plan oluşturun") {
+		t.Errorf("plansız ApplyPlan reddedilmeliydi, gelen: %v", err)
+	}
+}
+
+func TestStepsAndCategoriesSanity(t *testing.T) {
+	app := &App{}
+	cats := app.GetCategories()
+	if len(cats) != 5 {
+		t.Fatalf("5 kategori bekleniyordu, gelen: %d", len(cats))
+	}
+	seen := map[string]bool{}
+	for _, c := range cats {
+		if c.ID == "" || c.Label == "" || seen[c.ID] {
+			t.Errorf("kategori bozuk/tekrarlı: %+v", c)
+		}
+		seen[c.ID] = true
+	}
+
+	steps := app.GetAvailableSteps()
+	if len(steps) != 9 {
+		t.Fatalf("9 adım bekleniyordu, gelen: %d", len(steps))
+	}
+	seen = map[string]bool{}
+	for _, s := range steps {
+		if s.ID == "" || s.Label == "" || seen[s.ID] {
+			t.Errorf("adım bozuk/tekrarlı: %+v", s)
+		}
+		seen[s.ID] = true
+	}
+	for _, id := range planSteps {
+		if !seen[id] || !isPlanStep(id) {
+			t.Errorf("plan adımı listede olmalıydı: %s", id)
+		}
+	}
+	if isPlanStep("apt") || isPlanStep("") {
+		t.Error("yalnızca dup/big plan adımıdır")
+	}
+}

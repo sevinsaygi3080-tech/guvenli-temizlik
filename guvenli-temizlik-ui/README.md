@@ -22,17 +22,21 @@ Mevcut `guvenli-temizlik.sh` betiğini modern bir masaüstü uygulamasına dön�
 
 ```bash
 cd guvenli-temizlik-ui
-wails dev
+wails dev -tags webkit2_41
 ```
+
+(webkit2gtk 4.1-only dağıtımlarda `-tags webkit2_41` gerekir; aşağıdaki Derleme notuna bakın.)
 
 ## Derleme
 
 ```bash
 cd guvenli-temizlik-ui
-wails build
+wails build -tags webkit2_41
 ```
 
 Çıktı: `build/bin/guvenli-temizlik-ui`
+
+Not: `-tags webkit2_41`, dağıtım yalnızca webkit2gtk 4.1'i sunuyorsa (örn. Debian trixie) gereklidir; yalnız 4.0 bulunan sistemlerde etiketsiz `wails build` çalışır.
 
 ## Proje yapısı
 

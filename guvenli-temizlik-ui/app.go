@@ -136,7 +136,7 @@ func (a *App) GetAvailableSteps() []StepInfo {
 		{ID: "journal", Label: "14 günden eski systemd günlükleri"},
 		{ID: "tmpfiles", Label: "Süresi dolmuş geçici dosyalar"},
 		{ID: "npm", Label: "NPM indirme önbelleği"},
-		{ID: "docker", Label: "Docker build cache (7 günden eski)"},
+		{ID: "docker", Label: "Docker kullanılmayan imajlar ve build cache"},
 		{ID: "pip", Label: "pip ve uv paket önbellekleri"},
 		{ID: "pycache", Label: "Python __pycache__ dizinleri"},
 		{ID: "dup", Label: "Birebir aynı dosyalar"},
@@ -253,6 +253,85 @@ type ScanInfo struct {
 	Output     string      `json:"output"`
 }
 
+// InventoryDir is one level-1 directory total from the persistent inventory:
+// how much disk space the tracked files under it take, and how that changed
+// since the previous snapshot.
+type InventoryDir struct {
+	Path           string `json:"path"`
+	DiskBytes      int64  `json:"diskBytes"`
+	Bytes          int64  `json:"bytes"`
+	Count          int    `json:"count"`
+	DeltaDiskBytes *int64 `json:"deltaDiskBytes"`
+	PrevDiskBytes  int64  `json:"prevDiskBytes"`
+}
+
+// InventoryFile is one large tracked file with its age, category and the
+// inventory labels (korumali/cache/eski/sparse). Labels are informational:
+// deletion still goes through the big/dup plan flow.
+type InventoryFile struct {
+	Path           string   `json:"path"`
+	Bytes          int64    `json:"bytes"`
+	DiskBytes      int64    `json:"diskBytes"`
+	AgeDays        int64    `json:"ageDays"`
+	Category       string   `json:"category"`
+	Labels         []string `json:"labels"`
+	DeltaDiskBytes *int64   `json:"deltaDiskBytes"`
+}
+
+// InventoryChanges summarises the diff against the previous snapshot.
+type InventoryChanges struct {
+	HasPrevious      bool   `json:"hasPrevious"`
+	DeltaDiskBytes   *int64 `json:"deltaDiskBytes"`
+	NewCount         int    `json:"newCount"`
+	DisappearedCount int    `json:"disappearedCount"`
+	MovedCount       int    `json:"movedCount"`
+	GrownCount       int    `json:"grownCount"`
+	ShrunkCount      int    `json:"shrunkCount"`
+	UnchangedCount   int    `json:"unchangedCount"`
+}
+
+// InventoryPoint is one archived snapshot in the growth trend: when it was
+// taken and the tracked-files disk total at that time.
+type InventoryPoint struct {
+	CreatedEpoch   int64 `json:"createdEpoch"`
+	TotalDiskBytes int64 `json:"totalDiskBytes"`
+	Complete       bool  `json:"complete"`
+}
+
+// InventoryFS is the home filesystem's totals from statvfs.
+type InventoryFS struct {
+	TotalBytes     int64 `json:"totalBytes"`
+	AvailableBytes int64 `json:"availableBytes"`
+	UsedBytes      int64 `json:"usedBytes"`
+}
+
+// InventoryOpenDeleted is one unlinked-but-open file holding space.
+type InventoryOpenDeleted struct {
+	Path      string `json:"path"`
+	SizeBytes int64  `json:"sizeBytes"`
+	PID       string `json:"pid"`
+	Command   string `json:"command"`
+}
+
+// InventoryInfo is the persistent space-tracking report (--envanter):
+// directory rollups, largest files and growth since the last snapshot.
+// The scan writes only its own state file; nothing is deleted.
+type InventoryInfo struct {
+	Complete           bool                   `json:"complete"`
+	PreviousSnapshot   bool                   `json:"previousSnapshot"`
+	TrackedFiles       int                    `json:"trackedFiles"`
+	TotalDiskBytes     int64                  `json:"totalDiskBytes"`
+	TotalApparentBytes int64                  `json:"totalApparentBytes"`
+	Dirs               []InventoryDir         `json:"dirs"`
+	TopFiles           []InventoryFile        `json:"topFiles"`
+	Changes            InventoryChanges       `json:"changes"`
+	History            []InventoryPoint       `json:"history"`
+	Filesystem         *InventoryFS           `json:"filesystem"`
+	OpenDeleted        []InventoryOpenDeleted `json:"openDeleted"`
+	OpenDeletedBytes   int64                  `json:"openDeletedBytes"`
+	Output             string                 `json:"output"`
+}
+
 // CreatePlan writes a plan for the selected file steps; nothing is deleted.
 // The plan is kept in a private temporary directory until it is applied or
 // replaced.
@@ -345,10 +424,23 @@ func (a *App) ExcludePlanPaths(excluded []string) (PlanInfo, error) {
 	w := bufio.NewWriter(tmp)
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
-		fields := strings.Split(sc.Text(), "\t")
-		if len(fields) >= 11 && !ex[fields[2]] {
-			w.WriteString(sc.Text() + "\n")
+		line := sc.Text()
+		fields := strings.Split(line, "\t")
+		// Candidate lines have 11+ fields. Shorter lines are the plan header
+		// (comment, home, created), which --apply requires: keep them as-is
+		// or the rewritten plan would be rejected as invalid.
+		if len(fields) < 11 {
+			w.WriteString(line + "\n")
+			continue
 		}
+		if !ex[fields[2]] {
+			w.WriteString(line + "\n")
+		}
+	}
+	if err := sc.Err(); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return PlanInfo{}, err
 	}
 	if err := w.Flush(); err != nil {
 		tmp.Close()
@@ -447,6 +539,143 @@ func (a *App) ScanBloat() (ScanInfo, error) {
 		return ScanInfo{Output: out}, fmt.Errorf("tarama raporu çözümlenemedi: %v", err)
 	}
 	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out}, nil
+}
+
+// ScanInventory runs the persistent inventory (--envanter) and returns the
+// directory rollups and largest files. The script diffs against its previous
+// snapshot under the state directory; no file is deleted, moved or changed.
+func (a *App) ScanInventory() (InventoryInfo, error) {
+	if a.scriptPath == "" {
+		return InventoryInfo{}, errScriptMissing
+	}
+
+	tmp, err := os.CreateTemp("", "guvenli-temizlik-envanter-*.json")
+	if err != nil {
+		return InventoryInfo{}, fmt.Errorf("envanter raporu için geçici dosya oluşturulamadı: %v", err)
+	}
+	reportPath := tmp.Name()
+	tmp.Close()
+	defer os.Remove(reportPath)
+
+	out, err := a.runScript("--envanter", "--json", reportPath)
+	if err != nil {
+		return InventoryInfo{Output: out}, err
+	}
+
+	data, err := os.ReadFile(reportPath)
+	if err != nil {
+		return InventoryInfo{Output: out}, fmt.Errorf("envanter raporu okunamadı: %v", err)
+	}
+	// Field names below are the script's JSON schema (snake_case); the
+	// exported structs above use camelCase for the frontend.
+	var report struct {
+		Complete           bool  `json:"complete"`
+		PreviousSnapshot   bool  `json:"previous_snapshot"`
+		TrackedFiles       int   `json:"tracked_files"`
+		TotalDiskBytes     int64 `json:"total_disk_bytes"`
+		TotalApparentBytes int64 `json:"total_apparent_bytes"`
+		DirsLevel1         []struct {
+			Path           string `json:"path"`
+			DiskBytes      int64  `json:"disk_bytes"`
+			Bytes          int64  `json:"bytes"`
+			Count          int    `json:"count"`
+			DeltaDiskBytes *int64 `json:"delta_disk_bytes"`
+			PrevDiskBytes  int64  `json:"prev_disk_bytes"`
+		} `json:"dirs_level1"`
+		TopFiles []struct {
+			Path           string   `json:"path"`
+			Bytes          int64    `json:"bytes"`
+			DiskBytes      int64    `json:"disk_bytes"`
+			AgeDays        int64    `json:"age_days"`
+			Category       string   `json:"category"`
+			Labels         []string `json:"labels"`
+			DeltaDiskBytes *int64   `json:"delta_disk_bytes"`
+		} `json:"top_files"`
+		Filesystem *struct {
+			TotalBytes     int64 `json:"total_bytes"`
+			AvailableBytes int64 `json:"available_bytes"`
+			UsedBytes      int64 `json:"used_bytes"`
+		} `json:"filesystem"`
+		OpenDeleted struct {
+			TotalBytes int64 `json:"total_bytes"`
+			Files      []struct {
+				Path      string `json:"path"`
+				SizeBytes int64  `json:"size_bytes"`
+				PID       string `json:"pid"`
+				Command   string `json:"command"`
+			} `json:"files"`
+		} `json:"open_deleted"`
+		History []struct {
+			CreatedEpoch   int64 `json:"created_epoch"`
+			TotalDiskBytes int64 `json:"total_disk_bytes"`
+			Complete       bool  `json:"complete"`
+		} `json:"history"`
+		Changes struct {
+			HasPrevious      bool   `json:"has_previous"`
+			DeltaDiskBytes   *int64 `json:"delta_disk_bytes"`
+			NewCount         int    `json:"new_count"`
+			DisappearedCount int    `json:"disappeared_count"`
+			MovedCount       int    `json:"moved_count"`
+			GrownCount       int    `json:"grown_count"`
+			ShrunkCount      int    `json:"shrunk_count"`
+			UnchangedCount   int    `json:"unchanged_count"`
+		} `json:"changes"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		return InventoryInfo{Output: out}, fmt.Errorf("envanter raporu çözümlenemedi: %v", err)
+	}
+	info := InventoryInfo{
+		Complete:           report.Complete,
+		PreviousSnapshot:   report.PreviousSnapshot,
+		TrackedFiles:       report.TrackedFiles,
+		TotalDiskBytes:     report.TotalDiskBytes,
+		TotalApparentBytes: report.TotalApparentBytes,
+		Output:             out,
+		Changes: InventoryChanges{
+			HasPrevious:      report.Changes.HasPrevious,
+			DeltaDiskBytes:   report.Changes.DeltaDiskBytes,
+			NewCount:         report.Changes.NewCount,
+			DisappearedCount: report.Changes.DisappearedCount,
+			MovedCount:       report.Changes.MovedCount,
+			GrownCount:       report.Changes.GrownCount,
+			ShrunkCount:      report.Changes.ShrunkCount,
+			UnchangedCount:   report.Changes.UnchangedCount,
+		},
+	}
+	for _, d := range report.DirsLevel1 {
+		info.Dirs = append(info.Dirs, InventoryDir{
+			Path: d.Path, DiskBytes: d.DiskBytes, Bytes: d.Bytes,
+			Count: d.Count, DeltaDiskBytes: d.DeltaDiskBytes,
+			PrevDiskBytes: d.PrevDiskBytes,
+		})
+	}
+	if report.Filesystem != nil {
+		info.Filesystem = &InventoryFS{
+			TotalBytes:     report.Filesystem.TotalBytes,
+			AvailableBytes: report.Filesystem.AvailableBytes,
+			UsedBytes:      report.Filesystem.UsedBytes,
+		}
+	}
+	info.OpenDeletedBytes = report.OpenDeleted.TotalBytes
+	for _, f := range report.OpenDeleted.Files {
+		info.OpenDeleted = append(info.OpenDeleted, InventoryOpenDeleted{
+			Path: f.Path, SizeBytes: f.SizeBytes, PID: f.PID, Command: f.Command,
+		})
+	}
+	for _, p := range report.History {
+		info.History = append(info.History, InventoryPoint{
+			CreatedEpoch: p.CreatedEpoch, TotalDiskBytes: p.TotalDiskBytes,
+			Complete: p.Complete,
+		})
+	}
+	for _, f := range report.TopFiles {
+		info.TopFiles = append(info.TopFiles, InventoryFile{
+			Path: f.Path, Bytes: f.Bytes, DiskBytes: f.DiskBytes,
+			AgeDays: f.AgeDays, Category: f.Category, Labels: f.Labels,
+			DeltaDiskBytes: f.DeltaDiskBytes,
+		})
+	}
+	return info, nil
 }
 
 func (a *App) discardPlan() {

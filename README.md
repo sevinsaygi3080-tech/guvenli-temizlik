@@ -20,13 +20,15 @@ eden test betikleri.
 - `guvenli-temizlik.sh` — ana temizlik betiği.
 - `guvenli-temizlik-safe-delete.py` — ev dizinindeki dosyaları güvenli biçimde
   (yeniden doğrulayarak) silen Python yardımcı.
+- `guvenli-temizlik-envanter.py` — `--envanter` akıllı takibinin ölçüm/fark
+  yardımcısı (ana betikle aynı dizinde olmalı).
 - `guvenli-temizlik-test.sh` — ana betiğin birim/entegrasyon testleri.
 - `guvenli-temizlik-docker-test.sh` — Docker ölçüm fonksiyonunun fixture testleri.
 
 ## Kullanım
 
 ```bash
-./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--ayarlar] [--dogrula] [--devam] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
+./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--envanter] [--ayarlar] [--dogrula] [--devam] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
 ```
 
 - `--dry-run` — hiçbir şey silinmez, tahmini kazanç raporlanır.
@@ -35,7 +37,10 @@ eden test betikleri.
 - `--min BOYUT` — yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. `100M`, `512k`, `1048576`).
 - `--sadece ADIMLAR` — yalnızca bu adımlar çalışır (virgül ya da boşlukla).
 - `--atla ADIMLAR` — bu adımlar atlanır.
-- `--json DOSYA` — kuru çalıştırmada makinece okunabilir JSON raporu yazar.
+- `--envanter` — ev dizininde eşik üstü dosyaları kalıcı durum dosyasıyla izler:
+  dizin toplamları, yaş, önceki görüntüye göre büyüme. Hiçbir dosya silinmez;
+  yalnızca kendi durum dosyası yazılır (ayrıntı: "Akıllı takip" bölümü).
+- `--json DOSYA` — `--dry-run`, `--kesif` ve `--envanter` için makinece okunabilir JSON raporu yazar.
 - `--ayarlar` — ayarlar ekranını açar: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar.
 - `--dogrula`, `--validate` — yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz.
 - `--devam` — kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası).
@@ -55,7 +60,7 @@ Adım adları: `apt`, `journal`, `tmpfiles`, `npm`, `docker`, `pip`, `pycache`,
 `dup`, `big`.
 
 Etkileşimli mod onayları stdin'den okunur ve bir uçbirim (TTY) ister; `--dry-run`,
-`--plan`, `--apply` ve `--geri-al` TTY istemez.
+`--plan`, `--apply`, `--geri-al` ve `--envanter` TTY istemez.
 
 ## Birebir aynı dosyalar (dup)
 
@@ -163,10 +168,75 @@ dizini `HOME` altındaysa taramaya dahil edilmez. Sistem önbellekleri (apt,
 journal, tmpfiles, npm, docker, pip, pycache) çöp kutusuna alınmaz; bunlar
 yeniden üretilebilir olduğundan kalıcı silinir.
 
+## Akıllı takip (--envanter)
+
+`big`/`dup` yalnız silme adaylarını görür: gizli dizinler, korunan yollar,
+10 MB altı dosyalar ve 5 derinlikten ötesi tarama dışıdır; her çalıştırma
+sıfırdan başlar. Alanın gerçekten nerede şiştiğini, neyin büyüdüğünü ve neyin
+yıllardır el değmeden durduğunu görmek için `--envanter` bu daraltmaların
+hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
+
+```bash
+./guvenli-temizlik.sh --envanter                 # ilk görüntü (temel)
+# ... zaman geçer, dosyalar büyür/silinir ...
+./guvenli-temizlik.sh --envanter --json rapor.json  # fark + makinece rapor
+```
+
+- **Kapsam**: HOME altındaki her düzenli dosya (gizli dizinler ve korunan
+  yollar dahil — ölçülürler ama "korumali" etiketlenir, silme adayı yapılmazlar).
+  Sembolik bağlantılar izlenmez. Sekme/satır sonu içeren adlar TSV durum
+  dosyasında saklanamadığı için atlanır ve sayısı raporlanır.
+- **Boyut**: diskteki gerçek alan (`st_blocks × 512`) sıralama ve toplamların
+  esasidir; görünür boyut ayrı gösterilir. Seyrek (sparse) dosyalar
+  "sparse" etiketlenir — görünür boyuttaki fark gerçek kazanç değildir.
+  Aynı inode'a işaret eden sert bağlantı yolları toplamda bir kez sayılır.
+- **Önceki görüntü farkı**: sonraki çalıştırmalar yeni/büyüyen/küçülen/
+  taşınan (yol değişmiş, inode aynı)/kaybolan dosyaları ve dizin bazında
+  disk farkını raporlar. Durum dosyası eski bir HOME'a aitse fark üretilmez.
+- **Durum dosyası**: `$XDG_STATE_HOME/guvenli-temizlik/envanter.tsv`
+  (0600 izinli, atomik yazılır). Birinci sütun yoldur; alt dizin detayı için
+  dosyayı yola göre süzebilirsiniz. Silmek isterseniz bu dosyayı elle değil,
+  `big`/`dup` adımlarını kullanın (öneriler envanterden değil, güvenli
+  silme akışından gelir).
+- **Süre**: tarama `SCAN_TIMEOUT` saniyeyle sınırlıdır; aşılırsa kısmi
+  görüntü "KISMİ" uyarısıyla saklanır, sessizce tam sayılmaz. Büyük ev
+  dizinlerinde `SCAN_TIMEOUT` yükseltin.
+- **Eşik/limit**: `ENVANTER_MIN_BYTES` (varsayılan 1048576; altındaki dosyalar
+  tek tek izlenmez ama dizin toplamlarına ve "eşik altı" özetine girer, bu
+  yüzden binlerce küçük dosyanın şişmesi de görünür) ve `ENVANTER_LIMIT`
+  (varsayılan 20; üst liste satır sayısı).
+- **Dosya sistemi farkı**: rapor evi içeren dosya sisteminin doluluğunu da
+  gösterir. FS dolumu, izlenen tüm dosyaların büyümesini belirgin biçimde
+  (≥512 MiB) aşıyorsa "izsiz büyüme" uyarısı verir: fark ev dışındaki
+  dizinlerde, dosya sisteminde ya da silinmiş-açık dosyalarda demektir.
+- **Silinmiş-açık dosyalar**: `lsof` varsa, yolu silinmiş ama süreci hâlâ
+  açık tuttuğu için alanı bırakılmamış dosyalar (pid/komutlarıyla) listelenir;
+  sahipleri kapanınca alan kendiliğinden boşalır. `lsof` yoksa ya da hata
+  verirse bu bölüm atlandığını söyler.
+- **Büyüme uyarısı**: `ENVANTER_ALERT_BYTES` (varsayılan 0 = kapalı) bayt
+  büyümeyi aşarsa rapor DİKKAT satırı basar ve JSON'da `changes.alert`
+  işaretlenir; çıkış kodu değişmez (zamanlayıcıyı kırmaz).
+- **Zamanlama**: `systemd/` altındaki kullanıcı birimleriyle haftalık
+  otomatik takip kurulabilir:
+
+  ```bash
+  cp systemd/guvenli-temizlik-envanter.{service,timer} ~/.config/systemd/user/
+  systemctl --user daemon-reload && systemctl --user enable --now guvenli-temizlik-envanter.timer
+  ```
+
+- **Geçmiş eğilimi**: her çalıştırma önceki görüntüyü durum dosyasının
+  yanındaki `arsiv/` dizinine tarihli kopya olarak saklar (`ENVANTER_HISTORY`,
+  varsayılan 30 görüntü, 0 = kapalı). Rapor ilk→son toplam farkını ve dönem
+  içinde en çok büyüyen üst dizinleri gösterir; `--json` çıktısında
+  `history` ve `period_growth` alanları vardır.
+- HOME dışı bilinen şişme noktaları (`/var`, Docker, journal…) bu modda
+  değil, `--kesif` raporundadır.
+
 ## Güvenlik
 
 - Tarayıcı profillerine, şifrelere, çerezlere, oturumlara ve tarayıcı verilerine
-  dokunmaz; proje dosyaları, Docker imajları ve sanal ortamlar korunur.
+  dokunmaz; proje dosyaları, konteynere bağlı Docker imajları, volume'lar ve
+  sanal ortamlar korunur.
 - `HOME` boş, göreli, kök (`/`) ya da var olmayan bir dizin ise betik durur.
 - `HOME` sondaki `/` karakteri normalleştirilir.
 - sudo gerektiren adımlar (`apt`, `journal`, `tmpfiles`) sudo yoksa açık bir
@@ -193,6 +263,10 @@ yeniden üretilebilir olduğundan kalıcı silinir.
   yol/kalıp (boşluk/virgülle ayrılmış); ev dizinine göreli ya da mutlak yol
   olabilir (`~` desteklenir). `/` içeren tokenlar yol kalıbı (`-path`),
   içermeyenler dosya adı (`-name`) olarak uygulanır (ör. `HARIC="*.log,/tmp"`).
+- `ENVANTER_MIN_BYTES` — `--envanter` takip eşiği (varsayılan 1048576).
+- `ENVANTER_LIMIT` — `--envanter` üst liste satır sayısı (varsayılan 20; 1–10000).
+- `ENVANTER_HISTORY` — `--envanter` arşivinde saklanacak geçmiş görüntü sayısı (varsayılan 30; 0–365).
+- `ENVANTER_ALERT_BYTES` — `--envanter` büyüme uyarı eşiği (varsayılan 0 = kapalı).
 - `DUP_HASH` — duplicate tespitinde içerik hash'i stratejisi: `sample`
   (varsayılan; dosyanın başından ve sonundan 64 KiB) ya da `full` (tüm dosyanın
   SHA-256). `full` daha yavaştır ama daha kesindir.
@@ -214,7 +288,7 @@ döndürülür. Seçenekler de günlüğe yazılır.
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
 anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES,
-SCAN_DEPTH, SCAN_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, KORUNAN,
+SCAN_DEPTH, SCAN_TIMEOUT, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, KORUNAN,
 HARIC/EXCLUDE, DUP_HASH). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
 `HARIC` ve `EXCLUDE` yapılandırma anahtarları eşdeğerdir (ikisi de `HARIC`
 değişkenine yazılır). `DUP_HASH` yalnızca `sample` ya da `full` değerini alır.
@@ -233,6 +307,8 @@ mesajla çıkar.
 bash -n guvenli-temizlik.sh guvenli-temizlik-test.sh guvenli-temizlik-docker-test.sh
 bash ./guvenli-temizlik-test.sh
 bash ./guvenli-temizlik-docker-test.sh
+python3 tests/test_envanter.py
+python3 tests/test_category_and_safety.py
 ```
 
 `guvenli-temizlik-test.sh` önce üç betiği `shellcheck -S warning` ile denetler:
