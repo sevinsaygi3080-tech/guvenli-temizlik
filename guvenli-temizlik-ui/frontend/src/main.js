@@ -5,6 +5,7 @@ import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelSca
   ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
 import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
+import {createPackagesLoader} from './packages-loader.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
@@ -187,7 +188,6 @@ let availableCategories = [];
 let currentPlan = null;
 let excludedPaths = new Set();
 let busy = false;
-let packagesRetry = false;
 
 // Load and render steps, then restore a plan left by an interrupted apply.
 GetAvailableSteps()
@@ -222,7 +222,6 @@ GetCategories()
 loadProfile();
 loadKesifAyarlar();
 LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
-loadPackages();
 
 function isPlanStepId(id) {
   return PLAN_STEPS.includes(id);
@@ -414,6 +413,7 @@ function setBusy(value) {
     if (b) b.disabled = value;
   }
   syncApply();
+  if (!value) packagesLoader?.idle();
 }
 
 // Result cards live in their tab panels (plan → temizlik, inv → envanter,
@@ -1030,30 +1030,29 @@ async function addAppImagesToPlan(paths, emptyMsg) {
   } finally { setBusy(false); }
 }
 
-function loadPackages() {
-  if (busy) {
-    // Başka betik işlemi sürerken paket taraması başlatılmaz (betik kilidi
-    // zaten tek süreç çalıştırır); iş bitince bir kez yeniden denenir.
-    packagesRetry = true;
-    return;
-  }
-  setBusy(true);
-  showStatus("Paketler taranıyor…", "running");
-  ScanPackages().then((data) => {
+const packagesLoader = createPackagesLoader({
+  isBusy: () => busy,
+  setBusy,
+  scan: ScanPackages,
+  onStart: () => showStatus("Paketler taranıyor…", "running"),
+  onSuccess: (data) => {
     renderPackages(data);
     showStatus("Hazır");
-  }).catch((err) => {
+  },
+  onError: (err) => {
     console.error(err);
     packagesEl.innerHTML = '<div class="result-empty">Paket taraması yapılamadı.</div>';
     showStatus("Paket taraması yapılamadı (Paketler sekmesine bakın).", "error");
-  }).finally(() => {
-    setBusy(false);
-    if (packagesRetry) {
-      packagesRetry = false;
-      loadPackages();
-    }
-  });
+  },
+});
+
+function loadPackages() {
+  // Başka betik işlemi sürerken istek kuyruğa girer; setBusy(false)
+  // sonrasında loader bir kez güvenle çalıştırır.
+  packagesLoader.load();
 }
+
+loadPackages();
 
 // Çalışan sistemin tanıma kartı: profil açılışta bir kez okunur.
 function renderProfile(p) {
