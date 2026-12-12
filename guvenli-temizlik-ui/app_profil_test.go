@@ -125,6 +125,39 @@ func TestLastInventoryFromStateFile(t *testing.T) {
 	}
 }
 
+func TestLastInventoryAttachesEarlierArchive(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	stateDir := filepath.Join(dir, "guvenli-temizlik")
+	arsivDir := filepath.Join(stateDir, "arsiv")
+	if err := os.MkdirAll(arsivDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	row := "/a.bin\t1000\t512\t1700000000\t1700000000\t1\t2\t1\tfoo\t1\n"
+	current := "# envanter v1\n# created\t1700001000\n# complete\t1\n" + row + row
+	older := "# envanter v1\n# created\t1700000000\n# complete\t1\n" + row
+	newer := "# envanter v1\n# created\t1700002000\n# complete\t1\n" + row + row + row
+	if err := os.WriteFile(filepath.Join(stateDir, "envanter.tsv"), []byte(current), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(arsivDir, "envanter-001700000000.tsv"), []byte(older), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(arsivDir, "envanter-001700002000.tsv"), []byte(newer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rem, err := (&App{}).LastInventory()
+	if err != nil {
+		t.Fatalf("LastInventory hata verdi: %v", err)
+	}
+	if !rem.HasEarlierRecord || rem.PrevCreatedEpoch != 1700000000 || rem.PrevTrackedFiles != 1 || rem.PrevTotalDiskBytes != 512 {
+		t.Fatalf("önceki arşiv kaydı yanlış bağlandı: %+v", rem)
+	}
+	if rem.TrackedFiles != 2 || rem.TotalDiskBytes != 1024 {
+		t.Fatalf("güncel kayıt yanlış: %+v", rem)
+	}
+}
+
 func TestLastInventoryMissingStateFile(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	rem, err := (&App{}).LastInventory()

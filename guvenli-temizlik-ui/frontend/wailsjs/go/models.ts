@@ -407,6 +407,10 @@ export namespace main {
 	    totalApparentBytes: number;
 	    filesystem?: InventoryFS;
 	    dirs: InventoryDir[];
+	    hasEarlierRecord: boolean;
+	    prevCreatedEpoch: number;
+	    prevTrackedFiles: number;
+	    prevTotalDiskBytes: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new RememberedInventory(source);
@@ -422,6 +426,10 @@ export namespace main {
 	        this.totalApparentBytes = source["totalApparentBytes"];
 	        this.filesystem = this.convertValues(source["filesystem"], InventoryFS);
 	        this.dirs = this.convertValues(source["dirs"], InventoryDir);
+	        this.hasEarlierRecord = source["hasEarlierRecord"];
+	        this.prevCreatedEpoch = source["prevCreatedEpoch"];
+	        this.prevTrackedFiles = source["prevTrackedFiles"];
+	        this.prevTotalDiskBytes = source["prevTotalDiskBytes"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -493,11 +501,11 @@ export namespace main {
 	    startTimestamp: string;
 	    exitTimestamp: string;
 	    nextElapseTimestamp: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ScheduledTask(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -518,18 +526,18 @@ export namespace main {
 	    available: boolean;
 	    message: string;
 	    tasks: ScheduledTask[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ScheduledTasks(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.available = source["available"];
 	        this.message = source["message"];
 	        this.tasks = this.convertValues(source["tasks"], ScheduledTask);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;

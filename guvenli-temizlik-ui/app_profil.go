@@ -276,6 +276,13 @@ type RememberedInventory struct {
 	TotalApparentBytes int64          `json:"totalApparentBytes"`
 	Filesystem         *InventoryFS   `json:"filesystem"`
 	Dirs               []InventoryDir `json:"dirs"`
+	// EarlierRecord, when present, is the newest archived snapshot before
+	// this one, so the startup card can show the change since then without
+	// rescanning.
+	HasEarlierRecord   bool  `json:"hasEarlierRecord"`
+	PrevCreatedEpoch   int64 `json:"prevCreatedEpoch"`
+	PrevTrackedFiles   int   `json:"prevTrackedFiles"`
+	PrevTotalDiskBytes int64 `json:"prevTotalDiskBytes"`
 }
 
 // inventoryStatePath mirrors the script's state location:
@@ -349,7 +356,8 @@ func parseInventoryState(text string) RememberedInventory {
 
 // LastInventory returns the remembered inventory from the state file the
 // script maintains. A missing state file is not an error: it simply means
-// no inventory has been taken yet.
+// no inventory has been taken yet. When the script's archive holds an older
+// snapshot, its totals are attached for a since-last-time delta.
 func (a *App) LastInventory() (RememberedInventory, error) {
 	path := inventoryStatePath()
 	if path == "" {
@@ -359,5 +367,46 @@ func (a *App) LastInventory() (RememberedInventory, error) {
 	if err != nil {
 		return RememberedInventory{}, nil
 	}
-	return parseInventoryState(string(data)), nil
+	rem := parseInventoryState(string(data))
+	if prevPath, ok := earlierInventoryArchive(filepath.Join(filepath.Dir(path), "arsiv"), rem.CreatedEpoch); ok {
+		if prevData, err := os.ReadFile(prevPath); err == nil {
+			prev := parseInventoryState(string(prevData))
+			if prev.HasPrevious {
+				rem.HasEarlierRecord = true
+				rem.PrevCreatedEpoch = prev.CreatedEpoch
+				rem.PrevTrackedFiles = prev.TrackedFiles
+				rem.PrevTotalDiskBytes = prev.TotalDiskBytes
+			}
+		}
+	}
+	return rem, nil
+}
+
+// earlierInventoryArchive returns the newest envanter-<epoch>.tsv in dir
+// whose epoch is before beforeEpoch (or the newest overall when that is 0).
+func earlierInventoryArchive(dir string, beforeEpoch int64) (string, bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", false
+	}
+	bestEpoch := int64(-1)
+	bestPath := ""
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, "envanter-") || !strings.HasSuffix(name, ".tsv") {
+			continue
+		}
+		epoch, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(name, "envanter-"), ".tsv"), 10, 64)
+		if err != nil {
+			continue
+		}
+		if beforeEpoch > 0 && epoch >= beforeEpoch {
+			continue
+		}
+		if epoch > bestEpoch {
+			bestEpoch = epoch
+			bestPath = filepath.Join(dir, name)
+		}
+	}
+	return bestPath, bestPath != ""
 }

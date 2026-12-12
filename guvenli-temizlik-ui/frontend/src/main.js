@@ -1199,6 +1199,15 @@ function renderRemembered(rem) {
   if (rem.filesystem && rem.filesystem.availableBytes) {
     chips.push(`<span class="stat">boş alan <b>${formatBytes(rem.filesystem.availableBytes)}</b></span>`);
   }
+  if (rem.hasEarlierRecord) {
+    const d = signedDelta((rem.totalDiskBytes || 0) - (rem.prevTotalDiskBytes || 0));
+    const prevWhen = rem.prevCreatedEpoch > 0
+      ? new Date(rem.prevCreatedEpoch * 1000).toLocaleDateString('tr-TR') : '';
+    const fileDelta = (rem.trackedFiles || 0) - (rem.prevTrackedFiles || 0);
+    const fileText = fileDelta === 0 ? 'dosya sayısı aynı'
+      : `${fileDelta > 0 ? '+' : ''}${fileDelta} dosya`;
+    chips.push(`<span class="stat" title="Önceki kayıt: ${escapeHTML(prevWhen)} · ${escapeHTML(fileText)}">önceki ölçüme göre <span class="${d.kind}">${d.text}</span></span>`);
+  }
   if (!rem.complete) chips.push('<span class="stat warn">KISMİ kayıt</span>');
   const dirs = [...(rem.dirs || [])].sort((a, b) => (b.diskBytes || 0) - (a.diskBytes || 0)).slice(0, 5);
   const maxDir = Math.max(1, dirs[0]?.diskBytes || 0);
