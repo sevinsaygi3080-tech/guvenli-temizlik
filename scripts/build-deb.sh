@@ -14,7 +14,9 @@ out=${4:?çıktı .deb yolu gerekli}
 version=${raw_version#v}
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-[[ -x $ui_bin ]] || { echo "Arayüz ikilisi bulunamadı/çalıştırılamaz: $ui_bin" >&2; exit 1; }
+# İndirilen artefaktlar çalıştırma bitini korumaz; install -m0755 zaten
+# modu ayarladığından varlık denetimi yeterli.
+[[ -f $ui_bin ]] || { echo "Arayüz ikilisi bulunamadı: $ui_bin" >&2; exit 1; }
 [[ $arch == amd64 || $arch == arm64 ]] || { echo "desteklenmeyen mimari: $arch" >&2; exit 1; }
 [[ $version =~ ^[0-9][0-9A-Za-z.+:~-]*$ ]] || { echo "geçersiz sürüm: $raw_version" >&2; exit 1; }
 
