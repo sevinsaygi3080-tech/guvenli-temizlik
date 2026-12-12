@@ -124,6 +124,26 @@
 }
 
 .btn-retry:hover { background: rgba(146, 64, 14, 0.75); }
+/* Klavye odağı: tüm etkileşimli öğelerde görünür halka (varsayılan
+   WebKit odağı Wails penceresinde güvenilir görünmüyor). */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+/* Hareket azaltma tercihi: sonsuz nabız ve geçişler kapatılır. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 .btn-retry:focus-visible { outline: 2px solid #fbbf24; outline-offset: 1px; }
 
 .status-pill.running {

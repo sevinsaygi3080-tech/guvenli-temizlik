@@ -8,7 +8,7 @@ import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
-import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
+import {TAB_NAMES, isTabName, nextTabName, tabForCard} from './tabs.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
 const PLAN_STEPS = ['dup', 'big'];
@@ -493,6 +493,17 @@ function activateTab(name) {
 document.querySelector('.tabbar')?.addEventListener('click', (e) => {
   const tab = e.target.closest('.tab');
   if (tab && isTabName(tab.dataset.tab)) activateTab(tab.dataset.tab);
+});
+// Klavye: sekme çubuğundayken ok tuşları/Home/End hedef sekmeyi açar ve
+// odağı taşır (APG sekme deseni; otomatik etkinleştirme).
+document.querySelector('.tabbar')?.addEventListener('keydown', (e) => {
+  const tab = e.target.closest('.tab');
+  if (!tab || !isTabName(tab.dataset.tab)) return;
+  const next = nextTabName(tab.dataset.tab, e.key);
+  if (!next) return;
+  e.preventDefault();
+  activateTab(next);
+  document.querySelector(`.tab[data-tab="${next}"]`)?.focus();
 });
 
 // A changed selection makes the prepared plan stale: it must be rebuilt. The
