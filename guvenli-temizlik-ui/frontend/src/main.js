@@ -6,7 +6,7 @@ import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelSca
 import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
-import {isBusyError} from './operation-status.mjs';
+import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
@@ -26,7 +26,7 @@ document.querySelector('#app').innerHTML = `
         <div id="fs-text">Ev · ölçüm bekleniyor</div>
         <div class="fs-bar"><i id="fs-fill"></i></div>
       </div>
-      <div class="status-pill" id="statusPill" role="status" aria-live="polite" title="Hazır. Hiçbir dosya silinmez."><span class="dot"></span><span id="statusText">Hazır</span></div>
+      <div class="status-pill" id="statusPill" role="status" aria-live="polite" title="Hazır. Hiçbir dosya silinmez."><span class="dot"></span><span id="statusText">Hazır</span><button id="btn-retry" class="btn-retry" type="button" hidden>Yeniden dene</button></div>
     </header>
 
     <nav class="tabbar" role="tablist" aria-label="Bölümler">
@@ -149,6 +149,9 @@ document.querySelector('#app').innerHTML = `
 
 const statusPill = document.getElementById("statusPill");
 const statusTextEl = document.getElementById("statusText");
+const retryBtn = document.getElementById("btn-retry");
+const busyRetry = createBusyRetry();
+retryBtn.addEventListener('click', () => { busyRetry.retry(); });
 const outputEl = document.getElementById("output");
 const drawerEl = document.getElementById("drawer");
 const drawerHeadEl = document.getElementById("drawer-head");
@@ -296,10 +299,18 @@ function showStatus(text, kind = "") {
   statusTextEl.innerText = text;
   statusPill.className = kind ? `status-pill ${kind}` : "status-pill";
   statusPill.title = text;
+  if (kind !== "busy") retryBtn.hidden = true;
 }
 
 function showBusyStatus(text = "Meşgul: başka bir temizlik işlemi sürüyor. Kilit serbest kalınca yeniden deneyin.") {
   showStatus(text, "busy");
+  retryBtn.hidden = !busyRetry.pending;
+}
+
+// Kilit-meşguliyeti hatasında aynı kullanıcı işlemini tek tıkla tekrarlar;
+// işlem yine arayüz girişinden (onaylar dahil) çağrılır.
+function rememberRetry(fn) {
+  busyRetry.remember(fn);
 }
 
 function showRunFailure(error, fallback, busyMessage) {
@@ -646,6 +657,7 @@ btnPlan.onclick = async () => {
     return;
   }
 
+  rememberRetry(() => btnPlan.click());
   setBusy(true);
   currentPlan = null;
   removeCard('planCard');
@@ -679,6 +691,7 @@ btnApply.onclick = () => {
   if (currentPlan === null) {
     return;
   }
+  rememberRetry(() => btnApply.click());
   openConfirm();
 };
 
@@ -729,6 +742,7 @@ btnDryRun.onclick = async () => {
     return;
   }
 
+  rememberRetry(() => btnDryRun.click());
   setBusy(true);
   showStatus(`Dry-run çalışıyor (${selected.length} adım)... dosya silinmez`, "running");
   setOutput("Bekleyin...", 'dry-run', false);
@@ -835,6 +849,7 @@ function renderScan(scan) {
 // after the user confirms — the real step. System steps only; file steps go
 // through the plan/apply flow.
 async function runSpotClean(spot) {
+  rememberRetry(() => runSpotClean(spot));
   if (busy) {
     showBusyStatus();
     return;
@@ -959,7 +974,7 @@ function renderPackages(groups) {
       <p class="card-note">★ elle kurulmuş (apt-mark). Kaynak sınıflandırması apt politika tablosundan tahmin edilir; kaldırma bağımlılıkları apt ile çözer, sudo isteyebilir.</p>
     </div>`;
   packagesEl.querySelectorAll('.pkg-old-plan').forEach((btn) => {
-    btn.onclick = () => addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || []);
+    btn.onclick = () => { rememberRetry(() => document.getElementById('btn-pkg-plan')?.click()); addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || []); };
   });
 }
 
@@ -985,6 +1000,7 @@ packagesEl.addEventListener('click', async (e) => {
   if (btn.id === 'btn-pkg-sim') {
     const names = pkgChecked('apt');
     if (names.length === 0) { showStatus('Simülasyon için apt paketi seçin.', 'error'); return; }
+    rememberRetry(() => document.getElementById('btn-pkg-sim')?.click());
     setBusy(true);
     showStatus('Simülasyon çalışıyor... hiçbir şey silinmez', 'running');
     setOutput('Bekleyin...', 'paketler', false);
@@ -1004,6 +1020,7 @@ packagesEl.addEventListener('click', async (e) => {
       return;
     }
     disarmPkgRemove();
+    rememberRetry(() => document.getElementById('btn-pkg-remove')?.click());
     const aptNames = pkgChecked('apt');
     const snapNames = pkgChecked('snap');
     const flatNames = pkgChecked('flatpak');
@@ -1243,6 +1260,7 @@ function rememberedFromInfo(inv) {
 
 btnScan.onclick = async () => {
   activateTab('tarama');
+  rememberRetry(() => btnScan.click());
   setBusy(true);
   btnScanCancel.hidden = false;
   showStatus("Sistem taranıyor... hiçbir dosya silinmez", "running");
@@ -1433,6 +1451,7 @@ document.addEventListener('click', async (e) => {
   if (busy) { showBusyStatus(); return; }
   const paths = [...document.querySelectorAll('.inv-grow-check:checked')].map((cb) => cb.value);
   if (paths.length === 0) return;
+  rememberRetry(() => document.getElementById('btn-inv-plan')?.click());
   setBusy(true);
   currentPlan = null;
   removeCard('planCard');
@@ -1457,6 +1476,7 @@ document.addEventListener('click', async (e) => {
 
 btnInventory.onclick = async () => {
   activateTab('envanter');
+  rememberRetry(() => btnInventory.click());
   setBusy(true);
   btnInventoryCancel.hidden = false;
   showStatus("Envanter çıkarılıyor... hiçbir dosya silinmez", "running");
