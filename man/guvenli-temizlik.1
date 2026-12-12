@@ -75,5 +75,16 @@ seçim ve onayla yapılır.
 .TP
 .B \-\-json DOSYA
 \-\-dry\-run, \-\-kesif, \-\-envanter ve \-\-paketler için makinece okunabilir JSON raporu yazar.
+.SH ENVIRONMENT
+.TP
+.B XDG_CONFIG_HOME, XDG_STATE_HOME, XDG_CACHE_HOME
+Göreli değerler yoksayılır ve varsayılanlar kullanılır (~/.config,
+~/.local/state, ~/.cache); sondaki eğik çizgiler kırpılır.
+.TP
+.B TRASH_DIR
+Çöp kutusu kökü; mutlak yol olmalı, göreli değer açık hatayla reddedilir.
+.TP
+.B MIN_FILE_BYTES, BIG_LIST_LIMIT, SCAN_DEPTH, SCAN_TIMEOUT
+Tarama eşikleri ve sınırları; ayrıntı ve kalan değişkenler README'dedir.
 .SH SEE ALSO
 README.md

@@ -322,7 +322,11 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
 - `LOG_MAX_BYTES` — günlük döndürme eşiği (varsayılan 1048576).
 - `SCAN_TIMEOUT`, `SCAN_DEPTH` — tarama sınırları.
 - `TRASH_DIR` — `--cop-kutusu` verilmediğinde kullanılan varsayılan çöp kutusu
-  kökü (varsayılan `$XDG_STATE_HOME/guvenli-temizlik/cop-kutusu`).
+  kökü (varsayılan `$XDG_STATE_HOME/guvenli-temizlik/cop-kutusu`). Mutlak yol
+  olmalı; göreli değer açık hatayla reddedilir.
+- `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` — göreli değerler
+  yoksayılıp varsayılan (`~/.config`, `~/.local/state`, `~/.cache`)
+  kullanılır; sondaki eğik çizgiler kırpılır. Arayüz de aynı kuralı uygular.
 - `TRASH_RETENTION_DAYS` — çöp kutusu oturumlarının saklama süresi, gün
   (varsayılan 30; 1–3650).
 - `KORUNAN` — taramadan hariç tutulacak yollar (boşluk/virgülle ayrılmış);
@@ -410,8 +414,14 @@ kurulumda `guvenli-temizlik`, `guvenli-temizlik-envanter.py`,
 Arayüz tek pencerede sekmelidir: **Temizlik** (adımlar, kategoriler, plan),
 **Envanter** ve **Tarama** bölümleri üst barın altındaki sekme çubuğundan
 geçilir. Tarama sekmesi çalışan sistemin profilini (OS, çekirdek, CPU,
-RAM, diskler) anlık ölçümle gösterir. Envanter sekmesi, betiğin sakladığı
-son ölçümün özetini (`envanter.tsv`) tarama yapmadan hatırlatır; yeni ölçüm
+RAM, diskler) anlık ölçümle gösterir; altında zamanlanmış görevler kartı
+dört systemd kullanıcı zamanlayıcısının (çöp kutusu, envanter, haftalık
+temizlik, keşif) kurulu/etkin durumunu, son çalışma sonucunu ve zamanını,
+sonraki tetiklemeyi gösterir — başarısız görevde son günlük satırlarıyla
+birlikte. Kart salt okunur bilgi verir, birimleri değiştirmez.
+Envanter sekmesi, betiğin sakladığı
+son ölçümün özetini (`envanter.tsv`) tarama yapmadan hatırlatır ve varsa
+önceki arşiv kaydına göre değişimi de gösterir; yeni ölçüm
 bu özeti günceller. Sonuç kartlarının ilgili bölümleri kart içinde alt
 sekmelidir (plan dosyaları; dizinler, büyük dosyalar, büyüyenler,
 silinmiş-açık). Çıktı günlüğü de sekmelidir: her işlemin çıktısı kendi
@@ -424,7 +434,7 @@ bash -n guvenli-temizlik.sh guvenli-temizlik-test.sh guvenli-temizlik-docker-tes
 bash ./guvenli-temizlik-test.sh
 bash ./guvenli-temizlik-docker-test.sh
 (cd guvenli-temizlik-ui && go test ./...)
-(cd guvenli-temizlik-ui/frontend && node --test src/scan-format.test.mjs src/tabs.test.mjs)
+(cd guvenli-temizlik-ui/frontend && npm test)
 python3 tests/test_envanter.py
 python3 tests/test_category_and_safety.py
 ```
