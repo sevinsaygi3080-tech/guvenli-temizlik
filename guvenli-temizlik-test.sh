@@ -533,11 +533,11 @@ if ! LINK_OUT="$(env HOME="$TEST_HOME" "$LINK_BIN/guvenli-temizlik" --dogrula 2>
     echo "FAIL: sembolik bağlantı üzerinden --dogrula çalışmadı" >&2
     exit 1
 fi
-if printf '%s' "$LINK_OUT" | grep -q "Yardımcı yok"; then
+if grep -q "Yardımcı yok" <<<"$LINK_OUT"; then
     echo "FAIL: sembolik bağlantı üzerinden yardımcılar bulunamadı (SCRIPT_DIR çözümü bozuk)" >&2
     exit 1
 fi
-printf '%s' "$LINK_OUT" | grep -q '\[OK\] Yardımcı' || {
+grep -q '\[OK\] Yardımcı' <<<"$LINK_OUT" || {
     echo "FAIL: doktor yardımcısı OK satırı yok" >&2
     exit 1
 }
@@ -571,15 +571,15 @@ if ! DEB_OUT="$(env HOME="$DEB_HOME" "$DEB_BIN/guvenli-temizlik" --dogrula 2>&1)
     echo "FAIL: .deb düzeninde --dogrula çalışmadı" >&2
     exit 1
 fi
-printf '%s' "$DEB_OUT" | grep -q '\[OK\] Arayüz ikilisi bulundu' || {
+grep -q '\[OK\] Arayüz ikilisi bulundu' <<<"$DEB_OUT" || {
     echo "FAIL: .deb düzeninde arayüz ikilisi bulunamadı" >&2
     exit 1
 }
-printf '%s' "$DEB_OUT" | grep -q '\[OK\] Kurulu betik' || {
+grep -q '\[OK\] Kurulu betik' <<<"$DEB_OUT" || {
     echo "FAIL: .deb düzeninde kurulu betik bulunamadı" >&2
     exit 1
 }
-if printf '%s' "$DEB_OUT" | grep -q 'Birim güncel değil'; then
+if grep -q 'Birim güncel değil' <<<"$DEB_OUT"; then
     echo "FAIL: .deb düzeninde birimler yanlış kaynakla karşılaştırıldı" >&2
     exit 1
 fi
@@ -1699,7 +1699,7 @@ done
 DUP_SELECT_OUT="$REAL_OUT/dup-select.out"
 run_real_mutate "$DUP_SELECT_OUT" "$REAL_HOME/dupselect" dup \
     "Tutulacak kopya numarası" "" $'2\n1,3\n' >/dev/null 2>&1 || true
-kept=$(grep -E '^ +2\) ' "$DUP_SELECT_OUT" 2>/dev/null | head -n 1 | tr -d '\r' \
+kept=$(grep -E '^ +2\) ' "$DUP_SELECT_OUT" 2>/dev/null | awk 'NR == 1' | tr -d '\r' \
     | sed -E 's/^ +[0-9]+\) //')
 if [[ -z $kept || ! -f $kept ]]; then
     echo "FAIL: seçilen tutulacak kopya korunmadı: '$kept'" >&2
@@ -3042,6 +3042,65 @@ then
     echo "FAIL: --paketler sınıflandırması fikstürle uyuşmuyor" >&2; exit 1
 fi
 echo "PASS: --paketler kaynak sınıflandırması (resmi/harici/yerel/rc)" >&2
+
+# Büyük liste sınır testi: 5000 yerel paket sıralanıp ilk 100'e iner.
+# Sıralama öncesi akış boru arabelleğinden büyük olduğundan üretim hattı
+# erken kapanmaya (SIGPIPE) dayanıklı olmalı; sonuç JSON üzerinden doğrulanır.
+PAKET_BIG_BIN="$TEST_HOME/paket-big-bin"
+PAKET_BIG_JSON="$TEST_HOME/paketler-big.json"
+PAKET_BIG_OUT="$TEST_HOME/paketler-big.out"
+mkdir -p "$PAKET_BIG_BIN"
+cat > "$PAKET_BIG_BIN/apt-cache" <<'STUBEOF'
+#!/bin/sh
+case ${1:-} in policy) shift ;; esac
+for p in "$@"; do
+    printf '%s:\n  Installed: 1.0\n  Candidate: (none)\n' "$p"
+done
+STUBEOF
+cat > "$PAKET_BIG_BIN/dpkg-query" <<'STUBEOF'
+#!/bin/sh
+case $* in
+    *'${db:Status-Status}'*)
+        i=1
+        while [ "$i" -le 5000 ]; do
+            printf 'pkg%04d\t1.0\tamd64\t%s\tinstalled\n' "$i" "$i"
+            i=$((i + 1))
+        done
+        ;;
+    *'${Package}\n'*)
+        i=1
+        while [ "$i" -le 5000 ]; do
+            printf 'pkg%04d\n' "$i"
+            i=$((i + 1))
+        done
+        ;;
+    *'${Architecture}'*) echo amd64 ;;
+    *'${Installed-Size}'*) echo 0 ;;
+    *) echo "beklenmeyen dpkg-query çağrısı: $*" >&2; exit 1 ;;
+esac
+STUBEOF
+printf '#!/bin/sh\nexit 0\n' > "$PAKET_BIG_BIN/apt-mark"
+printf '#!/bin/sh\nexit 0\n' > "$PAKET_BIG_BIN/dpkg"
+printf '#!/bin/sh\nexit 0\n' > "$PAKET_BIG_BIN/snap"
+printf '#!/bin/sh\nexit 0\n' > "$PAKET_BIG_BIN/flatpak"
+chmod +x "$PAKET_BIG_BIN/apt-cache" "$PAKET_BIG_BIN/dpkg-query" \
+    "$PAKET_BIG_BIN/apt-mark" "$PAKET_BIG_BIN/dpkg" \
+    "$PAKET_BIG_BIN/snap" "$PAKET_BIG_BIN/flatpak"
+PATH="$PAKET_BIG_BIN:$PATH" "$TEST_HOME/guvenli-temizlik.sh" --paketler --json "$PAKET_BIG_JSON" >"$PAKET_BIG_OUT" 2>&1 || {
+    echo "FAIL: büyük --paketler koşusu başarısız oldu" >&2; exit 1; }
+if ! python3 - "$PAKET_BIG_JSON" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert len(d["local"]) == 100, len(d["local"])
+assert d["local"][0]["name"] == "pkg5000", d["local"][0]
+assert d["local"][0]["sizeBytes"] == 5120000, d["local"][0]
+assert d["local"][-1]["name"] == "pkg4901", d["local"][-1]
+assert d["local"][-1]["sizeBytes"] == 5018624, d["local"][-1]
+PYEOF
+then
+    echo "FAIL: büyük paket listesi sıralama/sınırı bozuk" >&2; exit 1
+fi
+echo "PASS: --paketler büyük listede sıralama ve ilk-100 sınırı" >&2
 
 echo "=== Kurulum (install.sh / --kurulum) ===" >&2
 KURULUM_HOME="$TEST_HOME/kurulum-home"

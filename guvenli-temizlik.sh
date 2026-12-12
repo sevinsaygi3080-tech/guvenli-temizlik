@@ -3505,7 +3505,8 @@ paket_liste_sirala() {
     local sinir=$1
     shift
     (( $# > 0 )) || return 0
-    printf '%s\n' "$@" | LC_ALL=C sort -t'|' -k4,4rn | head -n "$sinir"
+    # head erken kapanırsa sort SIGPIPE alır; awk girdinin tamamını okur.
+    printf '%s\n' "$@" | LC_ALL=C sort -t'|' -k4,4rn | awk -v sinir="$sinir" 'NR <= sinir'
 }
 
 paketleri_topla() {
@@ -3984,7 +3985,7 @@ kesif_report() {
         [[ -z ${extra_path:-} ]] && continue
         total=$((total + extra_bytes))
         measured+=("$(printf '%020d%s%s%s%s%s%s%s%s%s%s%s%s' "$extra_bytes" "$sep" "$extra_path" "$sep" "Listede olmayan büyük dizin" "$sep" "listede yok; silmeden önce içeriğe bak" "$sep" "" "$sep" "ok" "$sep" "-")")
-    done < <(kesif_extra_dirs | LC_ALL=C sort -t$'\t' -k1,1rn -k2,2 | head -n "$KESIF_EXTRA_LIMIT")
+    done < <(kesif_extra_dirs | LC_ALL=C sort -t$'\t' -k1,1rn -k2,2 | awk -v sinir="$KESIF_EXTRA_LIMIT" 'NR <= sinir')
 
     printf '%-10s %-40s %s\n' "BOYUT" "KONUM" "NE YAPMALI"
     printf '%-10s %-40s %s\n' "----------" "----------------------------------------" "---------------------------------------"
