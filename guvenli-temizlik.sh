@@ -605,7 +605,7 @@ if [[ -r $CONFIG_FILE ]]; then
         cfg_value=${cfg_value%"${cfg_value##*[![:space:]]}"}
         [[ -z $cfg_key ]] && continue
         case $cfg_key in
-            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|SCAN_DEPTH|SCAN_TIMEOUT|ENVANTER_MIN_BYTES|ENVANTER_LIMIT|ENVANTER_HISTORY|ENVANTER_ALERT_BYTES|ENVANTER_BILDIRIM)
+            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|SCAN_DEPTH|SCAN_TIMEOUT|ENVANTER_MIN_BYTES|ENVANTER_LIMIT|ENVANTER_HISTORY|ENVANTER_ALERT_BYTES|ENVANTER_BILDIRIM|KESIF_ALERT_BYTES|KESIF_ALERT_PCT)
                 if [[ -z ${!cfg_key+x} ]]; then
                     printf -v "$cfg_key" '%s' "$cfg_value"
                 fi
@@ -1182,6 +1182,8 @@ if (( VALIDATE_MODE == 1 )); then
     echo "  ENVANTER_HISTORY=$ENVANTER_HISTORY"
     echo "  ENVANTER_ALERT_BYTES=$ENVANTER_ALERT_BYTES"
     echo "  ENVANTER_BILDIRIM=$ENVANTER_BILDIRIM"
+    echo "  KESIF_ALERT_BYTES=${KESIF_ALERT_BYTES:-2147483648}"
+    echo "  KESIF_ALERT_PCT=${KESIF_ALERT_PCT:-50}"
     echo "  TRASH_RETENTION_DAYS=$TRASH_RETENTION_DAYS"
     echo "  TRASH_MAX_BYTES=$TRASH_MAX_BYTES"
     echo "  TRASH_MAX_SESSIONS=$TRASH_MAX_SESSIONS"
@@ -2451,6 +2453,8 @@ settings_menu() {
             "$(human_bytes "$ENVANTER_MIN_BYTES")" "$ENVANTER_LIMIT" "$ENVANTER_HISTORY"
         printf '  Envanter büyüme uyarı eşiği (ENVANTER_ALERT_BYTES): %s (0 = kapalı), masaüstü bildirimi (ENVANTER_BILDIRIM): %s\n' \
             "$(human_bytes "$ENVANTER_ALERT_BYTES")" "$ENVANTER_BILDIRIM"
+        printf '  Keşif büyüme uyarı eşikleri (KESIF_ALERT_BYTES): %s, (KESIF_ALERT_PCT): %%%s\n' \
+            "$(human_bytes "${KESIF_ALERT_BYTES:-2147483648}")" "${KESIF_ALERT_PCT:-50}"
         printf '  Günlük sınırı (LOG_MAX_BYTES): %s\n' "$(human_bytes "$LOG_MAX_BYTES")"
         if [[ -n $(current_skip_ids) ]]; then
             echo '  Kalıcı atlanan adımlar (ATLA):'
@@ -2472,11 +2476,12 @@ settings_menu() {
         echo "  5) Çöp kutusunu temizle (${TRASH_RETENTION_DAYS} günden eski oturumlar)"
         echo "  6) Çöp kutusu kapasitesini yönet (azami boyut/oturum)"
         echo "  7) Korunan yolları yönet (KORUNAN)"
-        echo "  8) Çıkış"
-        printf '  Seçim [8]: '
+        echo "  8) Keşif büyüme uyarı eşiklerini yönet"
+        echo "  9) Çıkış"
+        printf '  Seçim [9]: '
         choice=""
         IFS= read -r choice || choice=""
-        choice=${choice:-8}
+        choice=${choice:-9}
         case $choice in
             1)
                 printf '  Yeni eşik (ör. 100M, 1G, 0 = sınır yok): '
@@ -2602,7 +2607,31 @@ settings_menu() {
                     fi
                 fi
                 ;;
-            8 | q | Q)
+            8)
+                printf '  Büyüme eşiği baytı (ör. 2G, 500M; mevcut: %s): ' "$(human_bytes "${KESIF_ALERT_BYTES:-2147483648}")"
+                value=""
+                IFS= read -r value || value=""
+                if [[ -n $value ]]; then
+                    if ! bytes=$(parse_size "$value"); then
+                        echo "  Geçersiz boyut: $value" >&2
+                    elif write_config_setting KESIF_ALERT_BYTES "$bytes"; then
+                        KESIF_ALERT_BYTES=$bytes
+                        printf '  Büyüme eşiği %s olarak kaydedildi.\n' "$(human_bytes "$bytes")"
+                    fi
+                fi
+                printf '  Yüzde eşiği, 0-100 (mevcut: %s): ' "${KESIF_ALERT_PCT:-50}"
+                value=""
+                IFS= read -r value || value=""
+                if [[ -n $value ]]; then
+                    if [[ ! $value =~ ^[0-9]+$ ]] || (( value > 100 )); then
+                        echo "  Geçersiz yüzde: $value" >&2
+                    elif write_config_setting KESIF_ALERT_PCT "$value"; then
+                        KESIF_ALERT_PCT=$value
+                        printf '  Yüzde eşiği %%%s olarak kaydedildi.\n' "$value"
+                    fi
+                fi
+                ;;
+            9 | q | Q)
                 return 0
                 ;;
             *)

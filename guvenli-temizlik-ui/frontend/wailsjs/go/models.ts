@@ -256,6 +256,24 @@ export namespace main {
 	}
 	
 	
+	export class KesifAyarlari {
+	    alertBytes: number;
+	    alertPct: number;
+	    envOverride: boolean;
+	    configPath: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new KesifAyarlari(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.alertBytes = source["alertBytes"];
+	        this.alertPct = source["alertPct"];
+	        this.envOverride = source["envOverride"];
+	        this.configPath = source["configPath"];
+	    }
+	}
 	export class PackageItem {
 	    name: string;
 	    version: string;

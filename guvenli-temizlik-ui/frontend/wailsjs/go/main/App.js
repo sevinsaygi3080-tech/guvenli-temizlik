@@ -54,6 +54,14 @@ export function GetCategories() {
   return window['go']['main']['App']['GetCategories']();
 }
 
+export function KesifAyarlari() {
+  return window['go']['main']['App']['KesifAyarlari']();
+}
+
+export function KesifAyarlariKaydet(arg1, arg2) {
+  return window['go']['main']['App']['KesifAyarlariKaydet'](arg1, arg2);
+}
+
 export function LastInventory() {
   return window['go']['main']['App']['LastInventory']();
 }

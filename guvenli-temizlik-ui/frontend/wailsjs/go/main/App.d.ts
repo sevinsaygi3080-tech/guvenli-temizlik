@@ -28,6 +28,10 @@ export function GetAvailableSteps():Promise<Array<main.StepInfo>>;
 
 export function GetCategories():Promise<Array<main.CategoryInfo>>;
 
+export function KesifAyarlari():Promise<main.KesifAyarlari>;
+
+export function KesifAyarlariKaydet(arg1:number,arg2:number):Promise<void>;
+
 export function LastInventory():Promise<main.RememberedInventory>;
 
 export function OpenFolder(arg1:string):Promise<void>;

@@ -1,0 +1,143 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// KesifAyarlari, zamanlanan keşif büyüme uyarı eşiklerini taşır. Etkili
+// değer önceliği betikle aynıdır: ortam değişkeni > yapılandırma dosyası
+// (guvenli-temizlik.conf) > varsayılan.
+type KesifAyarlari struct {
+	AlertBytes  int64  `json:"alertBytes"`
+	AlertPct    int    `json:"alertPct"`
+	EnvOverride bool   `json:"envOverride"`
+	ConfigPath  string `json:"configPath"`
+}
+
+const (
+	kesifAlertBytesDefault = 2147483648 // 2 GiB
+	kesifAlertPctDefault   = 50
+)
+
+// kesifConfigPath, betiğin CONFIG_FILE yoluyla aynı dosyayı verir:
+// ${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf
+func kesifConfigPath() string {
+	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
+		return filepath.Join(x, "guvenli-temizlik.conf")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".config", "guvenli-temizlik.conf")
+}
+
+// readConfigValue, conf dosyasındaki ilk anahtar=değer satırını döndürür;
+// betik okuyucusuyla aynı esneklik: boşluklar ve # sonrası yorum kırpılır.
+func readConfigValue(path, key string) (string, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if before, _, ok := strings.Cut(line, "#"); ok {
+			line = before
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if ok && strings.TrimSpace(k) == key {
+			return strings.TrimSpace(v), true
+		}
+	}
+	return "", false
+}
+
+func parseNonNegativeInt(text string, dst *int64) {
+	if n, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64); err == nil && n >= 0 {
+		*dst = n
+	}
+}
+
+// KesifAyarlari etkin keşif uyarı eşiklerini döndürür.
+func (a *App) KesifAyarlari() KesifAyarlari {
+	path := kesifConfigPath()
+	out := KesifAyarlari{
+		AlertBytes: kesifAlertBytesDefault,
+		AlertPct:   kesifAlertPctDefault,
+		ConfigPath: path,
+	}
+	if v, ok := readConfigValue(path, "KESIF_ALERT_BYTES"); ok {
+		parseNonNegativeInt(v, &out.AlertBytes)
+	}
+	if v, ok := readConfigValue(path, "KESIF_ALERT_PCT"); ok {
+		var pct int64
+		parseNonNegativeInt(v, &pct)
+		out.AlertPct = int(pct)
+	}
+	// Ortam değişkeni yapılandırmayı ezer (betikle aynı öncelik); arayüz
+	// bunu EnvOverride ile işaretler ki kaydedilen değerin etkisiz olduğu
+	// kullanıcıya gösterilebilsin.
+	if v, set := os.LookupEnv("KESIF_ALERT_BYTES"); set {
+		out.EnvOverride = true
+		parseNonNegativeInt(v, &out.AlertBytes)
+	}
+	if v, set := os.LookupEnv("KESIF_ALERT_PCT"); set {
+		out.EnvOverride = true
+		var pct int64
+		parseNonNegativeInt(v, &pct)
+		out.AlertPct = int(pct)
+	}
+	return out
+}
+
+// KesifAyarlariKaydet eşikleri yapılandırma dosyasına yazar. Yazım,
+// betiğin write_config_setting davranışını aynalar: anahtar satırı
+// yerinde değiştirilir (diğer satırlar ve yorumlar korunur), yoksa sona
+// eklenir; dosya aynı dizinde geçici adla atomik yerine konur.
+func (a *App) KesifAyarlariKaydet(alertBytes int64, alertPct int) error {
+	if alertBytes < 0 {
+		return fmt.Errorf("büyüme eşiği negatif olamaz")
+	}
+	if alertPct < 0 || alertPct > 100 {
+		return fmt.Errorf("yüzde eşiği 0-100 aralığında olmalı")
+	}
+	path := kesifConfigPath()
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	var lines []string
+	if data, err := os.ReadFile(path); err == nil {
+		if trimmed := strings.TrimRight(string(data), "\n"); trimmed != "" {
+			lines = strings.Split(trimmed, "\n")
+		}
+	}
+	setLine := func(key, value string) {
+		for i, line := range lines {
+			k, _, ok := strings.Cut(line, "=")
+			if ok && strings.TrimSpace(k) == key {
+				lines[i] = key + "=" + value
+				return
+			}
+		}
+		lines = append(lines, key+"="+value)
+	}
+	setLine("KESIF_ALERT_BYTES", strconv.FormatInt(alertBytes, 10))
+	setLine("KESIF_ALERT_PCT", strconv.Itoa(alertPct))
+
+	content := strings.Join(lines, "\n") + "\n"
+	tmp, err := os.CreateTemp(dir, ".guvenli-temizlik.*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.WriteString(content); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
+}

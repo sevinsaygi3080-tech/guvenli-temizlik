@@ -987,3 +987,22 @@
     display: none;
   }
 }
+
+.ayar-grid {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.ayar-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.ayar-grid input {
+  width: 140px;
+}

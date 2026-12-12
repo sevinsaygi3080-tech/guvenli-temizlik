@@ -2639,6 +2639,32 @@ if grep -Fq "BÜYÜME UYARISI" "$KESIF_ZMN_OUT.2"; then
 fi
 echo "PASS: --kesif-zamanla görüntü + büyüme uyarısı + bildirim" >&2
 
+# --- Keşif eşikleri yapılandırmada: conf < ortam önceliği + ayarlar menüsü --
+KESIF_AYAR_CONF=$(mktemp -d)
+printf 'KESIF_ALERT_BYTES=1\nKESIF_ALERT_PCT=0\n' > "$KESIF_AYAR_CONF/guvenli-temizlik.conf"
+KESIF_AYAR_SNAP="$KESIF_STATE/kesif-son.tsv"
+printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t1\tok\n' "$TEST_HOME/.cache" > "$KESIF_AYAR_SNAP"
+KESIF_AYAR_OUT="$TEST_HOME/kesif-ayar.out"
+if ! env -u KESIF_ALERT_BYTES -u KESIF_ALERT_PCT XDG_CONFIG_HOME="$KESIF_AYAR_CONF" PATH="$KESIF_ZMN_BIN:$PATH" "$TEST_HOME/guvenli-temizlik.sh" --kesif-zamanla >"$KESIF_AYAR_OUT" 2>&1; then
+    echo "FAIL: conf eşikli --kesif-zamanla başarısız oldu" >&2; exit 1
+fi
+require_text "$KESIF_AYAR_OUT" "BÜYÜME UYARISI" || exit 1
+printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t1\tok\n' "$TEST_HOME/.cache" > "$KESIF_AYAR_SNAP"
+if ! env KESIF_ALERT_BYTES=999999999999 KESIF_ALERT_PCT=100 XDG_CONFIG_HOME="$KESIF_AYAR_CONF" PATH="$KESIF_ZMN_BIN:$PATH" "$TEST_HOME/guvenli-temizlik.sh" --kesif-zamanla >"$KESIF_AYAR_OUT.2" 2>&1; then
+    echo "FAIL: env eşikli --kesif-zamanla başarısız oldu" >&2; exit 1
+fi
+if grep -Fq "BÜYÜME UYARISI" "$KESIF_AYAR_OUT.2"; then
+    echo "FAIL: ortam eşiği conf'u ezmedi" >&2; exit 1
+fi
+KESIF_AYAR_MENU_OUT="$TEST_HOME/kesif-ayar-menu.out"
+run_real "$KESIF_AYAR_MENU_OUT" $'8\n2G\n25\n9\n' \
+    env HOME="$TEST_HOME" XDG_CONFIG_HOME="$KESIF_AYAR_CONF" XDG_STATE_HOME="$TEST_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --ayarlar || true
+require_text "$KESIF_AYAR_CONF/guvenli-temizlik.conf" "KESIF_ALERT_BYTES=2000000000" || exit 1
+require_text "$KESIF_AYAR_CONF/guvenli-temizlik.conf" "KESIF_ALERT_PCT=25" || exit 1
+echo "PASS: keşif eşikleri conf + ortam önceliği ve ayarlar menüsü" >&2
+rm -rf "$KESIF_AYAR_CONF"
+
 # --- --paketler: elle/harici yüklenmiş paket ve uygulamalar ------------------
 # Gerçek dpkg/apt durumu salt okunur okunur; kaldırma simülasyon ve arayüz
 # koruması üzerinden sınanır, hiçbir paket gerçekten kaldırılmaz.

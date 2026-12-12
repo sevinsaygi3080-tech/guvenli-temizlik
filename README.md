@@ -357,7 +357,7 @@ döndürülür. Seçenekler de günlüğe yazılır.
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
 anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES,
-SCAN_DEPTH, SCAN_TIMEOUT, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, KORUNAN,
+SCAN_DEPTH, SCAN_TIMEOUT, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM, KESIF_ALERT_BYTES, KESIF_ALERT_PCT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, KORUNAN,
 HARIC/EXCLUDE, DUP_HASH, DOCKER_KORU_IMAJLAR). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
 `HARIC` ve `EXCLUDE` yapılandırma anahtarları eşdeğerdir (ikisi de `HARIC`
 değişkenine yazılır). `DUP_HASH` yalnızca `sample` ya da `full` değerini alır.

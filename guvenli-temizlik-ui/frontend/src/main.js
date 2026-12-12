@@ -2,7 +2,7 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DryRunCleanup,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
 import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
@@ -87,6 +87,7 @@ document.querySelector('#app').innerHTML = `
           <span class="note">çalışan sistemin kimliği — anlık ölçüm, hiçbir şeyi değiştirmez</span>
         </div>
         <div id="profile-card"><div class="result-empty">Sistem profili yükleniyor…</div></div>
+        <div id="kesif-ayar-card"><div class="result-empty">Keşif eşikleri yükleniyor…</div></div>
       </section>
       <section>
         <div class="step-title">
@@ -154,6 +155,7 @@ const invResultsEl = document.getElementById("results-envanter");
 const scanResultsEl = document.getElementById("results-tarama");
 const TAB_RESULTS = {temizlik: resultsEl, envanter: invResultsEl, tarama: scanResultsEl};
 const profileEl = document.getElementById("profile-card");
+const kesifAyarEl = document.getElementById("kesif-ayar-card");
 const invRememberedEl = document.getElementById("inv-remembered");
 const logTabsEl = document.getElementById("log-tabs");
 const packagesEl = document.getElementById("packages-card");
@@ -217,6 +219,7 @@ GetCategories()
     console.error(err);
   });
 loadProfile();
+loadKesifAyarlar();
 LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
 loadPackages();
 
@@ -1058,6 +1061,53 @@ function loadProfile() {
   SystemProfile().then(renderProfile).catch(() => {
     profileEl.innerHTML = '<div class="result-empty">Sistem profili okunamadı.</div>';
   });
+}
+
+// Keşif büyüme uyarı eşikleri: zamanlanan keşfin büyüme karşılaştırmasında
+// kullandığı KESIF_ALERT_BYTES/PCT değerleri; yapılandırma dosyasına yazılır
+// (ortam değişkeni tanımlıysa o baskın gelir ve burada işaretlenir).
+function renderKesifAyarlar(a) {
+  if (!a) {
+    kesifAyarEl.innerHTML = '<div class="result-empty">Keşif eşikleri okunamadı.</div>';
+    return;
+  }
+  const gib = a.alertBytes / 1073741824;
+  kesifAyarEl.innerHTML = `
+    <div class="result-card">
+      <div class="result-head">
+        <h3>📈 Keşif büyüme uyarısı eşikleri</h3><span class="when">zamanlanan keşif karşılaştırması · dosyaya kaydedilir</span>
+      </div>
+      <div class="ayar-grid">
+        <label>Büyüme eşiği (GiB) <input id="kesif-alert-gib" type="number" min="0" step="0.25" value="${gib}"></label>
+        <label>Yüzde eşiği (%) <input id="kesif-alert-pct" type="number" min="0" max="100" step="1" value="${a.alertPct}"></label>
+        <button id="kesif-ayar-kaydet" class="btn">Kaydet</button>
+      </div>
+      ${a.envOverride
+        ? '<div class="scan-note">KESIF_ALERT_BYTES / KESIF_ALERT_PCT ortam değişkeni tanımlı: zamanlanan keşif yapılandırma yerine ortam değerini kullanır.</div>'
+        : `<div class="scan-desc">Yapılandırma dosyası: <span class="mono">${escapeHTML(a.configPath)}</span></div>`}
+      <div id="kesif-ayar-durum" class="scan-desc" role="status"></div>
+    </div>`;
+  document.getElementById('kesif-ayar-kaydet').addEventListener('click', saveKesifAyarlar);
+}
+
+function loadKesifAyarlar() {
+  KesifAyarlari().then(renderKesifAyarlar).catch(() => {
+    kesifAyarEl.innerHTML = '<div class="result-empty">Keşif eşikleri okunamadı.</div>';
+  });
+}
+
+function saveKesifAyarlar() {
+  const gib = parseFloat(document.getElementById('kesif-alert-gib').value);
+  const pct = parseInt(document.getElementById('kesif-alert-pct').value, 10);
+  const durum = document.getElementById('kesif-ayar-durum');
+  if (!Number.isFinite(gib) || gib < 0 || !Number.isInteger(pct) || pct < 0 || pct > 100) {
+    durum.textContent = 'Geçersiz değer: GiB en az 0, yüzde 0-100 olmalı.';
+    return;
+  }
+  KesifAyarlariKaydet(Math.round(gib * 1073741824), pct).then(() => {
+    durum.textContent = 'Kaydedildi; zamanlanan keşif bir sonraki çalışmada kullanır.';
+    loadKesifAyarlar();
+  }).catch((e) => { durum.textContent = `Kaydedilemedi: ${e}`; });
 }
 
 // Hatırlanan envanter: betiğin sakladığı son ölçümün özeti. Taze tarama

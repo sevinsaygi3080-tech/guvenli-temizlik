@@ -29,7 +29,11 @@ Durumlar ok/partial/denied/error/missing; ayrıntı README'dedir.
 .B \-\-kesif\-zamanla
 Keşif ölçümünü durum dosyasına (kesif\-son.tsv) yazar; önceki görüntüden
 KESIF_ALERT_BYTES (varsayılan 2 GiB) ve KESIF_ALERT_PCT (varsayılan %50)
-eşiğini aşan büyümeleri raporlayıp bildirir. Haftalık zamanlayıcı içindir;
+eşiğini aşan büyümeleri raporlayıp bildirir. Eşikler yapılandırma
+dosyasından (guvenli-temizlik.conf) ya da ortam değişkeninden gelir
+(öncelik: ortam > yapılandırma > varsayılan); \-\-ayarlar ekranının
+8. seçeneği ya da arayüzün Sistem sekmesi bunları yapılandırmaya yazar.
+Haftalık zamanlayıcı içindir;
 hiçbir şey silmez.
 .TP
 .B \-\-dogrula

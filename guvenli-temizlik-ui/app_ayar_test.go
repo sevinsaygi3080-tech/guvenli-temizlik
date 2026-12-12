@@ -1,0 +1,67 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestKesifAyarlariDefaultsAndSave(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("KESIF_ALERT_BYTES", "")
+	os.Unsetenv("KESIF_ALERT_BYTES")
+	os.Unsetenv("KESIF_ALERT_PCT")
+
+	a := &App{}
+	got := a.KesifAyarlari()
+	if got.AlertBytes != 2147483648 || got.AlertPct != 50 || got.EnvOverride {
+		t.Fatalf("varsayılanlar yanlış: %+v", got)
+	}
+	if got.ConfigPath != filepath.Join(dir, "guvenli-temizlik.conf") {
+		t.Fatalf("config yolu yanlış: %s", got.ConfigPath)
+	}
+
+	// Var olan başka anahtar ve yorum korunarak yazılır.
+	conf := filepath.Join(dir, "guvenli-temizlik.conf")
+	if err := os.WriteFile(conf, []byte("ATLA=apt\n# korunacak yorum\nKESIF_ALERT_BYTES=100\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.KesifAyarlariKaydet(200, 25); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{"ATLA=apt", "# korunacak yorum", "KESIF_ALERT_BYTES=200", "KESIF_ALERT_PCT=25"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("yapılandırma %q içermiyor:\n%s", want, text)
+		}
+	}
+	if strings.Count(text, "KESIF_ALERT_BYTES=") != 1 {
+		t.Fatalf("anahtar tekilleşmedi:\n%s", text)
+	}
+
+	got = a.KesifAyarlari()
+	if got.AlertBytes != 200 || got.AlertPct != 25 {
+		t.Fatalf("kayıt sonrası değerler yanlış: %+v", got)
+	}
+
+	// Ortam değişkeni yapılandırmayı ezer ve işaretlenir.
+	t.Setenv("KESIF_ALERT_BYTES", "999")
+	got = a.KesifAyarlari()
+	if !got.EnvOverride || got.AlertBytes != 999 {
+		t.Fatalf("ortam önceliği yanlış: %+v", got)
+	}
+	os.Unsetenv("KESIF_ALERT_BYTES")
+
+	if err := a.KesifAyarlariKaydet(100, 101); err == nil {
+		t.Fatal("yüzde > 100 kabul edilmemeliydi")
+	}
+	if err := a.KesifAyarlariKaydet(-1, 50); err == nil {
+		t.Fatal("negatif bayt kabul edilmemeliydi")
+	}
+}
