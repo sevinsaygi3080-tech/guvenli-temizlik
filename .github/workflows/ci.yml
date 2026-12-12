@@ -18,6 +18,8 @@ jobs:
           shellcheck -s bash -S warning guvenli-temizlik-docker-test.sh
       - name: Shellcheck (main script)
         run: shellcheck -s bash -S warning guvenli-temizlik.sh
+      - name: Shellcheck (packaging scripts)
+        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh
       - name: Run unit tests
         env:
           GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU: "1"

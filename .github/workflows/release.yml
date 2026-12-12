@@ -58,8 +58,35 @@ jobs:
           path: guvenli-temizlik-ui-${{ github.ref_name }}-linux-${{ matrix.arch }}
           if-no-files-found: error
 
-  release:
+  deb:
     needs: ui
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: guvenli-temizlik-ui-${{ github.ref_name }}-linux-${{ matrix.arch }}
+          path: bin
+      - name: Build .deb
+        run: |
+          scripts/build-deb.sh "bin/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}" "${{ matrix.arch }}" "$GITHUB_REF_NAME" "guvenli-temizlik_${GITHUB_REF_NAME#v}_${{ matrix.arch }}.deb"
+          dpkg-deb -I "guvenli-temizlik_${GITHUB_REF_NAME#v}_${{ matrix.arch }}.deb"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guvenli-temizlik-deb-${{ github.ref_name }}-${{ matrix.arch }}
+          path: guvenli-temizlik_*.deb
+          if-no-files-found: error
+
+  release:
+    needs: [ui, deb]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +101,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz > SHA256SUMS
+          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz > SHA256SUMS
           cat SHA256SUMS
       - name: Sign checksums (ephemeral ed25519 key)
         run: |
@@ -93,6 +120,8 @@ jobs:
             "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64" \
             "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64" \
             "dist/guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" \
+            "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb" \
+            "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb" \
             dist/SHA256SUMS \
             dist/SHA256SUMS.pub \
             dist/SHA256SUMS.sig \

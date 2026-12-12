@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# .deb paketi derler (bkz. .github/workflows/release.yml).
+# Kullanım: build-deb.sh <arayüz-ikilisi-yolu> <mimari: amd64|arm64> \
+#                        <sürüm (v önekli olabilir)> <çıktı.deb>
+# İçerik: betik + Python yardımcıları /usr/lib/guvenli-temizlik altında,
+# /usr/bin altından iki sembolik bağlantı, systemd kullanıcı birimleri,
+# masaüstü başlatıcısı. Sudoers kaydı pakete dahil değildir.
+set -Eeuo pipefail
+
+ui_bin=${1:?arayüz ikilisi yolu gerekli}
+arch=${2:?mimari gerekli (amd64|arm64)}
+raw_version=${3:?sürüm gerekli}
+out=${4:?çıktı .deb yolu gerekli}
+version=${raw_version#v}
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+[[ -x $ui_bin ]] || { echo "Arayüz ikilisi bulunamadı/çalıştırılamaz: $ui_bin" >&2; exit 1; }
+[[ $arch == amd64 || $arch == arm64 ]] || { echo "desteklenmeyen mimari: $arch" >&2; exit 1; }
+[[ $version =~ ^[0-9][0-9A-Za-z.+:~-]*$ ]] || { echo "geçersiz sürüm: $raw_version" >&2; exit 1; }
+
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+chmod 0755 "$stage"
+lib="$stage/usr/lib/guvenli-temizlik"
+install -dm0755 "$lib" "$stage/DEBIAN" \
+    "$stage/usr/bin" "$stage/usr/lib/systemd/user" \
+    "$stage/usr/share/applications" "$stage/usr/share/doc/guvenli-temizlik"
+
+install -m0755 "$root/guvenli-temizlik.sh" "$lib/guvenli-temizlik.sh"
+install -m0644 "$root/guvenli-temizlik-safe-delete.py" "$lib/"
+install -m0644 "$root/guvenli-temizlik-envanter.py" "$lib/"
+install -m0755 "$ui_bin" "$lib/guvenli-temizlik-ui"
+install -m0644 "$root"/systemd/guvenli-temizlik-*.service \
+    "$root"/systemd/guvenli-temizlik-*.timer "$stage/usr/lib/systemd/user/"
+install -m0644 "$root/packaging/guvenli-temizlik.desktop" \
+    "$stage/usr/share/applications/"
+install -m0644 "$root/README.md" "$stage/usr/share/doc/guvenli-temizlik/"
+
+ln -s ../lib/guvenli-temizlik/guvenli-temizlik.sh "$stage/usr/bin/guvenli-temizlik"
+ln -s ../lib/guvenli-temizlik/guvenli-temizlik-ui "$stage/usr/bin/guvenli-temizlik-ui"
+
+cat > "$stage/DEBIAN/control" <<EOF
+Package: guvenli-temizlik
+Version: $version
+Section: utils
+Priority: optional
+Architecture: $arch
+Maintainer: Güvenli Temizlik
+Depends: bash, python3, libwebkit2gtk-4.1-0, libgtk-3-0
+Description: Güvenli ve öngörülebilir Linux disk temizliği
+ Ev dizini ve sistem önbelleklerinde güvenli temizlik; silmeden önce
+ kuru çalışma/plan adımları, kalıcı envanter takibi ve zamanlanmış
+ systemd görevleriyle.
+EOF
+
+dpkg-deb --root-owner-group --build "$stage" "$out"
+echo "Oluşturuldu: $out"

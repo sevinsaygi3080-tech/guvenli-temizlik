@@ -462,9 +462,15 @@ ikilisini derleyip GitHub Release yayımlar:
   (her biri 25 sn duman testinden geçmiş); kaynak arşivindeki
   `guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui` yoluna konursa
   `./install.sh` onu da kurar, ya da `GUVENLI_TEMIZLIK_UI_BIN` ile gösterilir.
+- `guvenli-temizlik_X.Y.Z_amd64.deb` ve `guvenli-temizlik_X.Y.Z_arm64.deb`
+  — Debian paketi: betik + yardımcılar `/usr/lib/guvenli-temizlik` altında,
+  `guvenli-temizlik` ve `guvenli-temizlik-ui` komutları `/usr/bin` altında,
+  systemd kullanıcı birimleri ve başlatıcı kaydı dahil
+  (`sudo apt install ./guvenli-temizlik_X.Y.Z_amd64.deb`). Sudoers kaydı
+  pakette değildir; zamanlayıcılar ayrıca `--zamanlayicilar` ile etkinleştirilir.
 - `guvenli-temizlik-vX.Y.Z-src.tar.gz` — `git archive` ile üretilmiş temiz
   kaynak arşivi (`tar xzf ... && ./install.sh` ile kurulur).
-- `SHA256SUMS` — üç dosyanın SHA-256 özetleri (`sha256sum -c SHA256SUMS`).
+- `SHA256SUMS` — varlıkların SHA-256 özetleri (`sha256sum -c SHA256SUMS`).
 - `SHA256SUMS.pub` / `SHA256SUMS.sig` — özet dosyasının sürüme özel
   (uçucu) Ed25519 anahtarıyla imzası. İmza, özetlerin varlıklarla
   tutarlılığını doğrular; kalıcı imzalayıcı kimliği değildir
