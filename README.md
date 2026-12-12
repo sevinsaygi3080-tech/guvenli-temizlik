@@ -465,5 +465,15 @@ ikilisini derleyip GitHub Release yayımlar:
 - `guvenli-temizlik-vX.Y.Z-src.tar.gz` — `git archive` ile üretilmiş temiz
   kaynak arşivi (`tar xzf ... && ./install.sh` ile kurulur).
 - `SHA256SUMS` — üç dosyanın SHA-256 özetleri (`sha256sum -c SHA256SUMS`).
+- `SHA256SUMS.pub` / `SHA256SUMS.sig` — özet dosyasının sürüme özel
+  (uçucu) Ed25519 anahtarıyla imzası. İmza, özetlerin varlıklarla
+  tutarlılığını doğrular; kalıcı imzalayıcı kimliği değildir
+  (gizli anahtar yayınlanmaz, repoda da tutulmaz). Doğrulama:
+
+  ```bash
+  openssl pkeyutl -verify -pubin -inkey SHA256SUMS.pub -rawin \
+    -in SHA256SUMS -sigfile SHA256SUMS.sig
+  sha256sum -c SHA256SUMS
+  ```
 
 Yeni sürüm kesmek için: `git tag vX.Y.Z && git push origin vX.Y.Z`.

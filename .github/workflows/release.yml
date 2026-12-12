@@ -1,7 +1,9 @@
 name: Release
 
 # v* etiketi itildiğinde arayüz ikilisini amd64 + arm64 derler, kaynak
-# arşivi ve SHA256SUMS ile birlikte GitHub Release yayımlar.
+# arşivi, SHA256SUMS ve uçucu anahtarla imzası (SHA256SUMS.pub/.sig) ile
+# birlikte GitHub Release yayımlar. İmza bütünlük tutarlılığı verir;
+# kalıcı imzalayıcı kimliği değildir (gizli anahtar repoda tutulmaz).
 # Kesim: git tag vX.Y.Z && git push origin vX.Y.Z
 
 on:
@@ -74,6 +76,15 @@ jobs:
           cd dist
           sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz > SHA256SUMS
           cat SHA256SUMS
+      - name: Sign checksums (ephemeral ed25519 key)
+        run: |
+          cd dist
+          openssl genpkey -algorithm ed25519 -out release-key.pem
+          openssl pkey -in release-key.pem -pubout -out SHA256SUMS.pub
+          openssl pkeyutl -sign -inkey release-key.pem -rawin -in SHA256SUMS -out SHA256SUMS.sig
+          openssl pkeyutl -verify -pubin -inkey SHA256SUMS.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+          rm -f release-key.pem
+          ls -la
       - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -83,5 +94,7 @@ jobs:
             "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64" \
             "dist/guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" \
             dist/SHA256SUMS \
+            dist/SHA256SUMS.pub \
+            dist/SHA256SUMS.sig \
             --title "Güvenli Temizlik ${GITHUB_REF_NAME}" \
             --generate-notes
