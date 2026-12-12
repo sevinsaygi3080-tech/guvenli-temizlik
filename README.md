@@ -474,6 +474,9 @@ ikilisini derleyip GitHub Release yayımlar:
   systemd kullanıcı birimleri ve başlatıcı kaydı dahil
   (`sudo apt install ./guvenli-temizlik_X.Y.Z_amd64.deb`). Sudoers kaydı
   pakette değildir; zamanlayıcılar ayrıca `--zamanlayicilar` ile etkinleştirilir.
+  arm64 ikilisinin kitaplık bağımlılıkları (WebKitGTK 4.1, GTK 3, Soup 3)
+  Debian bookworm/trixie arm64 depolarında doğrulandı; cihaz üzerinde
+  açılış duman testi fiziksel Raspberry Pi gerektirir.
 - `guvenli-temizlik-vX.Y.Z-src.tar.gz` — `git archive` ile üretilmiş temiz
   kaynak arşivi (`tar xzf ... && ./install.sh` ile kurulur).
 - `SHA256SUMS` — varlıkların SHA-256 özetleri (`sha256sum -c SHA256SUMS`).
