@@ -1871,6 +1871,8 @@ printf 'trash-content-123' > "$TRASH_FILE"
 TRASH_SNAP=$(python3 "$SAFE_DELETE" snapshot "$TRASH_TEST_HOME" "$TRASH_FILE") || {
     echo "FAIL: trash snapshot alınamadı" >&2; exit 1
 }
+# TRASH_SNAP bilerek bölünür: yardımcı özeti ayrı alanlar olarak alır.
+# shellcheck disable=SC2086
 if ! python3 "$SAFE_DELETE" trash "$TRASH_TEST_HOME" "$TRASH_FILE" $TRASH_SNAP "$TRASH_SESSION" \
     >"$TEST_HOME/trash-helper.out" 2>"$TEST_HOME/trash-helper.err"; then
     echo "FAIL: trash komutu başarısız" >&2
