@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Yerel CI: .github/workflows/ci.yml'deki adımların çevrimdışı karşılığı.
+# Kullanım: scripts/check.sh [--ui]   (--ui: Wails derlemesini de yapar)
+# Ortam: FUZZ_N (varsayılan 2000) safe-delete fuzz tur sayısı.
+set -Eeuo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+
+# /tmp dolu makinelerde testler sessizce kırılmasın diye kalıcı geçici dizin.
+if [[ -z ${TMPDIR:-} ]]; then
+    TMPDIR="$HOME/.cache/guvenli-temizlik-tmp"
+    mkdir -p "$TMPDIR"
+    export TMPDIR
+fi
+
+fail=0
+step() {
+    local name=$1
+    echo
+    echo "== $name =="
+    shift
+    if "$@"; then
+        echo "-- OK: $name"
+    else
+        echo "-- BAŞARISIZ: $name" >&2
+        fail=1
+    fi
+}
+
+# Shellcheck kuruluysa çalıştır; yoksa atla (CI'da zorunludur).
+if command -v shellcheck >/dev/null 2>&1; then
+    step "Shellcheck" shellcheck -s bash -S warning \
+        guvenli-temizlik.sh guvenli-temizlik-test.sh \
+        guvenli-temizlik-docker-test.sh scripts/build-deb.sh \
+        scripts/package.sh scripts/check.sh
+    export GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU=1
+else
+    echo "== Shellcheck: atlandı (kurulu değil) =="
+fi
+
+step "Betik birim testleri" bash guvenli-temizlik-test.sh
+step "Python birim testleri" bash -c '
+    python3 tests/test_category_and_safety.py
+    python3 tests/test_envanter.py
+    python3 tests/fuzz_safe_delete.py "${FUZZ_N:-2000}"
+'
+step "Frontend birim testleri" bash -c '
+    cd guvenli-temizlik-ui/frontend
+    node --test src/*.test.mjs
+'
+step "Frontend derlemesi (Go embed için)" bash -c '
+    cd guvenli-temizlik-ui/frontend
+    [[ -d node_modules ]] || npm install
+    npm run build
+'
+step "Go birim testleri" bash -c 'cd guvenli-temizlik-ui && go test .'
+
+if [[ ${1:-} == --ui ]]; then
+    if command -v wails >/dev/null 2>&1; then
+        step "Wails derlemesi" bash -c 'cd guvenli-temizlik-ui && wails build -tags webkit2_41'
+    else
+        echo "== Wails: atlandı (CLI kurulu değil; bkz. README) =="
+    fi
+fi
+
+echo
+if [[ $fail -ne 0 ]]; then
+    echo "YEREL CI BAŞARISIZ" >&2
+    exit 1
+fi
+echo "YEREL CI OK"
