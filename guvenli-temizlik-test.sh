@@ -2881,3 +2881,36 @@ if env HOME="$KURULUM_HOME" bash "$SRC_DIR/install.sh" --bilinmeyen >"$TEST_HOME
     echo "FAIL: bilinmeyen seçenek reddedilmedi" >&2; exit 1
 fi
 echo "PASS: kurulum (install.sh, --kurulum gönderimi, --zamanlayicilar, --kaldır)" >&2
+
+# --- Kilit çakışması: sahibi PID ile raporlanır ------------------------------
+if command -v flock >/dev/null 2>&1; then
+    LOCK_TMP=$(mktemp -d)
+    LOCK_DOSYA="$LOCK_TMP/guvenli-temizlik-$(id -u).lock"
+    (
+        exec 9>>"$LOCK_DOSYA"
+        flock -n 9 || exit 1
+        : >"$LOCK_DOSYA"
+        printf '%s\n' "$BASHPID" >>"$LOCK_DOSYA"
+        sleep 30
+    ) &
+    LOCK_HOLDER_PID=""
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        if [[ -s $LOCK_DOSYA ]]; then
+            LOCK_HOLDER_PID=$(<"$LOCK_DOSYA")
+            break
+        fi
+        sleep 0.2
+    done
+    if [[ -z $LOCK_HOLDER_PID ]]; then
+        echo "FAIL: kilit sahibi PID yazılamadı" >&2; exit 1
+    fi
+    LOCK_OUT="$TEST_HOME/kilit.out"
+    if TMPDIR="$LOCK_TMP" "$TEST_HOME/guvenli-temizlik.sh" --dogrula >"$LOCK_OUT" 2>&1; then
+        echo "FAIL: kilitliyken betik çalıştı" >&2; exit 1
+    fi
+    require_text "$LOCK_OUT" "PID $LOCK_HOLDER_PID" || exit 1
+    kill "$LOCK_HOLDER_PID" 2>/dev/null || true
+    wait "$LOCK_HOLDER_PID" 2>/dev/null || true
+    rm -rf "$LOCK_TMP"
+    echo "PASS: kilit çakışması sahibi PID ile raporlanıyor" >&2
+fi

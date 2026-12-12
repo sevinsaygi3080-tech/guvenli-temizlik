@@ -671,11 +671,22 @@ fi
 # flock varsa süreç başına tek örnek çalışır; yoksa sessizce atlanır.
 LOCK_FILE="${TMPDIR:-/tmp}/guvenli-temizlik-${UID:-$(id -u)}.lock"
 if command -v flock >/dev/null 2>&1; then
-    exec 9>"$LOCK_FILE"
+    # >> (ekleme) ile açılır: > kısaltması yarışan süreci bekleyen kilit
+    # dosyasındaki sahibi PID satırını silirdi.
+    exec 9>>"$LOCK_FILE"
     if ! flock -n 9; then
-        echo "Başka bir guvenli-temizlik süreci çalışıyor; eşzamanlı çalıştırma güvenli değil." >&2
+        _kilit_sahibi=$(tail -n 1 "$LOCK_FILE" 2>/dev/null || true)
+        if [[ $_kilit_sahibi =~ ^[0-9]+$ ]] && kill -0 "$_kilit_sahibi" 2>/dev/null; then
+            echo "Başka bir guvenli-temizlik süreci çalışıyor (PID $_kilit_sahibi, kilit: $LOCK_FILE); işlem bitince yeniden dene." >&2
+        else
+            echo "Başka bir guvenli-temizlik süreci çalışıyor (kilit: $LOCK_FILE); işlem bitince yeniden dene." >&2
+        fi
         exit 1
     fi
+    # Sahibi kilit dosyasında işaretle: çakışan sonraki çalıştırma kimin
+    # tuttuğunu PID ile gösterebilsin (kilit altında yazıldığı için yarış yok).
+    : >"$LOCK_FILE" 2>/dev/null || true
+    printf '%s\n' "$$" >>"$LOCK_FILE" 2>/dev/null || true
 fi
 
 confirm() {

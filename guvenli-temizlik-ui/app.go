@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -38,6 +39,11 @@ type App struct {
 	scanMu     sync.Mutex
 	scanCancel context.CancelFunc
 	invCancel  context.CancelFunc
+
+	// runMu serializes script executions: the script itself allows only
+	// one process at a time (flock), so a second spawn would only fail
+	// with the lock error; fail early with a clear message instead.
+	runMu sync.Mutex
 }
 
 // NewApp creates a new App application struct
@@ -159,7 +165,24 @@ func (a *App) runScript(args ...string) (string, error) {
 }
 
 func (a *App) runScriptContext(ctx context.Context, args ...string) (string, error) {
+	if !a.runMu.TryLock() {
+		return "", fmt.Errorf("başka bir betik işlemi sürüyor; bitince tekrar dene")
+	}
+	defer a.runMu.Unlock()
+
 	cmd := exec.CommandContext(ctx, "bash", append([]string{a.scriptPath}, args...)...)
+	// Process group: on cancel/timeout, kill the whole group, not just
+	// bash. Grandchildren (find/du/python helpers) inherit the script's
+	// flock fd; left orphaned they would keep holding the lock and fail
+	// later runs with the concurrency error.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = append(append([]string{}, os.Environ()...), "LANG=C.UTF-8", "GUVENLI_TEMIZLIK_UI=1")
 
 	output, err := cmd.CombinedOutput()
