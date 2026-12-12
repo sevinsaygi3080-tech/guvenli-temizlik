@@ -29,11 +29,16 @@ install -dm0755 "$lib" "$stage/DEBIAN" \
     "$stage/usr/share/applications" "$stage/usr/share/doc/guvenli-temizlik"
 
 install -m0755 "$root/guvenli-temizlik.sh" "$lib/guvenli-temizlik.sh"
+install -m0755 "$root/install.sh" "$lib/install.sh"
 install -m0644 "$root/guvenli-temizlik-safe-delete.py" "$lib/"
 install -m0644 "$root/guvenli-temizlik-envanter.py" "$lib/"
 install -m0755 "$ui_bin" "$lib/guvenli-temizlik-ui"
 install -m0644 "$root"/systemd/guvenli-temizlik-*.service \
     "$root"/systemd/guvenli-temizlik-*.timer "$stage/usr/lib/systemd/user/"
+# Birimler kaynak ağacında %h/.local/bin yolunu kullanır; .deb düzeninde
+# betik /usr/bin altında olduğundan ExecStart yollarını paket düzenine çevir.
+sed -i 's|%h/.local/bin/guvenli-temizlik|/usr/bin/guvenli-temizlik|g' \
+    "$stage/usr/lib/systemd/user"/*.service
 install -m0644 "$root/packaging/guvenli-temizlik.desktop" \
     "$stage/usr/share/applications/"
 install -m0644 "$root/README.md" "$stage/usr/share/doc/guvenli-temizlik/"

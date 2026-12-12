@@ -44,7 +44,8 @@ eden test betikleri.
   gruplar hâlinde listeler (yerel `.deb`, üçüncü taraf depoları, artık `rc`
   yapılandırmaları, snap, flatpak, AppImage); hiçbir şey silmez. Kaynak,
   `apt-cache policy` tablosundan tahmin edilir. Kaldırma ayrıdır:
-  `--paket-kaldir --simulasyon` ile apt simülasyonu, gerçek kaldırma yalnızca
+  `--paket-kaldir --simulasyon` ile apt simülasyonu (snap/flatpak için
+  `--uygulama-kaldir snap|flatpak --simulasyon`), gerçek kaldırma yalnızca
   arayüzden seçim ve onayla yapılır (`apt-get purge`; sudo ister).
 - `--kesif` — salt okunur sistem şişmesi taraması: bilinen noktalar
   (coredump, Docker (`docker system df`), systemd günlükleri

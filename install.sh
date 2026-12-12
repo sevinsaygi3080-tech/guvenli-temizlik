@@ -35,7 +35,14 @@ UNITDIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 APPDIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 DESKTOP_FILE="guvenli-temizlik.desktop"
 
-SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# Sembolik bağlantı üzerinden çağrıldıysak gerçek dizini bul (örn. .deb
+# düzeninde /usr/lib/guvenli-temizlik/install.sh).
+_script_path="${BASH_SOURCE[0]}"
+if command -v readlink >/dev/null 2>&1; then
+    _resolved=$(readlink -f -- "$_script_path" 2>/dev/null) && _script_path=$_resolved
+fi
+SCRIPT_DIR=$(cd -- "$(dirname -- "$_script_path")" && pwd -P)
+unset _script_path _resolved
 
 SCRIPTS=(guvenli-temizlik.sh guvenli-temizlik-safe-delete.py guvenli-temizlik-envanter.py)
 UNITS=(
@@ -85,14 +92,29 @@ for f in "${SCRIPTS[@]}"; do
         exit 1
     fi
 done
-for u in "${UNITS[@]}"; do
-    if [[ ! -f "$SCRIPT_DIR/systemd/$u" ]]; then
-        echo "Eksik dosya: systemd/$u" >&2
-        exit 1
+# Birim ve başlatıcı kaynak dizinleri iki düzende de aranır: kaynak ağacı
+# (systemd/, packaging/) ve .deb (/usr/lib/systemd/user,
+# /usr/share/applications).
+UNIT_SRC=""
+for d in "$SCRIPT_DIR/systemd" "/usr/lib/systemd/user"; do
+    if [[ -f $d/guvenli-temizlik-envanter.service ]]; then
+        UNIT_SRC=$d
+        break
     fi
 done
-if [[ ! -f "$SCRIPT_DIR/packaging/$DESKTOP_FILE" ]]; then
-    echo "Eksik dosya: packaging/$DESKTOP_FILE" >&2
+if [[ -z $UNIT_SRC ]]; then
+    echo "Birim kaynak dizini bulunamadı (systemd/ ya da /usr/lib/systemd/user)." >&2
+    exit 1
+fi
+DESKTOP_SRC=""
+for f in "$SCRIPT_DIR/packaging/$DESKTOP_FILE" "/usr/share/applications/$DESKTOP_FILE"; do
+    if [[ -f $f ]]; then
+        DESKTOP_SRC=$f
+        break
+    fi
+done
+if [[ -z $DESKTOP_SRC ]]; then
+    echo "Eksik dosya: $DESKTOP_FILE (packaging/ ya da /usr/share/applications)." >&2
     exit 1
 fi
 
@@ -103,20 +125,32 @@ install -m 0755 "$SCRIPT_DIR/guvenli-temizlik-safe-delete.py" "$BINDIR/guvenli-t
 install -m 0755 "$SCRIPT_DIR/guvenli-temizlik-envanter.py" "$BINDIR/guvenli-temizlik-envanter.py"
 echo "Kuruldu: $BINDIR/guvenli-temizlik (+ yardımcı betikler)"
 
-UI_SRC="${GUVENLI_TEMIZLIK_UI_BIN:-$SCRIPT_DIR/guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui}"
-if [[ -f $UI_SRC ]]; then
+# Ortam değişkeni açıkça verildiyse tek aday odur (yoksa uyarı basılır);
+# aksi halde .deb düzeni ve derleme çıktısı sırayla denenir.
+UI_SRC=""
+if [[ -n ${GUVENLI_TEMIZLIK_UI_BIN:-} ]]; then
+    UI_SRC=$GUVENLI_TEMIZLIK_UI_BIN
+else
+    for cand in "$SCRIPT_DIR/guvenli-temizlik-ui" "$SCRIPT_DIR/guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui"; do
+        if [[ -f $cand ]]; then
+            UI_SRC=$cand
+            break
+        fi
+    done
+fi
+if [[ -n $UI_SRC && -f $UI_SRC ]]; then
     install -m 0755 "$UI_SRC" "$BINDIR/guvenli-temizlik-ui"
     echo "Kuruldu: $BINDIR/guvenli-temizlik-ui"
 else
-    echo "UYARI: arayüz ikilisi bulunamadı ($UI_SRC); arayüz için: (cd guvenli-temizlik-ui && wails build)"
+    echo "UYARI: arayüz ikilisi bulunamadı; arayüz için: (cd guvenli-temizlik-ui && wails build)"
 fi
 
 for u in "${UNITS[@]}"; do
-    install -m 0644 "$SCRIPT_DIR/systemd/$u" "$UNITDIR/$u"
+    install -m 0644 "$UNIT_SRC/$u" "$UNITDIR/$u"
 done
 echo "Kuruldu: systemd kullanıcı birimleri ($UNITDIR)"
 
-install -m 0644 "$SCRIPT_DIR/packaging/$DESKTOP_FILE" "$APPDIR/$DESKTOP_FILE"
+install -m 0644 "$DESKTOP_SRC" "$APPDIR/$DESKTOP_FILE"
 echo "Kuruldu: masaüstü başlatıcısı ($APPDIR/$DESKTOP_FILE)"
 
 reload_units

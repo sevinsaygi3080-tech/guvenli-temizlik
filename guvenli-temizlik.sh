@@ -7,6 +7,11 @@ set -Eeuo pipefail
 # Dizini salt bash ile bul: dirname kısıtlı PATH'te (örn. sudo yokluğu
 # sınaması) olmayabilir; cd "" ise bash sürümüne göre ölür ya da HOME'a gider.
 _script_path="${BASH_SOURCE[0]}"
+# Sembolik bağlantı üzerinden çağrıldıysak gerçek dizini bul (.deb düzeni:
+# /usr/bin/guvenli-temizlik -> ../lib/guvenli-temizlik/guvenli-temizlik.sh).
+if command -v readlink >/dev/null 2>&1; then
+    _resolved=$(readlink -f -- "$_script_path" 2>/dev/null) && _script_path=$_resolved
+fi
 case $_script_path in
     */*) _script_dir="${_script_path%/*}" ;;
     *) _script_dir="." ;;
@@ -249,7 +254,7 @@ usage() {
         echo "  --plan DOSYA      adayları ve dosya özetlerini DOSYA'ya yazar; hiçbir şey silinmez"
         echo "  --apply DOSYA     yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler"
         echo "  --ayarlar         ayarlar ekranı: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar"
-        echo "  --dogrula         yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz"
+        echo "  --dogrula, --validate  yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz"
         echo "  --kurulum         betikleri, arayüzü, birimleri ve masaüstü başlatıcısını kurar (sonraki argümanlar install.sh'e iletilir)"
         echo "  --devam           kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası)"
         echo "  --devam-sifirla   devam noktasını siler"
@@ -4095,7 +4100,7 @@ if (( KESIF_MODE == 1 )); then
 fi
 
 if (( KURULUM_MODE == 1 )); then
-    _kurulum_script="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/install.sh"
+    _kurulum_script="$SCRIPT_DIR/install.sh"
     if [[ ! -f $_kurulum_script ]]; then
         echo "install.sh bulunamadı: $_kurulum_script (kurulum için ana betikle birlikte gelmeli)." >&2
         exit 1

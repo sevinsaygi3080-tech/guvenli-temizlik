@@ -517,6 +517,30 @@ for opt in $(printf '%s' "$MAN_NORM" | LC_ALL=C.UTF-8 grep -oE -- "$OPT_RE" | so
 done
 echo "PASS: yardım metni ile man seçenek listeleri senkron" >&2
 
+# Kontrol: betik sembolik bağlantı üzerinden (.deb düzeni:
+# /usr/bin/guvenli-temizlik -> ../lib/guvenli-temizlik/guvenli-temizlik.sh)
+# çalışınca SCRIPT_DIR gerçek dizini bulmalı; bulunmazsa yardımcılar
+# kaybolur ve ortam doktoru "Yardımcı yok" uyarısı basar.
+LINK_LIB="$TEST_HOME/link-lib"
+LINK_BIN="$TEST_HOME/link-bin"
+mkdir -p "$LINK_LIB" "$LINK_BIN"
+cp "$SRC_DIR/guvenli-temizlik.sh" "$SRC_DIR/guvenli-temizlik-safe-delete.py" \
+    "$SRC_DIR/guvenli-temizlik-envanter.py" "$LINK_LIB/"
+ln -s "../link-lib/guvenli-temizlik.sh" "$LINK_BIN/guvenli-temizlik"
+if ! LINK_OUT="$(env HOME="$TEST_HOME" "$LINK_BIN/guvenli-temizlik" --dogrula 2>&1)"; then
+    echo "FAIL: sembolik bağlantı üzerinden --dogrula çalışmadı" >&2
+    exit 1
+fi
+if printf '%s' "$LINK_OUT" | grep -q "Yardımcı yok"; then
+    echo "FAIL: sembolik bağlantı üzerinden yardımcılar bulunamadı (SCRIPT_DIR çözümü bozuk)" >&2
+    exit 1
+fi
+printf '%s' "$LINK_OUT" | grep -q '\[OK\] Yardımcı' || {
+    echo "FAIL: doktor yardımcısı OK satırı yok" >&2
+    exit 1
+}
+echo "PASS: sembolik bağlantı üzerinden SCRIPT_DIR çözümü" >&2
+
 # Kontrol: root uyarısı da stderr'e gitmeli, stdout boş kalmalı.
 # EUID bash'te salt-okunur olduğu için gerçek root, kullanıcı ad alanıyla
 # (unshare --map-root-user) taklit edilir; betik bu uyarıdan sonra hiçbir ölçüm
