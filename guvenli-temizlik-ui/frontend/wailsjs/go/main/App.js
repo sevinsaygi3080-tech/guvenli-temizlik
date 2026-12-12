@@ -46,6 +46,10 @@ export function GetCategories() {
   return window['go']['main']['App']['GetCategories']();
 }
 
+export function LastInventory() {
+  return window['go']['main']['App']['LastInventory']();
+}
+
 export function PendingPlan() {
   return window['go']['main']['App']['PendingPlan']();
 }
@@ -56,4 +60,8 @@ export function ScanBloat() {
 
 export function ScanInventory() {
   return window['go']['main']['App']['ScanInventory']();
+}
+
+export function SystemProfile() {
+  return window['go']['main']['App']['SystemProfile']();
 }

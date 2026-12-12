@@ -24,8 +24,12 @@ export function GetAvailableSteps():Promise<Array<main.StepInfo>>;
 
 export function GetCategories():Promise<Array<main.CategoryInfo>>;
 
+export function LastInventory():Promise<main.RememberedInventory>;
+
 export function PendingPlan():Promise<main.PlanInfo>;
 
 export function ScanBloat():Promise<main.ScanInfo>;
 
 export function ScanInventory():Promise<main.InventoryInfo>;
+
+export function SystemProfile():Promise<main.SystemProfile>;

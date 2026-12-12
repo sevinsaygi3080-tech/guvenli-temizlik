@@ -417,12 +417,6 @@
 .stat .down { color: #86efac; font-weight: 700; }
 .stat .flat { color: #94a3b8; }
 
-.result-grid {
-  display: grid;
-  grid-template-columns: 1.55fr 1fr;
-  gap: 18px;
-}
-
 .mini-title {
   font-size: 0.68rem;
   font-weight: 700;
@@ -609,6 +603,46 @@
 }
 
 .content-scroll[hidden] {
+  display: none;
+}
+
+/* Hap sekmeler: günlük sekmeleri + sonuç kartı alt sekmeleri */
+.pill-tab {
+  background: transparent;
+  color: #9fb3cc;
+  border: 1px solid #24354f;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pill-tab:hover {
+  color: #dbe7f5;
+}
+
+.pill-tab.active {
+  background: #16283f;
+  color: #ffffff;
+  border-color: #2b4a73;
+}
+
+.log-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-left: 8px;
+}
+
+.subtabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.subpanel[hidden] {
   display: none;
 }
 
@@ -917,10 +951,6 @@
 @media (max-width: 820px) {
   .steps-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .result-grid {
-    grid-template-columns: 1fr;
   }
 
   .fs-mini {

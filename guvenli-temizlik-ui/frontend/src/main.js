@@ -1,7 +1,7 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, PendingPlan, ScanBloat, ScanInventory} from '../wailsjs/go/main/App';
+import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, PendingPlan, ScanBloat, ScanInventory, SystemProfile} from '../wailsjs/go/main/App';
 import {barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText} from './scan-format.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
@@ -66,12 +66,26 @@ document.querySelector('#app').innerHTML = `
     </div>
 
     <div class="content-scroll" id="panel-envanter" hidden>
+      <section>
+        <div class="step-title">
+          <h2>Hatırlanan envanter</h2>
+          <span class="note">betiğin sakladığı son ölçüm — yeni tarama yapmadan disk özeti; taze ölçüm burayı günceller</span>
+        </div>
+        <div id="inv-remembered"><div class="result-empty">Hatırlanan envanter yükleniyor…</div></div>
+      </section>
       <div id="results-envanter">
         <div class="result-empty">Henüz envanter ölçümü yok. Aşağıdan Envanter düğmesiyle ölçüm yapın.</div>
       </div>
     </div>
 
     <div class="content-scroll" id="panel-tarama" hidden>
+      <section>
+        <div class="step-title">
+          <h2>Sistem profili</h2>
+          <span class="note">çalışan sistemin kimliği — anlık ölçüm, hiçbir şeyi değiştirmez</span>
+        </div>
+        <div id="profile-card"><div class="result-empty">Sistem profili yükleniyor…</div></div>
+      </section>
       <div id="results-tarama">
         <div class="result-empty">Henüz tarama sonucu yok. Aşağıdan Sistem Tara düğmesiyle ölçüm yapın.</div>
       </div>
@@ -93,7 +107,7 @@ document.querySelector('#app').innerHTML = `
 
     <div class="drawer" id="drawer">
       <div class="drawer-head" id="drawer-head" role="button" tabindex="0" aria-expanded="false">
-        <span class="chev">▸</span><span>Çıktı günlüğü</span>
+        <span class="chev">▸</span><span>Çıktı günlüğü</span><div class="log-tabs" id="log-tabs" role="tablist" aria-label="Günlük sekmeleri"></div>
         <span class="meta" id="drawer-meta">henüz çıktı yok</span>
         <span class="spacer"></span>
         <button id="btn-copy" class="copy-btn" type="button">Kopyala</button>
@@ -128,6 +142,9 @@ const resultsEmptyEl = document.getElementById("results-empty");
 const invResultsEl = document.getElementById("results-envanter");
 const scanResultsEl = document.getElementById("results-tarama");
 const TAB_RESULTS = {temizlik: resultsEl, envanter: invResultsEl, tarama: scanResultsEl};
+const profileEl = document.getElementById("profile-card");
+const invRememberedEl = document.getElementById("inv-remembered");
+const logTabsEl = document.getElementById("log-tabs");
 const catsSectionEl = document.getElementById("cats-section");
 const catNoteEl = document.getElementById("cat-note");
 const fsTextEl = document.getElementById("fs-text");
@@ -183,6 +200,8 @@ GetCategories()
   .catch((err) => {
     console.error(err);
   });
+loadProfile();
+LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
 
 function isPlanStepId(id) {
   return PLAN_STEPS.includes(id);
@@ -273,15 +292,51 @@ function colorizeLog(escaped) {
     .replace(/(^|\n)(DİKKAT|UYARI|HATA):/g, '$1<span class="warn">$2:</span>');
 }
 
+// Çıktı günlüğü sekmeli: her işlem etiketi kendi sekmesinde saklanır;
+// en son yazan sekme etkinleşir, geçiş arabellekleri korur.
+const logBuffers = new Map();
+let activeLogLabel = null;
+
+function renderLogTabs() {
+  logTabsEl.innerHTML = '';
+  for (const label of logBuffers.keys()) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill-tab log-tab' + (label === activeLogLabel ? ' active' : '');
+    b.textContent = label;
+    logTabsEl.appendChild(b);
+  }
+}
+
+function renderLog() {
+  if (activeLogLabel && logBuffers.has(activeLogLabel)) {
+    const body = logBuffers.get(activeLogLabel);
+    outputEl.innerHTML = colorizeLog(escapeHTML(body));
+    drawerMetaEl.textContent = `son işlem: ${activeLogLabel} · ${body.split("\n").length} satır`;
+  } else {
+    outputEl.innerText = 'Çıktı burada görünecek...';
+    drawerMetaEl.textContent = 'henüz çıktı yok';
+  }
+  renderLogTabs();
+}
+
 function setOutput(text, label, open = true) {
   const body = text && String(text).trim() ? String(text) : "(Boş çıktı)";
-  outputEl.innerHTML = colorizeLog(escapeHTML(body));
-  drawerMetaEl.textContent = `son işlem: ${label} · ${body.split("\n").length} satır`;
+  activeLogLabel = label || 'genel';
+  logBuffers.set(activeLogLabel, body);
+  renderLog();
   if (open) {
     drawerEl.classList.add('open');
     drawerHeadEl.setAttribute('aria-expanded', 'true');
   }
 }
+
+logTabsEl.addEventListener('click', (e) => {
+  const b = e.target.closest('.log-tab');
+  if (!b) return;
+  activeLogLabel = b.textContent;
+  renderLog();
+});
 
 function toggleDrawer() {
   const open = drawerEl.classList.toggle('open');
@@ -431,6 +486,25 @@ document.getElementById("btn-select-none").onclick = () => {
   invalidatePlan();
 };
 
+// Karta bağlı alt sekmeler: ilgili bölümler (adım dosyaları, envanter
+// grupları) kart içinde sekmeli açılır; dosyalar panelin içinde görünür.
+function subTabsHtml(sections) {
+  const tabs = sections.map((s, i) =>
+    `<button type="button" class="pill-tab subtab${i === 0 ? ' active' : ''}" data-sub="${i}">${escapeHTML(s.label)}</button>`).join('');
+  const panels = sections.map((s, i) =>
+    `<div class="subpanel" data-subpanel="${i}"${i === 0 ? '' : ' hidden'}>${s.html}</div>`).join('');
+  return `<div class="subtabs-host"><div class="subtabs">${tabs}</div>${panels}</div>`;
+}
+
+document.addEventListener('click', (e) => {
+  const tab = e.target.closest('.subtab');
+  if (!tab) return;
+  const host = tab.closest('.subtabs-host');
+  if (!host) return;
+  host.querySelectorAll('.subtab').forEach((t) => t.classList.toggle('active', t === tab));
+  host.querySelectorAll('.subpanel').forEach((p) => { p.hidden = p.dataset.subpanel !== tab.dataset.sub; });
+});
+
 function renderPlan(plan) {
   currentPlan = plan;
   const steps = plan.steps || [];
@@ -443,6 +517,17 @@ function renderPlan(plan) {
       <span class="v">${formatBytes(step.bytes)}</span>
     </div>
   `).join("");
+  const stepSections = steps.map((s) => {
+    const paths = s.paths || [];
+    const shown = paths.slice(0, 15);
+    const more = s.count > shown.length
+      ? `<div class="more-note">+${s.count - shown.length} dosya daha — onay penceresinde listelenir</div>` : '';
+    const list = shown.length > 0
+      ? shown.map((p) => `<div class="file-row"><span class="p" title="${escapeHTML(p)}">${escapeHTML(p)}</span></div>`).join('') + more
+      : '<div class="more-note">Dosya yolları özet için sınırlı; onay penceresinde görünür.</div>';
+    return {label: `${s.id} · ${s.count} dosya`, html: list};
+  });
+  const planFiles = stepSections.length > 1 ? subTabsHtml(stepSections) : (stepSections[0]?.html || '');
   const missingChip = plan.missing > 0
     ? `<span class="stat warn">${plan.missing} dosya artık yok (atlandı)</span>` : '';
   showCard('planCard', `
@@ -455,6 +540,7 @@ function renderPlan(plan) {
       </div>
     </div>
     ${rows}
+    ${planFiles}
     <p class="card-note">“Uygula”ya bastığınızda onay penceresi açılır; dosyaları tek tek hariç tutabilirsiniz.</p>
   `);
   syncApply();
@@ -702,6 +788,90 @@ async function runSpotClean(spot) {
   }
 }
 
+// Çalışan sistemin tanıma kartı: profil açılışta bir kez okunur.
+function renderProfile(p) {
+  if (!p) {
+    profileEl.innerHTML = '<div class="result-empty">Sistem profili okunamadı.</div>';
+    return;
+  }
+  const chips = [];
+  if (p.os) chips.push(`<span class="stat">🖥 <b>${escapeHTML(p.os)}</b></span>`);
+  if (p.kernel) chips.push(`<span class="stat">çekirdek <b>${escapeHTML(p.kernel)}</b></span>`);
+  if (p.cpu) chips.push(`<span class="stat">CPU <b>${escapeHTML(p.cpu)}</b>${p.cores ? ` · ${p.cores} çekirdek` : ''}</span>`);
+  if (p.ramTotalBytes > 0) chips.push(`<span class="stat">RAM <b>${formatBytes(p.ramTotalBytes)}</b>${p.ramAvailableBytes > 0 ? ` (boşta ${formatBytes(p.ramAvailableBytes)})` : ''}</span>`);
+  if (p.hostname) chips.push(`<span class="stat mono">${escapeHTML(p.hostname)}</span>`);
+  const diskRows = (p.disks || []).map((d) => `
+    <div class="scan-row">
+      <span class="scan-main"><span class="p" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</span></span>
+      <div class="bar-track"><i style="width:${barPercent(d.usedBytes, d.totalBytes)}%"></i></div>
+      <span class="v">${formatBytes(d.usedBytes)} / ${formatBytes(d.totalBytes)}</span>
+      <span></span>
+    </div>`).join('');
+  profileEl.innerHTML = `
+    <div class="result-card">
+      <div class="result-head">
+        <h3>🖥 Çalışan sistem</h3><span class="when">anlık tanıma · ölçüm hiçbir şeyi değiştirmez</span>
+        <div class="stat-chips">${chips.join('')}</div>
+      </div>
+      ${diskRows}
+    </div>`;
+}
+
+function loadProfile() {
+  SystemProfile().then(renderProfile).catch(() => {
+    profileEl.innerHTML = '<div class="result-empty">Sistem profili okunamadı.</div>';
+  });
+}
+
+// Hatırlanan envanter: betiğin sakladığı son ölçümün özeti. Taze tarama
+// bu kartı yeni toplamlarla günceller.
+function renderRemembered(rem) {
+  if (!rem || !rem.hasPrevious) {
+    invRememberedEl.innerHTML = '<div class="result-empty">Henüz hatırlanan envanter yok. Envanter ölçümü yapın; özeti burada saklanır.</div>';
+    return;
+  }
+  const when = rem.createdEpoch > 0
+    ? new Date(rem.createdEpoch * 1000).toLocaleString('tr-TR') : '—';
+  const chips = [
+    `<span class="stat"><b>${rem.trackedFiles || 0}</b> kayıtlı dosya</span>`,
+    `<span class="stat">diskte <b>${formatBytes(rem.totalDiskBytes)}</b></span>`,
+  ];
+  if (rem.filesystem && rem.filesystem.availableBytes) {
+    chips.push(`<span class="stat">boş alan <b>${formatBytes(rem.filesystem.availableBytes)}</b></span>`);
+  }
+  if (!rem.complete) chips.push('<span class="stat warn">KISMİ kayıt</span>');
+  const dirs = [...(rem.dirs || [])].sort((a, b) => (b.diskBytes || 0) - (a.diskBytes || 0)).slice(0, 5);
+  const maxDir = Math.max(1, dirs[0]?.diskBytes || 0);
+  const dirRows = dirs.map((d) => `
+    <div class="bar-row">
+      <span class="p" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</span>
+      <div class="bar-track"><i style="width:${barPercent(d.diskBytes, maxDir)}%"></i></div>
+      <span class="v">${formatBytes(d.diskBytes)}</span>
+      <span class="v">${d.count || 0} dosya</span>
+    </div>`).join('');
+  invRememberedEl.innerHTML = `
+    <div class="result-card">
+      <div class="result-head">
+        <h3>🗄 Son ölçümün kaydı</h3><span class="when">${escapeHTML(when)} · yeni ölçüm bu kaydı günceller</span>
+        <div class="stat-chips">${chips.join('')}</div>
+      </div>
+      ${dirRows}
+    </div>`;
+}
+
+function rememberedFromInfo(inv) {
+  return {
+    hasPrevious: (inv.trackedFiles || 0) > 0,
+    createdEpoch: Math.floor(Date.now() / 1000),
+    complete: inv.complete,
+    trackedFiles: inv.trackedFiles || 0,
+    totalDiskBytes: inv.totalDiskBytes || 0,
+    totalApparentBytes: inv.totalApparentBytes || 0,
+    filesystem: inv.filesystem || null,
+    dirs: inv.dirs || [],
+  };
+}
+
 btnScan.onclick = async () => {
   activateTab('tarama');
   setBusy(true);
@@ -808,7 +978,6 @@ function renderInventory(inv) {
     const moreGrow = growing.length > 8
       ? `<div class="more-note">+${growing.length - 8} büyüyen daha — tamamı çıktı günlüğünde</div>` : '';
     growBlock = `
-      <div class="mini-title">En çok büyüyenler</div>
       ${growRows}${moreGrow}
       <button id="btn-inv-plan" class="btn secondary small" disabled>Büyüyenleri plana al</button>`;
   }
@@ -841,27 +1010,24 @@ function renderInventory(inv) {
     const moreOd = openDeleted.length > 5
       ? `<div class="more-note">+${openDeleted.length - 5} dosya daha — tamamı çıktı günlüğünde</div>` : '';
     openBlock = `
-      <div class="mini-title">Silinmiş-açık dosyalar <span class="mini-note">${formatBytes(inv.openDeletedBytes)}</span></div>
       ${odRows}${moreOd}
       <div class="od-guide">Bu dosyalar diskten silinmiş görünse de süreçler hâlâ açık tutuyor; alan, ilgili süreç yeniden başlatıldığında ya da kapandığında geri kazanılır. Betik bu dosyaları silmez — süreci siz kapatın.</div>`;
   }
+
+  const invSections = [];
+  if (dirs.length > 0) invSections.push({label: `Dizinler ${dirs.length}`, html: dirRows + moreDirs});
+  if (files.length > 0) invSections.push({label: `Büyük dosyalar ${files.length}`, html: fileRows + moreFiles});
+  if (growing.length > 0) invSections.push({label: `Büyüyenler ${growing.length}`, html: growBlock});
+  if (openDeleted.length > 0) invSections.push({label: `Silinmiş-açık ${openDeleted.length}`, html: openBlock});
+  const invTabs = invSections.length > 1 ? subTabsHtml(invSections) : (invSections[0]?.html || '');
 
   showCard('invCard', `
     <div class="result-head">
       <h3>📊 Envanter</h3><span class="when">akıllı takip · önceki görüntüyle karşılaştırmalı</span>
       <div class="stat-chips">${chips.join('')}</div>
     </div>
-    <div class="result-grid">
-      <div>
-        <div class="mini-title">Dizine göre disk kullanımı</div>
-        ${dirRows}${moreDirs}
-      </div>
-      <div>
-        <div class="mini-title">En büyük dosyalar</div>
-        ${fileRows}${moreFiles}
-        ${trend}${histBlock}${growBlock}${openBlock}
-      </div>
-    </div>
+    ${trend}${histBlock}
+    ${invTabs}
   `);
 }
 
@@ -910,6 +1076,7 @@ btnInventory.onclick = async () => {
     const inv = await ScanInventory();
     setOutput(inv.output, 'envanter');
     renderInventory(inv);
+    renderRemembered(rememberedFromInfo(inv));
     showStatus(
       `Envanter tamamlandı: ${inv.trackedFiles || 0} izlenen dosya, diskte ${formatBytes(inv.totalDiskBytes)}.` +
       (inv.complete ? '' : ' Tarama kısmi (süre aşımı); toplamlar eksik olabilir.'),
@@ -924,10 +1091,13 @@ btnInventory.onclick = async () => {
 };
 
 btnClear.onclick = () => {
-  outputEl.innerText = "Çıktı burada görünecek...";
-  drawerMetaEl.textContent = "henüz çıktı yok";
-  drawerEl.classList.remove('open');
-  drawerHeadEl.setAttribute('aria-expanded', 'false');
+  if (activeLogLabel) logBuffers.delete(activeLogLabel);
+  activeLogLabel = [...logBuffers.keys()].at(-1) ?? null;
+  renderLog();
+  if (!activeLogLabel) {
+    drawerEl.classList.remove('open');
+    drawerHeadEl.setAttribute('aria-expanded', 'false');
+  }
   if (currentPlan === null) {
     showStatus("Hazır. Hiçbir dosya silinmez.");
   } else {
