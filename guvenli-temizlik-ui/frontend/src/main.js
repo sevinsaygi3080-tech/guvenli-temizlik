@@ -3,6 +3,7 @@ import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, PendingPlan, ScanBloat, ScanInventory} from '../wailsjs/go/main/App';
 import {barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText} from './scan-format.mjs';
+import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
 const PLAN_STEPS = ['dup', 'big'];
@@ -64,13 +65,13 @@ document.querySelector('#app').innerHTML = `
       </section>
     </div>
 
-    <div class="content-scroll tab-panel" id="panel-envanter" hidden>
+    <div class="content-scroll" id="panel-envanter" hidden>
       <div id="results-envanter">
         <div class="result-empty">Henüz envanter ölçümü yok. Aşağıdan Envanter düğmesiyle ölçüm yapın.</div>
       </div>
     </div>
 
-    <div class="content-scroll tab-panel" id="panel-tarama" hidden>
+    <div class="content-scroll" id="panel-tarama" hidden>
       <div id="results-tarama">
         <div class="result-empty">Henüz tarama sonucu yok. Aşağıdan Sistem Tara düğmesiyle ölçüm yapın.</div>
       </div>
@@ -126,6 +127,7 @@ const resultsEl = document.getElementById("results");
 const resultsEmptyEl = document.getElementById("results-empty");
 const invResultsEl = document.getElementById("results-envanter");
 const scanResultsEl = document.getElementById("results-tarama");
+const TAB_RESULTS = {temizlik: resultsEl, envanter: invResultsEl, tarama: scanResultsEl};
 const catsSectionEl = document.getElementById("cats-section");
 const catNoteEl = document.getElementById("cat-note");
 const fsTextEl = document.getElementById("fs-text");
@@ -360,8 +362,7 @@ function showCard(id, html) {
   card.className = 'result-card';
   card.id = id;
   card.innerHTML = html;
-  const target = id === 'invCard' ? invResultsEl : id === 'scanCard' ? scanResultsEl : resultsEl;
-  target.prepend(card);
+  TAB_RESULTS[tabForCard(id)].prepend(card);
   refreshResultsEmpty();
   return card;
 }
@@ -379,13 +380,13 @@ function activateTab(name) {
     t.classList.toggle('active', on);
     t.setAttribute('aria-selected', String(on));
   });
-  for (const n of ['temizlik', 'envanter', 'tarama']) {
+  for (const n of TAB_NAMES) {
     document.getElementById('panel-' + n).hidden = n !== name;
   }
 }
 document.querySelector('.tabbar')?.addEventListener('click', (e) => {
   const tab = e.target.closest('.tab');
-  if (tab) activateTab(tab.dataset.tab);
+  if (tab && isTabName(tab.dataset.tab)) activateTab(tab.dataset.tab);
 });
 
 // A changed selection makes the prepared plan stale: it must be rebuilt. The
