@@ -2576,6 +2576,13 @@ grep -Fq "Persistent=true" "$ENV_TIMER" || { echo "FAIL: timer Persistent değil
 grep -Fq -- "--envanter" "$ENV_SERVICE" || { echo "FAIL: servis --envanter çalıştırmıyor" >&2; exit 1; }
 grep -Fq "OnFailure=guvenli-temizlik-bildirim.service" "$ENV_SERVICE" || { echo "FAIL: servis OnFailure bildirim birimini çağırmıyor" >&2; exit 1; }
 grep -Fq "notify-send" "$ENV_BILDIRIM_BIRIMI" || { echo "FAIL: bildirim birimi notify-send kullanmıyor" >&2; exit 1; }
+KESIF_SERVICE="$SRC_DIR/systemd/guvenli-temizlik-kesif.service"
+KESIF_TIMER="$SRC_DIR/systemd/guvenli-temizlik-kesif.timer"
+[[ -f $KESIF_SERVICE && -f $KESIF_TIMER ]] || {
+    echo "FAIL: systemd kesif birimleri eksik" >&2; exit 1; }
+grep -Fq "OnCalendar=weekly" "$KESIF_TIMER" || { echo "FAIL: kesif timer haftalık değil" >&2; exit 1; }
+grep -Fq -- "--kesif-zamanla" "$KESIF_SERVICE" || { echo "FAIL: kesif servisi --kesif-zamanla çalıştırmıyor" >&2; exit 1; }
+grep -Fq "OnFailure=guvenli-temizlik-bildirim.service" "$KESIF_SERVICE" || { echo "FAIL: kesif servisi OnFailure bildirim birimini çağırmıyor" >&2; exit 1; }
 TEM_SERVICE="$SRC_DIR/systemd/guvenli-temizlik-haftalik-temizlik.service"
 TEM_TIMER="$SRC_DIR/systemd/guvenli-temizlik-haftalik-temizlik.timer"
 [[ -f $TEM_SERVICE && -f $TEM_TIMER ]] || {
@@ -2588,6 +2595,40 @@ if grep -Eq "^ExecStart=.*[[:space:]](docker|dup|big)([[:space:],]|$)" "$TEM_SER
 fi
 echo "PASS: haftalık otomatik temizlik birimleri doğru" >&2
 echo "PASS: systemd envanter zamanlayıcı birimleri doğru" >&2
+echo "PASS: systemd kesif zamanlayıcı birimleri doğru" >&2
+
+# --- --kesif-zamanla: anlık görüntü + büyüme uyarısı + bildirim --------------
+KESIF_ZMN_BIN="$TEST_HOME/kesif-zmn-bin"
+KESIF_NOTIFY_LOG="$TEST_HOME/kesif-notify.log"
+mkdir -p "$KESIF_ZMN_BIN" "$TEST_HOME/.cache"
+head -c 50 /dev/zero | tr '\0' 'x' > "$TEST_HOME/.cache/fill"
+cat > "$KESIF_ZMN_BIN/notify-send" <<'STUBEOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$KESIF_NOTIFY_LOG"
+STUBEOF
+chmod +x "$KESIF_ZMN_BIN/notify-send"
+KESIF_STATE="$TEST_HOME/.local/state/guvenli-temizlik"
+mkdir -p "$KESIF_STATE"
+printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t1\tok\n' "$TEST_HOME/.cache" > "$KESIF_STATE/kesif-son.tsv"
+KESIF_ZMN_OUT="$TEST_HOME/kesif-zmn.out"
+KESIF_NOTIFY_LOG="$KESIF_NOTIFY_LOG" PATH="$KESIF_ZMN_BIN:$PATH" KESIF_ALERT_BYTES=1 KESIF_ALERT_PCT=1 \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif-zamanla >"$KESIF_ZMN_OUT" 2>&1 || {
+    echo "FAIL: --kesif-zamanla başarısız oldu" >&2; exit 1; }
+require_text "$KESIF_ZMN_OUT" "BÜYÜME UYARISI" || exit 1
+require_text "$KESIF_ZMN_OUT" "$TEST_HOME/.cache" || exit 1
+[[ -f $KESIF_NOTIFY_LOG ]] && grep -Fq ".cache" "$KESIF_NOTIFY_LOG" || {
+    echo "FAIL: büyüme bildirimi gönderilmedi" >&2; exit 1; }
+KESIF_TAB=$'\t'
+grep -Eq "^$TEST_HOME/.cache${KESIF_TAB}[0-9]+${KESIF_TAB}ok$" "$KESIF_STATE/kesif-son.tsv" || {
+    echo "FAIL: keşif görüntüsü güncellenmedi" >&2; exit 1; }
+# İkinci koşu: taban güncel, uyarı yok.
+KESIF_NOTIFY_LOG="$KESIF_NOTIFY_LOG" PATH="$KESIF_ZMN_BIN:$PATH" KESIF_ALERT_BYTES=1 KESIF_ALERT_PCT=1 \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif-zamanla >"$KESIF_ZMN_OUT.2" 2>&1 || {
+    echo "FAIL: ikinci --kesif-zamanla başarısız oldu" >&2; exit 1; }
+if grep -Fq "BÜYÜME UYARISI" "$KESIF_ZMN_OUT.2"; then
+    echo "FAIL: değişmeyen tabanda büyüme uyarısı basıldı" >&2; exit 1
+fi
+echo "PASS: --kesif-zamanla görüntü + büyüme uyarısı + bildirim" >&2
 
 # --- --paketler: elle/harici yüklenmiş paket ve uygulamalar ------------------
 # Gerçek dpkg/apt durumu salt okunur okunur; kaldırma simülasyon ve arayüz

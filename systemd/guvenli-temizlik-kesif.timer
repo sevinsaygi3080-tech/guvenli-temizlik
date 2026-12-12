@@ -1,0 +1,10 @@
+[Unit]
+Description=Güvenli Temizlik zamanlanmış keşfini haftalık çalıştırır
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

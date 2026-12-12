@@ -26,6 +26,12 @@ Salt okunur sistem şişmesi taraması: bilinen noktaları (du, journalctl,
 docker system df) ve listede olmayan eşik üstü dizinleri ölçüp sıralar.
 Durumlar ok/partial/denied/error/missing; ayrıntı README'dedir.
 .TP
+.B \-\-kesif\-zamanla
+Keşif ölçümünü durum dosyasına (kesif\-son.tsv) yazar; önceki görüntüden
+KESIF_ALERT_BYTES (varsayılan 2 GiB) ve KESIF_ALERT_PCT (varsayılan %50)
+eşiğini aşan büyümeleri raporlayıp bildirir. Haftalık zamanlayıcı içindir;
+hiçbir şey silmez.
+.TP
 .B \-\-paketler
 Elle ya da harici kaynaktan yüklenmiş paket ve uygulamaları listeler
 (yerel .deb, üçüncü taraf depoları, artık rc yapılandırmaları, snap,

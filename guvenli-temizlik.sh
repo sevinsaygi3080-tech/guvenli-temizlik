@@ -234,6 +234,7 @@ usage() {
         echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--kesif] [--envanter] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--kategori KATEGORİLER] [--json DOSYA] [--help]"
         echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
         echo "  --kesif           bilinen konumları ve bunların dışında kalan büyük dizinleri ölçer, sıralar; hiçbir şey silmez"
+        echo "  --kesif-zamanla   keşif ölçümünü durum dosyasına yazar ve önceki ölçümden eşik üstü büyümeleri bildirir (zamanlayıcı için)"
         echo "  --paketler        elle ya da harici kaynaktan yüklenmiş paket/uygulamaları listeler; hiçbir şey silmez"
         echo "  --paket-kaldir -- PAKET...  seçili apt paketlerini kaldırır (yalnızca arayüzden; --simulasyon ile deneme çalışır)"
         echo "  --envanter        ev dizininde eşik üstü dosyaları kalıcı olarak izler: dizin/kategori toplamları, yaş, önceki görüntüye göre büyüme; yalnızca kendi durum dosyasını yazar"
@@ -278,6 +279,10 @@ parse_args() {
                 ;;
             --kesif)
                 KESIF_MODE=1
+                ;;
+            --kesif-zamanla)
+                KESIF_MODE=1
+                KESIF_ZAMANLA=1
                 ;;
             --paketler)
                 PAKET_MODE=1
@@ -2999,6 +3004,9 @@ KESIF_EXTRA_LIMIT=${KESIF_EXTRA_LIMIT:-5}
 KESIF_EXTRA_TIMEOUT=${KESIF_EXTRA_TIMEOUT:-120}
 KESIF_SPOT_TIMEOUT=${KESIF_SPOT_TIMEOUT:-180}
 KESIF_PARALLEL=4
+KESIF_ZAMANLA=${KESIF_ZAMANLA:-0}
+KESIF_ALERT_BYTES=${KESIF_ALERT_BYTES:-2147483648}
+KESIF_ALERT_PCT=${KESIF_ALERT_PCT:-50}
 
 # Yalnızca gerçek yollarla ölçülen sabit noktalar. Günlük satırı bir dizin
 # olmadığı için buraya girmez; çakışma kontrolünde yol sayılmamalı.
@@ -3627,6 +3635,90 @@ uygulama_kaldir_calistir() {
     return $rc
 }
 
+# Zamanlanmış keşif anlık görüntüsü: sabit noktaların ölçülen baytları
+# durum dizinindeki TSV dosyaya yazılır; bir sonraki çalışmada önceki
+# görüntüyle karşılaştırılıp eşik aşan büyümeler raporlanır ve (varsa)
+# masaüstü bildirimi gönderilir. Ekstra dizinler (liste dışı büyük
+# dizinler) kararsız küme olduğundan görüntüye girmez.
+kesif_snapshot_dosyasi() {
+    printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/kesif-son.tsv"
+}
+
+# kesif_snapshot_isle <satır...>: satırlar "yol<TAB>bayt<TAB>durum" biçimindedir
+# (yalnızca ölçülen konumlar). Önceki görüntüyle karşılaştırır, uyarıları
+# basar ve bildirir; sonra yeni görüntüyü atomik yazar. Hiç ölçülen konum
+# yoksa önceki görüntü korunur ve 1 döner (zamanlanan hizmetin OnFailure
+# bildirimi devreye girer).
+kesif_snapshot_isle() {
+    [[ $KESIF_ALERT_BYTES =~ ^[0-9]+$ ]] || KESIF_ALERT_BYTES=2147483648
+    [[ $KESIF_ALERT_PCT =~ ^[0-9]+$ ]] || KESIF_ALERT_PCT=50
+    local dosya durum_dizini gecici satir yol bayt durum onceki delta yuzde u govde="" say
+    local -A onceki_map=()
+    local -a uyarilar=()
+    dosya=$(kesif_snapshot_dosyasi)
+    durum_dizini=${dosya%/*}
+    if [[ -f $dosya ]]; then
+        while IFS=$'\t' read -r yol bayt durum; do
+            [[ $yol == \#* || -z $yol ]] && continue
+            [[ $bayt =~ ^[0-9]+$ ]] || continue
+            onceki_map["$yol"]=$bayt
+        done < "$dosya"
+    fi
+    for satir in "$@"; do
+        IFS=$'\t' read -r yol bayt durum <<<"$satir"
+        onceki=${onceki_map["$yol"]:-}
+        [[ -n $onceki ]] || continue
+        delta=$(( bayt - onceki ))
+        (( delta > 0 && delta >= KESIF_ALERT_BYTES )) || continue
+        if (( onceki > 0 )); then
+            yuzde=$(( delta * 100 / onceki ))
+            (( yuzde >= KESIF_ALERT_PCT )) || continue
+        else
+            yuzde=0
+        fi
+        uyarilar+=("$(printf '%s +%s (önceki %s, +%s%%)' "$yol" "$(human_bytes "$delta")" "$(human_bytes "$onceki")" "$yuzde")")
+    done
+    if (( $# == 0 )); then
+        echo "Zamanlanmış keşif: ölçülen konum yok; önceki görüntü korundu." >&2
+        return 1
+    fi
+    mkdir -p -- "$durum_dizini" || return 1
+    gecici="${dosya}.tmp.$$"
+    if ! {
+        printf '# guvenli-temizlik kesif-tsv v1\n'
+        printf '#at\t%s\n' "$(date +%s)"
+        printf '%s\n' "$@"
+    } > "$gecici"; then
+        echo "Keşif görüntüsü yazılamadı: $dosya" >&2
+        rm -f -- "$gecici"
+        return 1
+    fi
+    if ! mv -f -- "$gecici" "$dosya"; then
+        echo "Keşif görüntüsü yazılamadı: $dosya" >&2
+        rm -f -- "$gecici"
+        return 1
+    fi
+    echo "Zamanlanmış keşif görüntüsü yazıldı: $dosya"
+    if (( ${#uyarilar[@]} > 0 )); then
+        for u in "${uyarilar[@]}"; do
+            echo "BÜYÜME UYARISI: $u"
+        done
+        if command -v notify-send >/dev/null 2>&1; then
+            say=0
+            for u in "${uyarilar[@]}"; do
+                (( say < 3 )) || break
+                govde+="$u"$'\n'
+                say=$((say + 1))
+            done
+            if (( ${#uyarilar[@]} > 3 )); then
+                govde+="$(( ${#uyarilar[@]} - 3 )) konum daha büyüdü."
+            fi
+            notify-send -a guvenli-temizlik -u normal "Güvenli Temizlik: alan büyümesi" "${govde%$'\n'}" >/dev/null 2>&1 || true
+        fi
+    fi
+    return 0
+}
+
 kesif_report() {
     section "SİSTEM ŞİŞMESİ KEŞFİ (salt okunur)"
     echo "  Bilinen şişme noktaları ve bunların dışında kalan büyük dizinler ölçülür; büyükten küçüğe sıralanır."
@@ -3634,7 +3726,7 @@ kesif_report() {
     echo
 
     local entry path label hint source step status bytes note sep=$'\x1f'
-    local -a measured=()
+    local -a measured=() kesif_rows=()
     local denied=0 failed=0 missing_count=0 total=0 partial_count=0 sudo_count=0
     # Sabit noktalar paralel ölçülür (çoğu du koşusudur; KESIF_PARALLEL'lı
     # gruplar hâlinde). Ölçüm sonucu dosya başına yazılır, sıra korunur.
@@ -3680,6 +3772,9 @@ kesif_report() {
             [[ $note == "sudo" ]] && sudo_count=$((sudo_count + 1))
         fi
         measured+=("$(printf '%020d%s%s%s%s%s%s%s%s%s%s%s%s' "$bytes" "$sep" "$path" "$sep" "$label" "$sep" "$hint" "$sep" "$step" "$sep" "$status" "$sep" "$note")")
+        if [[ $status == "ok" || $status == "partial" ]]; then
+            kesif_rows+=("$(printf '%s\t%s\t%s' "$path" "$bytes" "$status")")
+        fi
     done
     [[ -n $spot_tmpdir ]] && rm -rf "$spot_tmpdir"
 
@@ -3765,6 +3860,9 @@ kesif_report() {
             return 1
         fi
         echo "  JSON raporu yazıldı: $JSON_FILE"
+    fi
+    if (( KESIF_ZAMANLA == 1 )); then
+        kesif_snapshot_isle "${kesif_rows[@]}" || return 1
     fi
     return 0
 }

@@ -1,0 +1,10 @@
+[Unit]
+Description=Güvenli Temizlik zamanlanmış keşfi (büyüme izleme)
+After=local-fs.target
+OnFailure=guvenli-temizlik-bildirim.service
+
+[Service]
+Type=oneshot
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%u/bus
+# Büyüme eşikleri (istenirse): KESIF_ALERT_BYTES=2147483648 (2 GiB), KESIF_ALERT_PCT=50
+ExecStart=%h/.local/bin/guvenli-temizlik --kesif-zamanla

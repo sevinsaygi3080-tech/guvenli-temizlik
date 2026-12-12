@@ -251,6 +251,17 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
   Envanter hizmeti başarısız olursa `guvenli-temizlik-bildirim.service`
   (`OnFailure=`) masaüstü bildirimi gönderir; sessiz arızayı önler.
 
+- **Zamanlanmış keşif** (isteğe bağlı): `--kesif-zamanla` sabit noktaların
+  ölçümünü durum dosyasına (`kesif-son.tsv`) yazar, önceki görüntüden
+  eşik üstü büyümeleri (`KESIF_ALERT_BYTES` varsayılanı 2 GiB,
+  `KESIF_ALERT_PCT` varsayılanı %50) raporlar ve masaüstü bildirimi
+  gönderir; hiçbir şey silmez:
+
+  ```bash
+  cp systemd/guvenli-temizlik-kesif.{service,timer} ~/.config/systemd/user/
+  systemctl --user daemon-reload && systemctl --user enable --now guvenli-temizlik-kesif.timer
+  ```
+
 - **Haftalık otomatik temizlik** (isteğe bağlı): yalnızca düşük riskli
   adımlar (`apt`, `journal`, `tmpfiles`, `pip`, `pycache`) zamanlayıcıyla
   koşar; `docker`, `dup` ve `big` bilerek otomatik değildir. Adımlar
