@@ -110,7 +110,7 @@ run_real() {
     fi
     # Girdi, PTY ayarı tamamlandıktan sonra verilir: erken gelen girdi arabellek
     # temizliğinde kaybolup betiği EOF ile baş başa bırakabilir (CI'da görüldü).
-    { sleep 0.3; printf '%s\n' "$input"; } | script -q -e -c "$*" /dev/null | tr -d '\r' >"$out"
+    { sleep 0.3; printf '%s\n' "$input" || true; } | script -q -e -c "$*" /dev/null | tr -d '\r' >"$out"
 }
 
 # Kopya ve değiştir: home_files içindeki timeout find çağrısını stub-home-files çağrısına dönüştür
