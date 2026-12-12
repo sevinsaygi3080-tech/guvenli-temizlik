@@ -108,7 +108,9 @@ run_real() {
     if [[ -z $input ]]; then
         input=$(printf 'h\n%.0s' {1..40})
     fi
-    printf '%s\n' "$input" | script -q -e -c "$*" /dev/null | tr -d '\r' >"$out"
+    # Girdi, PTY ayarı tamamlandıktan sonra verilir: erken gelen girdi arabellek
+    # temizliğinde kaybolup betiği EOF ile baş başa bırakabilir (CI'da görüldü).
+    { sleep 0.3; printf '%s\n' "$input"; } | script -q -e -c "$*" /dev/null | tr -d '\r' >"$out"
 }
 
 # Kopya ve değiştir: home_files içindeki timeout find çağrısını stub-home-files çağrısına dönüştür
@@ -163,6 +165,8 @@ require_text() {
         return 0
     fi
     echo "FAIL: beklenen metin yok: '$text' ($file)" >&2
+    echo "--- dosya başlangıcı:" >&2
+    sed -n '1,40p' "$file" >&2
     return 1
 }
 
