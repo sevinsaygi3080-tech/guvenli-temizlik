@@ -7,6 +7,30 @@ import (
 	"testing"
 )
 
+func TestXdgDirIgnoresRelativeValue(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", "relative/state")
+	got, err := xdgDir("XDG_STATE_HOME", ".local", "state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(home, ".local", "state")
+	if got != want {
+		t.Fatalf("göreli XDG değeri yoksayılmalı: got %q want %q", got, want)
+	}
+
+	abs := filepath.Join(home, "xdg//")
+	t.Setenv("XDG_STATE_HOME", abs)
+	got, err = xdgDir("XDG_STATE_HOME", ".local", "state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Clean(abs); got != want {
+		t.Fatalf("mutlak XDG değeri temizlenmeli: got %q want %q", got, want)
+	}
+}
+
 func TestKesifAyarlariDefaultsAndSave(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)

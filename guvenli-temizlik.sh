@@ -576,6 +576,22 @@ home_gate() {
 
 home_gate || exit 1
 
+# XDG kökleri göreliyse yok sayılır (XDG belirtimi) ve sondaki eğik çizgiler
+# kırpılır; aksi hâlde yapılandırma/durum yolları çalışma dizinine göre
+# kayar ya da çift eğik çizgi, $HOME'lu önek karşılaştırmalarını bozar.
+for _xdg_var in XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME; do
+    if [[ -n ${!_xdg_var:-} ]]; then
+        if [[ ${!_xdg_var} != /* ]]; then
+            unset "$_xdg_var"
+        else
+            while [[ ${!_xdg_var} == */ && ${!_xdg_var} != "/" ]]; do
+                printf -v "$_xdg_var" '%s' "${!_xdg_var%/}"
+            done
+        fi
+    fi
+done
+unset _xdg_var
+
 # Etkileşimli moddaki onaylar stdin'den okunur. stdin bir uçbirim değilse (ör.
 # cron, </dev/null) hiçbir onay okunamaz ve tüm adımlar sessizce "Atlandı."
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
@@ -4013,6 +4029,15 @@ check_dependencies
 # Çöp kutusu dizini varsayılanı (yalnızca mod etkinse anlamlı).
 if (( TRASH_MODE == 1 )) && [[ -z ${TRASH_DIR:-} ]]; then
     TRASH_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu"
+fi
+if (( TRASH_MODE == 1 )); then
+    while [[ $TRASH_DIR == */ && $TRASH_DIR != "/" ]]; do
+        TRASH_DIR=${TRASH_DIR%/}
+    done
+    if [[ $TRASH_DIR != /* ]]; then
+        echo "Çöp kutusu dizini mutlak yol olmalı (şu an: $TRASH_DIR). Betik çalıştırılmadı." >&2
+        exit 1
+    fi
 fi
 
 # --geri-al yalnızca çöp kutusundaki dosyaları geri alır; temizlik çalışmaz.

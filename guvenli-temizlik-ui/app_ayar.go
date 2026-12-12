@@ -26,11 +26,11 @@ const (
 // kesifConfigPath, betiğin CONFIG_FILE yoluyla aynı dosyayı verir:
 // ${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf
 func kesifConfigPath() string {
-	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
-		return filepath.Join(x, "guvenli-temizlik.conf")
+	dir, err := xdgDir("XDG_CONFIG_HOME", ".config")
+	if err != nil {
+		dir = ".config"
 	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "guvenli-temizlik.conf")
+	return filepath.Join(dir, "guvenli-temizlik.conf")
 }
 
 // readConfigValue, conf dosyasındaki ilk anahtar=değer satırını döndürür;

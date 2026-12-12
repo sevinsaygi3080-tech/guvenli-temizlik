@@ -90,15 +90,25 @@ func (a *App) shutdown(ctx context.Context) {
 	}
 }
 
+// xdgDir resolves an XDG base directory the way the script does: only an
+// absolute environment value is honored (relative ones are ignored per the
+// XDG spec); otherwise the HOME-relative fallback is used.
+func xdgDir(envName string, fallbackElems ...string) (string, error) {
+	if v := os.Getenv(envName); filepath.IsAbs(v) {
+		return filepath.Clean(v), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(append([]string{home}, fallbackElems...)...), nil
+}
+
 // planDir returns the directory that keeps the pending plan between runs.
 func planDir() (string, error) {
-	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("plan dizini bulunamadı: %v", err)
-		}
-		base = filepath.Join(home, ".local", "state")
+	base, err := xdgDir("XDG_STATE_HOME", ".local", "state")
+	if err != nil {
+		return "", fmt.Errorf("plan dizini bulunamadı: %v", err)
 	}
 	return filepath.Join(base, "guvenli-temizlik-ui"), nil
 }

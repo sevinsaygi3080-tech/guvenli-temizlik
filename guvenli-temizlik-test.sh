@@ -539,6 +539,36 @@ for bad_home in "" "/" "//" "///"; do
 done
 echo "PASS: HOME boş ya da kök dizinken betik duruyor" >&2
 
+# Kontrol: göreli XDG kökleri yoksayılır (betik ve arayüz aynı yollara
+# bakar); mutlak değerler sondaki eğik çizgiler kırpılarak kullanılır.
+XDG_HOME_TEST="$TEST_HOME/xdg-home"
+mkdir -p "$XDG_HOME_TEST"
+XDG_OUT="$TEST_HOME/xdg-rel.out"
+env HOME="$XDG_HOME_TEST" XDG_CONFIG_HOME="relative/cfg" XDG_STATE_HOME="relative/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dogrula >"$XDG_OUT" 2>&1 || true
+require_text "$XDG_OUT" "$XDG_HOME_TEST/.config/guvenli-temizlik.conf" || exit 1
+require_text "$XDG_OUT" "$XDG_HOME_TEST/.local/state/guvenli-temizlik" || exit 1
+if grep -q 'relative/' "$XDG_OUT"; then
+    echo "FAIL: göreli XDG kökü kullanıldı" >&2
+    exit 1
+fi
+env HOME="$XDG_HOME_TEST" XDG_CONFIG_HOME="$TEST_HOME/xdgcfg//" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dogrula >"$XDG_OUT" 2>&1 || true
+require_text "$XDG_OUT" "$TEST_HOME/xdgcfg/guvenli-temizlik.conf" || exit 1
+if grep -q 'xdgcfg//' "$XDG_OUT"; then
+    echo "FAIL: sondaki eğik çizgi kırpılmadı" >&2
+    exit 1
+fi
+echo "PASS: göreli XDG kökleri yoksayılıyor, sondaki eğik çizgiler kırpılıyor" >&2
+
+# Kontrol: göreli çöp kutusu dizini sessizce çalışma dizinine göre
+# yorumlanmak yerine açık hatayla durur (gerçek mod PTY ile çalıştırılır;
+# --cop-kutusu kuru çalıştırmayla birleştirilemediğinden).
+TRASH_REL_OUT="$TEST_HOME/trash-rel.out"
+run_real "$TRASH_REL_OUT" "" "env HOME=\"$XDG_HOME_TEST\" \"$TEST_HOME/guvenli-temizlik.sh\" --cop-kutusu relative/trash --sadece big" || true
+require_text "$TRASH_REL_OUT" "mutlak yol olmalı" || exit 1
+echo "PASS: göreli çöp kutusu dizini açık hatayla reddediliyor" >&2
+
 # Kontrol: sudo yoksa adım anlaşılmaz bir "command not found" yerine açık bir
 # mesajla başarısız olmalı ve betik sıfır olmayan kodla çıkmalı.
 SUDO_STUB="$TEST_HOME/nosudo-bin"
