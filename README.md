@@ -63,7 +63,7 @@ eden test betikleri.
   Hiçbir dosya silinmez.
 - `--json DOSYA` — `--dry-run`, `--kesif`, `--envanter` ve `--paketler` için makinece okunabilir JSON raporu yazar.
 - `--ayarlar` — ayarlar ekranını açar: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar.
-- `--dogrula`, `--validate` — yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz.
+- `--dogrula`, `--validate` — yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz. Ayrıca ortam doktoru bölümü zamanlayıcı/birim senkronunu, yardımcıları ve parolasız sudo durumunu raporlar (uyarılar çıkış kodunu değiştirmez).
 - `--devam` — kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası).
 - `--devam-sifirla` — devam noktasını siler.
 - `--cop-kutusu [DİZİN]` — silinen ev dizini dosyalarını DİZİN'e (varsayılan:

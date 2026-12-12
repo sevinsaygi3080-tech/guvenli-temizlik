@@ -1063,6 +1063,91 @@ if (( SETTINGS_OK == 0 )); then
     exit 1
 fi
 
+# Ortam doktoru (--dogrula bölümü): zamanlayıcılar, birim senkronu,
+# yardımcılar ve parolasız sudo gibi sessizce devre dışı kalan koşulları
+# tek raporda gösterir. Bilgi amaçlı; hiçbiri çıkış kodunu değiştirmez
+# (asıl doğrulama ayar denetimidir, hatada zaten çıkılmıştır).
+validate_doctor() {
+    echo "Ortam doktoru (uyarılar çıkış kodunu değiştirmez):"
+    local yardimci kurulu kaynak durum_dizini birim birim_dosya kurulu_birim durum
+    for yardimci in "$SAFE_DELETE_HELPER" "$SCRIPT_DIR/guvenli-temizlik-envanter.py"; do
+        # Yardımcılar python3 ile çalıştırılır; okunabilirlik yeterlidir
+        # (+x kaynak ağacında olmayabilir).
+        if [[ -r $yardimci ]]; then
+            echo "  [OK] Yardımcı: $yardimci"
+        else
+            echo "  [UYARI] Yardımcı yok ya da okunamıyor: $yardimci"
+        fi
+    done
+    if [[ -x $SCRIPT_DIR/guvenli-temizlik-ui || -x $HOME/.local/bin/guvenli-temizlik-ui ]]; then
+        echo "  [OK] Arayüz ikilisi bulundu"
+    else
+        echo "  [UYARI] Arayüz ikilisi bulunamadı (wails build çıktısı ~/.local/bin/guvenli-temizlik-ui olmalı)"
+    fi
+    kaynak="$SCRIPT_DIR/guvenli-temizlik.sh"
+    kurulu="$HOME/.local/bin/guvenli-temizlik"
+    if [[ -f $kaynak && -f $kurulu ]] && ! cmp -s "$kaynak" "$kurulu"; then
+        echo "  [UYARI] Kurulu betik kaynaktan eski/farklı: $kurulu (güncelleyin: cp $kaynak $kurulu)"
+    elif [[ -f $kurulu ]]; then
+        echo "  [OK] Kurulu betik: $kurulu"
+    else
+        echo "  [UYARI] Kurulu betik yok: $kurulu (zamanlayıcılar bunu çalıştırır)"
+    fi
+    if [[ -f /etc/sudoers.d/guvenli-temizlik ]]; then
+        echo "  [OK] Parolasız sudoers kuralı yüklü: /etc/sudoers.d/guvenli-temizlik"
+    else
+        echo "  [UYARI] Parolasız sudoers kuralı yok (haftalık apt/journal/tmpfiles ve paket kaldırma devre dışı); kurulum: sudo install -m 0440 systemd/guvenli-temizlik.sudoers /etc/sudoers.d/guvenli-temizlik"
+    fi
+    if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+        echo "  [OK] Parolasız sudo çalışıyor"
+    else
+        echo "  [UYARI] Parolasız sudo yok (sudo -n true başarısız)"
+    fi
+    echo "  Zamanlayıcılar:"
+    if command -v systemctl >/dev/null 2>&1; then
+        for birim in cop-kutusu envanter haftalik-temizlik kesif; do
+            if systemctl --user is-active --quiet "guvenli-temizlik-$birim.timer" 2>/dev/null; then
+                durum="aktif"
+                echo "  [OK] guvenli-temizlik-$birim.timer: $durum"
+            elif systemctl --user is-enabled --quiet "guvenli-temizlik-$birim.timer" 2>/dev/null; then
+                echo "  [OK] guvenli-temizlik-$birim.timer: etkin (şu an aktif değil)"
+            else
+                echo "  [BILGI] guvenli-temizlik-$birim.timer: kurulu değil"
+            fi
+        done
+    else
+        echo "  [BILGI] systemctl yok; zamanlayıcı denetimi atlandı"
+    fi
+    if [[ -d $SCRIPT_DIR/systemd ]]; then
+        for birim_dosya in "$SCRIPT_DIR"/systemd/guvenli-temizlik-*.service "$SCRIPT_DIR"/systemd/guvenli-temizlik-*.timer; do
+            [[ -f $birim_dosya ]] || continue
+            kurulu_birim="$HOME/.config/systemd/user/${birim_dosya##*/}"
+            if [[ ! -f $kurulu_birim ]]; then
+                echo "  [BILGI] Birim kurulu değil: ${birim_dosya##*/}"
+            elif ! cmp -s "$birim_dosya" "$kurulu_birim"; then
+                echo "  [UYARI] Birim güncel değil: ${birim_dosya##*/} (kopyalayıp daemon-reload yapın)"
+            fi
+        done
+    fi
+    durum_dizini="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik"
+    if [[ ! -e $durum_dizini || -w $durum_dizini ]]; then
+        echo "  [OK] Durum dizini: $durum_dizini"
+    else
+        echo "  [UYARI] Durum dizini yazılamıyor: $durum_dizini"
+    fi
+    if command -v python3 >/dev/null 2>&1; then
+        echo "  [OK] python3 bulundu"
+    else
+        echo "  [UYARI] python3 yok (güvenli silme ve envanter çalışmaz)"
+    fi
+    if command -v notify-send >/dev/null 2>&1; then
+        echo "  [OK] notify-send bulundu"
+    else
+        echo "  [BILGI] notify-send yok; masaüstü bildirimleri atlanır"
+    fi
+    return 0
+}
+
 if (( VALIDATE_MODE == 1 )); then
     echo "Yapılandırma doğrulama: OK"
     echo "  Yapılandırma dosyası: $CONFIG_FILE"
@@ -1086,6 +1171,7 @@ if (( VALIDATE_MODE == 1 )); then
     echo "  TRASH_MAX_SESSIONS=$TRASH_MAX_SESSIONS"
     echo "  KORUNAN=${KORUNAN:-}"
     echo "  ATLA=${ATLA:-}"
+    validate_doctor
     exit 0
 fi
 

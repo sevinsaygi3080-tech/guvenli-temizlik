@@ -2556,6 +2556,15 @@ assert d["threshold_bytes"] == 2097152, d["threshold_bytes"]
 PY
 echo "PASS: ENVANTER_MIN_BYTES yapılandırma dosyasından okunuyor" >&2
 
+# Ortam doktoru: sudoers/zamanlayıcı yokken bile çıkış kodu 0 (uyarılar bilgi amaçlı).
+DOGDUR_OUT="$TEST_HOME/dogrula-doktor.out"
+"$TEST_HOME/guvenli-temizlik.sh" --dogrula >"$DOGDUR_OUT" 2>&1 || {
+    echo "FAIL: --dogrula doktor koşusu başarısız oldu" >&2; exit 1; }
+require_text "$DOGDUR_OUT" "Ortam doktoru" || exit 1
+require_text "$DOGDUR_OUT" "sudoers" || exit 1
+require_text "$DOGDUR_OUT" "Zamanlayıcılar" || exit 1
+echo "PASS: --dogrula ortam doktoru (uyarılar çıkış kodunu değiştirmez)" >&2
+
 # Yazılamayan JSON yolu sıfır olmayan kodla çıkar (durum yine de yazılır ama
 # çağıran başarısızlığı görür).
 if env HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE" TMPDIR="$ENV_TMP" \
