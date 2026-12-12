@@ -187,6 +187,7 @@ let availableCategories = [];
 let currentPlan = null;
 let excludedPaths = new Set();
 let busy = false;
+let packagesRetry = false;
 
 // Load and render steps, then restore a plan left by an interrupted apply.
 GetAvailableSteps()
@@ -647,7 +648,11 @@ btnPlan.onclick = async () => {
 };
 
 btnApply.onclick = () => {
-  if (busy || currentPlan === null) {
+  if (busy) {
+    showStatus("Bir işlem sürüyor; bitince tekrar dene.");
+    return;
+  }
+  if (currentPlan === null) {
     return;
   }
   openConfirm();
@@ -802,7 +807,11 @@ function renderScan(scan) {
 // after the user confirms — the real step. System steps only; file steps go
 // through the plan/apply flow.
 async function runSpotClean(spot) {
-  if (busy || !spot?.step) return;
+  if (busy) {
+    showStatus("Bir işlem sürüyor; bitince tekrar dene.");
+    return;
+  }
+  if (!spot?.step) return;
   setBusy(true);
   showStatus(`Dry-run: ${spot.step}...`, "running");
   setOutput("Bekleyin...", 'dry-run', false);
@@ -1022,9 +1031,27 @@ async function addAppImagesToPlan(paths, emptyMsg) {
 }
 
 function loadPackages() {
-  ScanPackages().then(renderPackages).catch((err) => {
+  if (busy) {
+    // Başka betik işlemi sürerken paket taraması başlatılmaz (betik kilidi
+    // zaten tek süreç çalıştırır); iş bitince bir kez yeniden denenir.
+    packagesRetry = true;
+    return;
+  }
+  setBusy(true);
+  showStatus("Paketler taranıyor…", "running");
+  ScanPackages().then((data) => {
+    renderPackages(data);
+    showStatus("Hazır");
+  }).catch((err) => {
     console.error(err);
     packagesEl.innerHTML = '<div class="result-empty">Paket taraması yapılamadı.</div>';
+    showStatus("Paket taraması yapılamadı (Paketler sekmesine bakın).", "error");
+  }).finally(() => {
+    setBusy(false);
+    if (packagesRetry) {
+      packagesRetry = false;
+      loadPackages();
+    }
   });
 }
 
