@@ -447,12 +447,13 @@ atlanır.
 `v*` etiketi itildiğinde `.github/workflows/release.yml` hazır arayüz
 ikilisini derleyip GitHub Release yayımlar:
 
-- `guvenli-temizlik-ui-vX.Y.Z-linux-amd64` — derlenmiş arayüz ikilisi
-  (25 sn duman testinden geçmiş); kaynak arşivindeki
+- `guvenli-temizlik-ui-vX.Y.Z-linux-amd64` ve
+  `guvenli-temizlik-ui-vX.Y.Z-linux-arm64` — derlenmiş arayüz ikilileri
+  (her biri 25 sn duman testinden geçmiş); kaynak arşivindeki
   `guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui` yoluna konursa
   `./install.sh` onu da kurar, ya da `GUVENLI_TEMIZLIK_UI_BIN` ile gösterilir.
 - `guvenli-temizlik-vX.Y.Z-src.tar.gz` — `git archive` ile üretilmiş temiz
   kaynak arşivi (`tar xzf ... && ./install.sh` ile kurulur).
-- `SHA256SUMS` — iki dosyanın SHA-256 özetleri (`sha256sum -c SHA256SUMS`).
+- `SHA256SUMS` — üç dosyanın SHA-256 özetleri (`sha256sum -c SHA256SUMS`).
 
 Yeni sürüm kesmek için: `git tag vX.Y.Z && git push origin vX.Y.Z`.

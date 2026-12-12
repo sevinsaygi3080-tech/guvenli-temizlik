@@ -1,7 +1,7 @@
 name: Release
 
-# v* etiketi itildiğinde arayüz ikilisini derler, kaynak arşivi ve
-# SHA256SUMS ile birlikte GitHub Release yayımlar.
+# v* etiketi itildiğinde arayüz ikilisini amd64 + arm64 derler, kaynak
+# arşivi ve SHA256SUMS ile birlikte GitHub Release yayımlar.
 # Kesim: git tag vX.Y.Z && git push origin vX.Y.Z
 
 on:
@@ -12,8 +12,16 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  ui:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
@@ -30,10 +38,10 @@ jobs:
           cd guvenli-temizlik-ui
           export PATH=$PATH:$(go env GOPATH)/bin
           wails build -tags webkit2_41
-          cp build/bin/guvenli-temizlik-ui "../guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64"
+          cp build/bin/guvenli-temizlik-ui "../guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}"
       - name: UI smoke (headless launch)
         run: |
-          BIN="guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64"
+          BIN="guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}"
           test -x "$BIN"
           set +e
           WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 timeout 25 xvfb-run -a "./$BIN" > /tmp/ui-smoke.log 2>&1
@@ -42,19 +50,38 @@ jobs:
           if grep -qi panic /tmp/ui-smoke.log; then echo 'arayüz panikle düştü'; exit 1; fi
           if [ "$rc" -ne 124 ]; then echo "arayüz erken sonlandı (rc=$rc)"; exit 1; fi
           echo 'smoke OK: arayüz 25 sn ayakta kaldı'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guvenli-temizlik-ui-${{ github.ref_name }}-linux-${{ matrix.arch }}
+          path: guvenli-temizlik-ui-${{ github.ref_name }}-linux-${{ matrix.arch }}
+          if-no-files-found: error
+
+  release:
+    needs: ui
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Source tarball (git archive)
-        run: git archive --format=tar.gz --prefix="guvenli-temizlik-${GITHUB_REF_NAME}/" -o "guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" HEAD
+        run: |
+          git archive --format=tar.gz --prefix="guvenli-temizlik-${GITHUB_REF_NAME}/" -o "dist/guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" HEAD
+          ls -la dist
       - name: Checksums
         run: |
-          sha256sum "guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64" "guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" > SHA256SUMS
+          cd dist
+          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz > SHA256SUMS
           cat SHA256SUMS
       - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            "guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64" \
-            "guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" \
-            SHA256SUMS \
+            "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64" \
+            "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64" \
+            "dist/guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" \
+            dist/SHA256SUMS \
             --title "Güvenli Temizlik ${GITHUB_REF_NAME}" \
             --generate-notes
