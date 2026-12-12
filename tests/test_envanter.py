@@ -642,6 +642,59 @@ class RaporEkTest(unittest.TestCase):
             self.assertEqual(veri["changes"]["alert"], uyari)
             self.assertEqual(veri["changes"]["alert_threshold_bytes"], esik)
 
+    def test_buyume_uyarisinda_bildirim_gider(self):
+        # notify-send sahte ikilisiyle: uyarı çıkınca bildirim gidiyor mu,
+        # ENVANTER_BILDIRIM=0 iken gitmiyor mu?
+        kayit = os.path.join(self.tmp.name, "bildirim.txt")
+        bdir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bdir)
+        stub = os.path.join(bdir, "notify-send")
+        with open(stub, "w") as fh:
+            fh.write("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$BILDIRIM_KAYIT\"\n")
+        os.chmod(stub, 0o755)
+        eski_path = os.environ.get("PATH", "")
+        eski_bildirim = os.environ.get("ENVANTER_BILDIRIM")
+        os.environ["PATH"] = bdir + os.pathsep + eski_path
+        os.environ["BILDIRIM_KAYIT"] = kayit
+        os.environ.pop("ENVANTER_BILDIRIM", None)
+
+        def geri_al():
+            os.environ["PATH"] = eski_path
+            os.environ.pop("BILDIRIM_KAYIT", None)
+            if eski_bildirim is None:
+                os.environ.pop("ENVANTER_BILDIRIM", None)
+            else:
+                os.environ["ENVANTER_BILDIRIM"] = eski_bildirim
+        self.addCleanup(geri_al)
+
+        def kos(simdi, bildirim_env=None):
+            if bildirim_env is None:
+                os.environ.pop("ENVANTER_BILDIRIM", None)
+            else:
+                os.environ["ENVANTER_BILDIRIM"] = bildirim_env
+            return envanter.ana([
+                "--home", self.home, "--durum-dosya", self.durum,
+                "--min-bayt", str(MB), "--zaman-asimi", "60",
+                "--simdi", str(simdi), "--uyari-bayti", "1"])
+
+        dolu(os.path.join(self.home, "Videolar", "film.mkv"), 6)
+        self.assertEqual(kos(SIMDI), 0)
+        self.assertFalse(os.path.exists(kayit))
+        film = os.path.join(self.home, "Videolar", "film.mkv")
+        with open(film, "ab") as fh:
+            fh.write(os.urandom(2 * MB))
+        self.assertEqual(kos(SIMDI + 3600), 0)
+        with open(kayit, encoding="utf-8") as fh:
+            icerik = fh.read()
+        self.assertIn("disk büyüme uyarısı", icerik)
+        self.assertIn("film.mkv", icerik)
+        # Kapatılınca bildirim gitmez.
+        os.remove(kayit)
+        with open(film, "ab") as fh:
+            fh.write(os.urandom(MB))
+        self.assertEqual(kos(SIMDI + 7200, bildirim_env="0"), 0)
+        self.assertFalse(os.path.exists(kayit))
+
     def test_acik_durum_json_bicimi(self):
         dolu(os.path.join(self.home, "f.bin"), 2)
         satirlar, ist = envanter.yuru(self.home, MB, 60)

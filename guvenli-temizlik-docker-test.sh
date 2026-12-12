@@ -9,7 +9,8 @@ set -Eeuo pipefail
 #  - önbellek tablosunda boyut ($3), USAGE ($(NF-1)) ve SHARED ($NF) sütunları
 #  - toplam boyutun tamamının raporlanması (temizlik önbelleği tamamen siler)
 #  - ondalık virgüllü biçim (1,5GB) ve bilinmeyen birim davranışı
-#  - kullanılmayan imaj payı ve --evet/--dry-run prune çağrıları (sahte docker)
+#  - kullanılmayan imaj payı, --evet/--dry-run silme çağrıları, imaj envanteri
+#    kaydı ve DOCKER_KORU_IMAJLAR koruması (sahte docker)
 #
 # Test, şu durumlarda FAIL yapar:
 #  - docker çıktısının sütun yerleşimi ya da birim biçimi değişmişse
@@ -136,8 +137,20 @@ elif [[ $* == *"system df -v"* ]]; then
     cat "$DOCKER_FIXTURE"
 elif [[ $* == *"system df"* ]]; then
     printf 'TYPE          TOTAL     ACTIVE      SIZE      RECLAIMABLE\nImages        42        0         29.27GB   29.27GB (100%%)\nBuild Cache   208       0         1.417MB   1.417MB\n'
-elif [[ $* == *"image prune"* ]]; then
-    echo "Total reclaimed space: 29.27GB"
+elif [[ $* == *"images -q"* ]]; then
+    printf 'sha256:aaaa\nsha256:bbbb\n'
+elif [[ $* == *"images --digests"* ]]; then
+    printf 'REPOSITORY TAG DIGEST IMAGE ID SIZE\nornek latest sha256:d1 sha256:aaaa 100MB\nornek2 latest sha256:bbbb 200MB\n'
+elif [[ $* == *"images --format"* ]]; then
+    printf 'sha256:aaaa ornek latest 100MB\nsha256:bbbb ornek2 latest 200MB\n'
+elif [[ $* == *"images"* ]]; then
+    printf 'REPOSITORY TAG IMAGE ID SIZE\nornek latest sha256:aaaa 100MB\nornek2 latest sha256:bbbb 200MB\n'
+elif [[ $* == *"ps -aq"* ]]; then
+    echo "c1"
+elif [[ $* == *"inspect"* ]]; then
+    if [[ $* == *".Image"* ]]; then echo "sha256:aaaa"; else echo "${!#}"; fi
+elif [[ $* == *"rmi"* ]]; then
+    echo "Deleted: ${!#}"
 elif [[ $* == *"builder prune"* ]]; then
     echo "Total reclaimed space: 1GB"
 fi
@@ -149,7 +162,7 @@ run_stub() {
     : >"$DOCKER_CALLS"
     # --evet yalnızca arayüz yolunda kabul edilir (GUVENLI_TEMIZLIK_UI=1);
     # etkileşimli terminal onayı da aynı clean_step/do_docker yolunu kullanır.
-    GUVENLI_TEMIZLIK_UI=1 PATH="$TMP/bin:$PATH" HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/conf" \
+    GUVENLI_TEMIZLIK_UI=1 DOCKER_KORU_IMAJLAR="${DOCKER_KORU_IMAJLAR:-}" PATH="$TMP/bin:$PATH" HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/conf" \
         XDG_STATE_HOME="$TMP/state" TMPDIR="$TMP" \
         bash "$SCRIPT" --sadece docker "$@" >"$TMP/stub-out.txt" 2>&1
 }
@@ -157,9 +170,15 @@ run_stub() {
 stub_rc=0
 run_stub --evet || stub_rc=$?
 if [[ $stub_rc -eq 0 ]] \
-    && grep -Fq "image prune -a -f" "$DOCKER_CALLS" \
-    && grep -Fq "builder prune -a -f" "$DOCKER_CALLS"; then
-    echo "PASS: --evet ile kullanılmayan imajlar ve önbelleğin tamamı gerçekten silinir" >&2
+    && grep -Fq "rmi -f sha256:bbbb" "$DOCKER_CALLS" \
+    && ! grep -Fq "rmi -f sha256:aaaa" "$DOCKER_CALLS" \
+    && grep -Fq "builder prune -a -f" "$DOCKER_CALLS" \
+    && ls "$TMP/state/guvenli-temizlik"/docker-imajlar-*.txt >/dev/null 2>&1 \
+    && grep -Fq "Silinecek kullanılmayan imajlar (1):" "$TMP/stub-out.txt" \
+    && grep -Fq "ornek2:latest (200MB)" "$TMP/stub-out.txt" \
+    && grep -Fq "Konteynere bağlı imajlar (1) silinmez." "$TMP/stub-out.txt" \
+    && grep -Fq "ornek2" "$TMP/state/guvenli-temizlik"/docker-imajlar-*.txt; then
+    echo "PASS: --evet kullanılmayanı siler, konteyner imajını korur, envanter kaydeder" >&2
     pass=$((pass + 1))
 else
     echo "FAIL: --evet ile prune çağrıları (rc=$stub_rc)" >&2
@@ -168,13 +187,42 @@ else
 fi
 
 stub_rc=0
+DOCKER_KORU_IMAJLAR='sha256:bbbb' run_stub --evet || stub_rc=$?
+if [[ $stub_rc -eq 0 ]] && ! grep -Fq "rmi -f" "$DOCKER_CALLS" && grep -Fq "builder prune -a -f" "$DOCKER_CALLS"; then
+    echo "PASS: DOCKER_KORU_IMAJLAR listedeki imajı korur" >&2
+    pass=$((pass + 1))
+else
+    echo "FAIL: DOCKER_KORU_IMAJLAR koruması (rc=$stub_rc)" >&2
+    cat "$DOCKER_CALLS" >&2
+    fail=$((fail + 1))
+fi
+
+rm -f "$TMP/state/guvenli-temizlik"/docker-imajlar-*.txt
+stub_rc=0
 run_stub --dry-run || stub_rc=$?
-if [[ $stub_rc -eq 0 ]] && ! grep -Fq "prune" "$DOCKER_CALLS"; then
-    echo "PASS: --dry-run hiçbir prune çağırmaz" >&2
+if [[ $stub_rc -eq 0 ]] && ! grep -Eq 'rmi|prune' "$DOCKER_CALLS" && ! ls "$TMP/state/guvenli-temizlik"/docker-imajlar-*.txt >/dev/null 2>&1 \
+    && grep -Fq "Silinecek kullanılmayan imajlar (1):" "$TMP/stub-out.txt" \
+    && grep -Fq "ornek2:latest (200MB)" "$TMP/stub-out.txt"; then
+    echo "PASS: --dry-run hiçbir prune çağırmaz, silinecekleri önizler" >&2
     pass=$((pass + 1))
 else
     echo "FAIL: --dry-run prune çağrısı yaptı (rc=$stub_rc)" >&2
     cat "$DOCKER_CALLS" >&2
+    fail=$((fail + 1))
+fi
+
+rm -f "$TMP/state/guvenli-temizlik"/docker-imajlar-*.txt
+stub_rc=0
+DOCKER_KORU_IMAJLAR='sha256:bbbb' run_stub --dry-run || stub_rc=$?
+if [[ $stub_rc -eq 0 ]] \
+    && grep -Fq "ornek2:latest (200MB) [korunuyor]" "$TMP/stub-out.txt" \
+    && grep -Fq "Silinecek kullanılmayan imaj yok." "$TMP/stub-out.txt" \
+    && ! grep -Eq 'rmi|prune' "$DOCKER_CALLS"; then
+    echo "PASS: --dry-run önizlemesi korunan imajı [korunuyor] imiyle listeler" >&2
+    pass=$((pass + 1))
+else
+    echo "FAIL: --dry-run korunan imaj önizlemesi (rc=$stub_rc)" >&2
+    cat "$TMP/stub-out.txt" >&2
     fail=$((fail + 1))
 fi
 

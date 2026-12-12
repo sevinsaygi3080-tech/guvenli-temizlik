@@ -523,6 +523,60 @@
   white-space: nowrap;
 }
 
+.grow-row {
+  cursor: pointer;
+}
+
+.inv-grow-check {
+  accent-color: #2563eb;
+  flex: none;
+}
+
+#btn-inv-plan {
+  margin-top: 8px;
+}
+
+.btn.small {
+  padding: 6px 12px;
+  font-size: 0.75rem;
+}
+
+.hist-svg {
+  width: 100%;
+  height: 44px;
+  display: block;
+  margin: 2px 0 4px;
+}
+
+.hist-area {
+  fill: rgba(37, 99, 235, 0.14);
+}
+
+.hist-line {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 1.5;
+}
+
+.mini-note {
+  font-weight: 400;
+  color: var(--muted, #8a94a6);
+  font-size: 0.72rem;
+}
+
+.od-meta {
+  font-size: 0.72rem;
+  color: var(--muted, #8a94a6);
+  margin: 0 0 6px 2px;
+}
+
+.od-guide {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--muted, #8a94a6);
+  margin-top: 6px;
+}
+
 .lbl {
   font-size: 0.62rem;
   font-weight: 700;

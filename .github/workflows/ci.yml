@@ -16,9 +16,11 @@ jobs:
         run: |
           shellcheck -s bash guvenli-temizlik-test.sh
           shellcheck -s bash guvenli-temizlik-docker-test.sh
-      - name: Shellcheck (main script, advisory)
-        run: shellcheck -s bash -S warning guvenli-temizlik.sh || true
+      - name: Shellcheck (main script)
+        run: shellcheck -s bash -S warning guvenli-temizlik.sh
       - name: Run unit tests
+        env:
+          GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU: "1"
         run: bash guvenli-temizlik-test.sh
       - name: Go tests (UI)
         run: cd guvenli-temizlik-ui && go test .

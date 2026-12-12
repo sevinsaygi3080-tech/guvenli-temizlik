@@ -215,14 +215,39 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
   verirse bu bölüm atlandığını söyler.
 - **Büyüme uyarısı**: `ENVANTER_ALERT_BYTES` (varsayılan 0 = kapalı) bayt
   büyümeyi aşarsa rapor DİKKAT satırı basar ve JSON'da `changes.alert`
-  işaretlenir; çıkış kodu değişmez (zamanlayıcıyı kırmaz).
+  işaretlenir; çıkış kodu değişmez (zamanlayıcıyı kırmaz). Uyarı ayrıca
+  masaüstü bildirimi (`notify-send`, varsa) gönderir; `ENVANTER_BILDIRIM=0`
+  ile kapatılır. Bildirim gönderilemezse sessizce geçilir.
 - **Zamanlama**: `systemd/` altındaki kullanıcı birimleriyle haftalık
   otomatik takip kurulabilir:
 
   ```bash
   cp systemd/guvenli-temizlik-envanter.{service,timer} ~/.config/systemd/user/
+  cp systemd/guvenli-temizlik-bildirim.service ~/.config/systemd/user/
   systemctl --user daemon-reload && systemctl --user enable --now guvenli-temizlik-envanter.timer
   ```
+
+  Envanter hizmeti başarısız olursa `guvenli-temizlik-bildirim.service`
+  (`OnFailure=`) masaüstü bildirimi gönderir; sessiz arızayı önler.
+
+- **Haftalık otomatik temizlik** (isteğe bağlı): yalnızca düşük riskli
+  adımlar (`apt`, `journal`, `tmpfiles`, `pip`, `pycache`) zamanlayıcıyla
+  koşar; `docker`, `dup` ve `big` bilerek otomatik değildir. Adımlar
+  `sudo` ister — parolasız sudo yoksa bu üçü başarısız yazılıp diğerleri
+  sürer. İsterseniz komut komut parolasız sudo kuralını root ile ekleyin:
+
+  ```text
+  # /etc/sudoers.d/guvenli-temizlik (visudo ile düzenleyin)
+  elma ALL=(root) NOPASSWD: /usr/bin/apt clean, /usr/bin/apt autoclean, /usr/bin/journalctl --vacuum-time=14d, /usr/bin/systemd-tmpfiles --clean
+  ```
+
+  ```bash
+  cp systemd/guvenli-temizlik-haftalik-temizlik.{service,timer} ~/.config/systemd/user/
+  systemctl --user daemon-reload && systemctl --user enable --now guvenli-temizlik-haftalik-temizlik.timer
+  ```
+
+  Rapor: `journalctl --user -u guvenli-temizlik-haftalik-temizlik` ve durum
+  dizinindeki `temizlik.log`.
 
 - **Geçmiş eğilimi**: her çalıştırma önceki görüntüyü durum dosyasının
   yanındaki `arsiv/` dizinine tarihli kopya olarak saklar (`ENVANTER_HISTORY`,
@@ -237,6 +262,10 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
 - Tarayıcı profillerine, şifrelere, çerezlere, oturumlara ve tarayıcı verilerine
   dokunmaz; proje dosyaları, konteynere bağlı Docker imajları, volume'lar ve
   sanal ortamlar korunur.
+- Docker adımında silme öncesi imaj listesi durum dizinine
+  (`docker-imajlar-<zaman>.txt`, son 10 kayıt) yazılır; `DOCKER_KORU_IMAJLAR`
+  (ortam değişkeni ya da ayar dosyası; boşluk/virgülle ayrılmış imaj
+  başvuruları) listesindekiler silinmez. `--dry-run` önizlemesinde ve gerçek çalıştırmada silinecek/korunan imajlar listelenir; korunanlar `[korunuyor]` imiyle işaretlenir.
 - `HOME` boş, göreli, kök (`/`) ya da var olmayan bir dizin ise betik durur.
 - `HOME` sondaki `/` karakteri normalleştirilir.
 - sudo gerektiren adımlar (`apt`, `journal`, `tmpfiles`) sudo yoksa açık bir
@@ -266,7 +295,8 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
 - `ENVANTER_MIN_BYTES` — `--envanter` takip eşiği (varsayılan 1048576).
 - `ENVANTER_LIMIT` — `--envanter` üst liste satır sayısı (varsayılan 20; 1–10000).
 - `ENVANTER_HISTORY` — `--envanter` arşivinde saklanacak geçmiş görüntü sayısı (varsayılan 30; 0–365).
-- `ENVANTER_ALERT_BYTES` — `--envanter` büyüme uyarı eşiği (varsayılan 0 = kapalı).
+- `ENVANTER_ALERT_BYTES` — `--envanter` büyüme uyarı eşiği (varsayılan 0 = kapalı; örn. 1073741824 = 1 GiB).
+- `ENVANTER_BILDIRIM` — büyüme uyarısında masaüstü bildirimi (varsayılan 1; 0 = kapalı).
 - `DUP_HASH` — duplicate tespitinde içerik hash'i stratejisi: `sample`
   (varsayılan; dosyanın başından ve sonundan 64 KiB) ya da `full` (tüm dosyanın
   SHA-256). `full` daha yavaştır ama daha kesindir.
@@ -288,18 +318,55 @@ döndürülür. Seçenekler de günlüğe yazılır.
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
 anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES,
-SCAN_DEPTH, SCAN_TIMEOUT, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, KORUNAN,
-HARIC/EXCLUDE, DUP_HASH). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
+SCAN_DEPTH, SCAN_TIMEOUT, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, KORUNAN,
+HARIC/EXCLUDE, DUP_HASH, DOCKER_KORU_IMAJLAR). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
 `HARIC` ve `EXCLUDE` yapılandırma anahtarları eşdeğerdir (ikisi de `HARIC`
 değişkenine yazılır). `DUP_HASH` yalnızca `sample` ya da `full` değerini alır.
 `ATLA` virgül ya da boşlukla ayrılmış adım adlarıdır (`apt`, `dup`, `big`, …);
 `--atla` ile birleşir; `--ayarlar` ekranı bu listeye ekleme, adım çıkarma ve
 sıfırlama yapabilir.
 
+## Kök alanlar
+
+Kullanıcının doğrudan ölçemediği kök alanlar için yaklaşım:
+
+- **Envanter** yalnızca ev dizinini izler (ölçüm/silme ayrımı: korunan yollar
+  da ölçülür ama silme adayı olmaz). Ev dışı yollar plana giremez; güvenli
+  silme yardımcısı bunu reddeder.
+- **Keşif** bilinen kök noktaları (`/var/lib/docker`, günlükler, apt
+  önbellekleri, `/var/tmp`, `/var/log` vb.) listeler. Ölçüm önce kullanıcı
+  yetkisiyle yapılır (`du`, `journalctl --disk-usage`, docker API'si); izin
+  hatası olursa ve yol ev dışıysa, parolasız sudo (`sudo -n`) varsa aynı
+  ölçüm bir kez sudo ile yinelenir. Parola sorulmaz; sudo yoksa satır
+  "yetki yok" kalır ve boyut uydurulmaz. Ev altı yollar sudo ile ölçülmez.
+- **Temizlik** kök alanlarda yalnızca ilgili adımla olur: `apt`, `journal`,
+  `tmpfiles` sudo ister; docker kendi daemon API'siyle ölçülür ve silinir.
+  Zamanlanmış haftalık temizlikte parolasız sudo yoksa bu adımlar başarısız
+  yazılıp diğerleri sürer.
+- Bölüm toplamı kök alanları da kapsar: envanter raporundaki dosya sistemi
+  mutabakatı (`statvfs`), izlenen ev alanı ile sistem toplamı arasındaki
+  farkı görünür kılar.
+
 ## Eşzamanlı Çalışma
 
 Aynı kullanıcı için aynı anda yalnızca bir süreç çalışır (flock). İkincisi açık
 mesajla çıkar.
+
+## Arayüz (Wails)
+
+Arayüz Go + Wails ile derlenir; kalıcı kurulum betiklerin yanına, `~/.local/bin`
+altına yapılır:
+
+```bash
+export PATH="$HOME/go/bin:$PATH"
+(cd guvenli-temizlik-ui && wails build -tags webkit2_41)
+cp guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui ~/.local/bin/
+```
+
+Etiket gereklidir: Debian trixie'de yalnızca `webkit2gtk-4.1` vardır.
+Başlatıcı kaydı `~/.local/share/applications/guvenli-temizlik.desktop`;
+kurulumda `guvenli-temizlik`, `guvenli-temizlik-envanter.py`,
+`guvenli-temizlik-safe-delete.py` ve `guvenli-temizlik-ui` birlikte durur.
 
 ## Testler
 
@@ -307,6 +374,8 @@ mesajla çıkar.
 bash -n guvenli-temizlik.sh guvenli-temizlik-test.sh guvenli-temizlik-docker-test.sh
 bash ./guvenli-temizlik-test.sh
 bash ./guvenli-temizlik-docker-test.sh
+(cd guvenli-temizlik-ui && go test ./...)
+(cd guvenli-temizlik-ui/frontend && node --test src/scan-format.test.mjs)
 python3 tests/test_envanter.py
 python3 tests/test_category_and_safety.py
 ```
@@ -315,6 +384,8 @@ python3 tests/test_category_and_safety.py
 shellcheck hata ya da uyarı bildirirse test başarısız olur; shellcheck kurulu
 değilse denetim `SKIP` satırıyla atlandığını bildirir ve testin geri kalanı
 çalışır.
+
+`GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU=1` ise shellcheck yokluğu da başarısız sayılır; CI bu değişkenle çalışır ve ana betiği de zorunlu denetler.
 
 Testler için de Python 3, GNU/Linux araçları ve util-linux `script` gerekir.
 Test betikleri gerçek `$HOME`'a dokunmaz; geçici HOME ve stub PATH kullanır.

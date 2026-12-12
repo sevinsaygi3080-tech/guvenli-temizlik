@@ -124,6 +124,24 @@ export namespace main {
 	        this.deltaDiskBytes = source["deltaDiskBytes"];
 	    }
 	}
+	export class InventoryGrowFile {
+	    path: string;
+	    deltaDiskBytes: number;
+	    diskBytes: number;
+	    oldDiskBytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new InventoryGrowFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.deltaDiskBytes = source["deltaDiskBytes"];
+	        this.diskBytes = source["diskBytes"];
+	        this.oldDiskBytes = source["oldDiskBytes"];
+	    }
+	}
 	export class InventoryOpenDeleted {
 	    path: string;
 	    sizeBytes: number;
@@ -166,6 +184,7 @@ export namespace main {
 	    totalApparentBytes: number;
 	    dirs: InventoryDir[];
 	    topFiles: InventoryFile[];
+	    growing: InventoryGrowFile[];
 	    changes: InventoryChanges;
 	    history: InventoryPoint[];
 	    filesystem?: InventoryFS;
@@ -186,6 +205,7 @@ export namespace main {
 	        this.totalApparentBytes = source["totalApparentBytes"];
 	        this.dirs = this.convertValues(source["dirs"], InventoryDir);
 	        this.topFiles = this.convertValues(source["topFiles"], InventoryFile);
+	        this.growing = this.convertValues(source["growing"], InventoryGrowFile);
 	        this.changes = this.convertValues(source["changes"], InventoryChanges);
 	        this.history = this.convertValues(source["history"], InventoryPoint);
 	        this.filesystem = this.convertValues(source["filesystem"], InventoryFS);

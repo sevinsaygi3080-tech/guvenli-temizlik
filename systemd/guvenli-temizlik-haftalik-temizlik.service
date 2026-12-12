@@ -1,0 +1,14 @@
+[Unit]
+Description=Güvenli Temizlik haftalık düşük riskli adımlar (apt, journal, tmpfiles, pip, pycache)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+# --evet yalnızca arayüz ortamı değişkeniyle kabul edilir; hizmet bu yüzden
+# GUVENLI_TEMIZLIK_UI=1 ile çalışır ve onay penceresi açılmaz.
+Environment=GUVENLI_TEMIZLIK_UI=1
+# apt/journal/tmpfiles sudo ister; parolasız sudo yoksa bu adımlar
+# başarısız yazılıp diğerleri sürer (ayrıntı temizlik günlüğünde).
+# docker/dup/big bilerek listede yok: otomatik silmede imaj/dosya kararı
+# insanındır.
+ExecStart=%h/.local/bin/guvenli-temizlik --sadece apt,journal,tmpfiles,pip,pycache --evet

@@ -499,7 +499,7 @@ if [[ -r $CONFIG_FILE ]]; then
         cfg_value=${cfg_value%"${cfg_value##*[![:space:]]}"}
         [[ -z $cfg_key ]] && continue
         case $cfg_key in
-            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|SCAN_DEPTH|SCAN_TIMEOUT|ENVANTER_MIN_BYTES|ENVANTER_LIMIT|ENVANTER_HISTORY|ENVANTER_ALERT_BYTES)
+            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|SCAN_DEPTH|SCAN_TIMEOUT|ENVANTER_MIN_BYTES|ENVANTER_LIMIT|ENVANTER_HISTORY|ENVANTER_ALERT_BYTES|ENVANTER_BILDIRIM)
                 if [[ -z ${!cfg_key+x} ]]; then
                     printf -v "$cfg_key" '%s' "$cfg_value"
                 fi
@@ -533,6 +533,11 @@ if [[ -r $CONFIG_FILE ]]; then
             KORUNAN)
                 if [[ -z ${KORUNAN+x} ]]; then
                     KORUNAN=$cfg_value
+                fi
+                ;;
+            DOCKER_KORU_IMAJLAR)
+                if [[ -z ${DOCKER_KORU_IMAJLAR+x} ]]; then
+                    DOCKER_KORU_IMAJLAR=$cfg_value
                 fi
                 ;;
             HARIC|EXCLUDE)
@@ -917,6 +922,7 @@ ENVANTER_LIMIT=${ENVANTER_LIMIT:-20}
 ENVANTER_HISTORY=${ENVANTER_HISTORY:-30}
 # Büyüme uyarı eşiği (bayt); 0 = kapalı. Aşılınca rapor DİKKAT satırı basar.
 ENVANTER_ALERT_BYTES=${ENVANTER_ALERT_BYTES:-0}
+ENVANTER_BILDIRIM=${ENVANTER_BILDIRIM:-1}
 LOG_MAX_BYTES=${LOG_MAX_BYTES:-1048576}
 # Birebir aynı dosya gruplamasında özet için okunan örnek boyutu (dosyanın başı ve
 # sonu). Küçük değer daha az okuma ama daha çok aday demek; silme yine cmp ile
@@ -961,6 +967,7 @@ require_int_setting ENVANTER_MIN_BYTES "$ENVANTER_MIN_BYTES" || SETTINGS_OK=0
 require_int_setting ENVANTER_LIMIT "$ENVANTER_LIMIT" 1 10000 || SETTINGS_OK=0
 require_int_setting ENVANTER_HISTORY "$ENVANTER_HISTORY" 0 365 || SETTINGS_OK=0
 require_int_setting ENVANTER_ALERT_BYTES "$ENVANTER_ALERT_BYTES" || SETTINGS_OK=0
+require_int_setting ENVANTER_BILDIRIM "$ENVANTER_BILDIRIM" 0 1 || SETTINGS_OK=0
 if (( SETTINGS_OK == 0 )); then
     echo "Ayar hatası: yukarıdaki değerleri düzeltip tekrar dene (kaynak: ortam değişkeni ya da $CONFIG_FILE)." >&2
     exit 1
@@ -983,6 +990,7 @@ if (( VALIDATE_MODE == 1 )); then
     echo "  ENVANTER_LIMIT=$ENVANTER_LIMIT"
     echo "  ENVANTER_HISTORY=$ENVANTER_HISTORY"
     echo "  ENVANTER_ALERT_BYTES=$ENVANTER_ALERT_BYTES"
+    echo "  ENVANTER_BILDIRIM=$ENVANTER_BILDIRIM"
     echo "  TRASH_RETENTION_DAYS=$TRASH_RETENTION_DAYS"
     echo "  TRASH_MAX_BYTES=$TRASH_MAX_BYTES"
     echo "  TRASH_MAX_SESSIONS=$TRASH_MAX_SESSIONS"
@@ -1878,6 +1886,11 @@ report_big_files() {
 }
 
 measure_docker() {
+    # Kuru çalışmada silme öncesi imaj listesini göster; ölçüm çıktısı
+    # (stdout) sayısal ayrıştırmaya gittiği için önizleme stderr'e yazılır.
+    if (( DRY_RUN == 1 )); then
+        docker_imaj_onizleme >&2 || true
+    fi
     local estimate
     estimate=$(docker system df -v 2>/dev/null | LC_ALL=C awk '
         function to_bytes(s,   num, unit, mult) {
@@ -2243,8 +2256,8 @@ settings_menu() {
             "$SCAN_DEPTH" "$SCAN_TIMEOUT"
         printf '  Envanter eşiği (ENVANTER_MIN_BYTES): %s, liste (ENVANTER_LIMIT): %s, geçmiş görüntü (ENVANTER_HISTORY): %s\n' \
             "$(human_bytes "$ENVANTER_MIN_BYTES")" "$ENVANTER_LIMIT" "$ENVANTER_HISTORY"
-        printf '  Envanter büyüme uyarı eşiği (ENVANTER_ALERT_BYTES): %s (0 = kapalı)\n' \
-            "$(human_bytes "$ENVANTER_ALERT_BYTES")"
+        printf '  Envanter büyüme uyarı eşiği (ENVANTER_ALERT_BYTES): %s (0 = kapalı), masaüstü bildirimi (ENVANTER_BILDIRIM): %s\n' \
+            "$(human_bytes "$ENVANTER_ALERT_BYTES")" "$ENVANTER_BILDIRIM"
         printf '  Günlük sınırı (LOG_MAX_BYTES): %s\n' "$(human_bytes "$LOG_MAX_BYTES")"
         if [[ -n $(current_skip_ids) ]]; then
             echo '  Kalıcı atlanan adımlar (ATLA):'
@@ -2627,13 +2640,102 @@ do_npm() {
     npm cache clean --force
 }
 
+# Silme öncesi imaj envanteri: yerelde üretilmiş imajlar geri getirilemez;
+# kayıt, hangi imajların silindiğini sonradan görünür kılar.
+docker_imaj_envanter_kaydet() {
+    local dizin="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik"
+    mkdir -p "$dizin" || return 0
+    local dosya
+    dosya="$dizin/docker-imajlar-$(date +%s).txt"
+    {
+        echo "# guvenli-temizlik docker imaj envanteri: $(date '+%F %T')"
+        echo "# Korunan imajlar (DOCKER_KORU_IMAJLAR): ${DOCKER_KORU_IMAJLAR:-yok}"
+        docker images
+        echo
+        docker images --digests
+    } >"$dosya" 2>/dev/null || return 0
+    echo "İmaj envanteri kaydedildi: $dosya"
+    # Son 10 kaydı tut; eskileri sil.
+    ls -t "$dizin"/docker-imajlar-*.txt 2>/dev/null | tail -n +11 |
+        while IFS= read -r eski; do rm -f "$eski"; done
+    return 0
+}
+
+# İmajları durumlarıyla listeler: <kimlik>\t<referans>\t<boyut>\t<durum>,
+# durum silinecek|korunan|konteyner. Aynı imajın birden çok etiketi tek satır
+# sayılır (ilk etiket gösterilir); silme de imaj başına bir kez yapılır.
+# Önizleme ile silme döngüsü bu listeyi paylaşır: gösterilen silinir.
+docker_imaj_listesi() {
+    local -A korunan=() kullanilan=() gorulen=()
+    local ref kimlik cid koru_liste=${DOCKER_KORU_IMAJLAR:-}
+    koru_liste=${koru_liste//,/ }
+    for ref in $koru_liste; do
+        kimlik=$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null) || continue
+        korunan["$kimlik"]=1
+    done
+    for cid in $(docker ps -aq 2>/dev/null); do
+        kimlik=$(docker inspect -f '{{.Image}}' "$cid" 2>/dev/null) || continue
+        kullanilan["$kimlik"]=1
+    done
+    local imaj repo etiket boyut durum referans
+    while read -r imaj repo etiket boyut; do
+        [[ -n $imaj && -z ${gorulen["$imaj"]:-} ]] || continue
+        gorulen["$imaj"]=1
+        durum=silinecek
+        if [[ -n ${korunan["$imaj"]:-} ]]; then
+            durum=korunan
+        elif [[ -n ${kullanilan["$imaj"]:-} ]]; then
+            durum=konteyner
+        fi
+        referans="$repo:$etiket"
+        [[ $repo == '<none>' ]] && referans='(etiketsiz)'
+        printf '%s\t%s\t%s\t%s\n' "$imaj" "$referans" "$boyut" "$durum"
+    done < <(docker images --format '{{.ID}} {{.Repository}} {{.Tag}} {{.Size}}' 2>/dev/null)
+}
+
+# Silinecek/korunan imajları listeler; kuru çalışmada ve silme öncesi aynı
+# çıktı görünür, korunanlar [korunuyor] imiyle işaretlenir.
+docker_imaj_onizleme() {
+    local imaj referans boyut durum
+    local -a silinecekler=() korunanlar=()
+    local n_konteyner=0
+    while IFS=$'\t' read -r imaj referans boyut durum; do
+        case $durum in
+            silinecek) silinecekler+=("$referans ($boyut)") ;;
+            korunan) korunanlar+=("$referans ($boyut) [korunuyor]") ;;
+            konteyner) n_konteyner=$((n_konteyner + 1)) ;;
+        esac
+    done < <(docker_imaj_listesi)
+    if (( ${#silinecekler[@]} > 0 )); then
+        echo "Silinecek kullanılmayan imajlar (${#silinecekler[@]}):"
+        printf '  %s\n' "${silinecekler[@]}"
+    else
+        echo "Silinecek kullanılmayan imaj yok."
+    fi
+    if (( ${#korunanlar[@]} > 0 )); then
+        echo "Koruma listesindeki imajlar (${#korunanlar[@]}):"
+        printf '  %s\n' "${korunanlar[@]}"
+    fi
+    if (( n_konteyner > 0 )); then
+        echo "Konteynere bağlı imajlar ($n_konteyner) silinmez."
+    fi
+}
+
 # -f olmadan Docker ikinci kez onay ister; betik zaten kendi onayını aldığı için
 # bu, temizliği ikinci bir soruda asılı bırakıyordu.
 do_docker() {
     # Kullanılmayan imajlar gerektiğinde yeniden indirilir; konteynere bağlı
-    # imajlara prune dokunmaz, volume'lar hiç silinmez.
+    # imajlar ve DOCKER_KORU_IMAJLAR listesindekiler silinmez, volume'lara
+    # hiç dokunulmaz. Toplu prune yerine imajlar tek tek silinir ki koruma
+    # listesi uygulanabilsin. Önizleme listesi silme döngüsüyle aynıdır.
     local status=0
-    docker image prune -a -f || status=$?
+    docker_imaj_envanter_kaydet || true
+    docker_imaj_onizleme
+    local imaj referans boyut durum
+    while IFS=$'\t' read -r imaj referans boyut durum; do
+        [[ $durum == silinecek ]] || continue
+        docker rmi -f "$imaj" || status=$?
+    done < <(docker_imaj_listesi)
     docker builder prune -a -f || status=$?
     return "$status"
 }
@@ -2785,7 +2887,7 @@ apply_plan() {
 # (/var/log/journal) zaten journalctl satırında sayılıyor, iki kez sayılmasın.
 KESIF_SPOTS=(
     "/var/lib/systemd/coredump|Çekirdek dökümleri (crash core)|coredump.conf: MaxUse/KeepFree ile sınırla|du|"
-    "/var/lib/docker|Docker imajları, konteynerleri ve build cache|docker image prune -a; betik kullanılmayan imajları ve build cache'in tamamını temizler|docker|docker"
+    "/var/lib/docker|Docker imajları, konteynerleri ve build cache|docker image prune -a; betik kullanılmayan imajları siler (DOCKER_KORU_IMAJLAR hariç), build cache'in tamamını temizler|docker|docker"
     "journalctl --disk-usage|systemd günlükleri (kalıcı + geçici)|betik adımı: journal|journal|journal"
     "/var/cache/apt/archives|APT paket önbelleği|betik adımı: apt|du|apt"
     "/var/lib/apt/lists|APT paket listeleri|apt update ile yenilenir; gerekirse elle silinir|du|"
@@ -2974,7 +3076,18 @@ kesif_measure_spot() {
         rm -f -- "$errfile"
         if [[ ! $bytes =~ ^[0-9]+$ ]]; then
             if kesif_permission_failure "$errtext"; then
-                printf 'denied 0'
+                # Ev dışı (kök) alan kullanıcı du'suna kapalı olabilir;
+                # parolasız sudo varsa aynı ölçümü sudo ile yineler. Parola
+                # sorulmaz; sudo yoksa ya da yineleme de ölçemezse denied kalır.
+                if [[ $path != "$HOME" && $path != "$HOME"/* ]] \
+                    && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+                    bytes=$(sudo -n du "${du_args[@]}" -- "$path" 2>/dev/null | cut -f1) || bytes=""
+                fi
+                if [[ $bytes =~ ^[0-9]+$ ]]; then
+                    printf 'ok %s' "$bytes"
+                else
+                    printf 'denied 0'
+                fi
             else
                 printf 'error 0'
             fi
@@ -3001,12 +3114,12 @@ kesif_report() {
 
     local entry path label hint source step status bytes sep=$'\x1f'
     local -a measured=()
-    local denied=0 failed=0 missing=0 total=0
+    local denied=0 failed=0 missing_count=0 total=0
     for entry in "${KESIF_SPOTS[@]}"; do
         IFS='|' read -r path label hint source step <<<"$entry"
         IFS=' ' read -r status bytes < <(kesif_measure_spot "$path" "$source")
         if [[ $status == "missing" ]]; then
-            missing=$((missing + 1))
+            missing_count=$((missing_count + 1))
             continue
         fi
         if [[ $status == "denied" ]]; then
@@ -3061,8 +3174,8 @@ kesif_report() {
     if (( failed > 0 )); then
         printf '  Ölçüm hatası nedeniyle ölçülemeyen: %s konum\n' "$failed"
     fi
-    if (( missing > 0 )); then
-        printf '  Bu sistemde bulunmayan: %s konum (listelenmedi)\n' "$missing"
+    if (( missing_count > 0 )); then
+        printf '  Bu sistemde bulunmayan: %s konum (listelenmedi)\n' "$missing_count"
     fi
     echo "  Bu mod hiçbir dosya silmez; temizlik için ilgili betik adımını kullanın."
 
@@ -3163,7 +3276,7 @@ if (( ENVANTER_MODE == 1 )); then
     envanter_args=(--home "$HOME" --durum-dosya "$ENVANTER_DURUM" \
         --min-bayt "$ENVANTER_MIN_BYTES" --limit "$ENVANTER_LIMIT" \
         --zaman-asimi "$SCAN_TIMEOUT" --arsiv-siniri "$ENVANTER_HISTORY" \
-        --uyari-bayti "$ENVANTER_ALERT_BYTES")
+        --uyari-bayti "$ENVANTER_ALERT_BYTES" --bildirim "$ENVANTER_BILDIRIM")
     if [[ -n $JSON_FILE ]]; then
         envanter_args+=(--json "$JSON_FILE")
     fi
@@ -3314,7 +3427,7 @@ if step_wanted docker; then
 
         echo
         echo "Bu işlem kullanılmayan Docker imajlarını (herhangi bir konteynerin başvurmadığı) ve build cache'in tamamını siler."
-        echo "Silinen imajlar gerektiğinde yeniden indirilir; yerelde üretilip hiçbir yere gönderilmemiş imajlar geri getirilemez."
+        echo "Silinen imajlar gerektiğinde yeniden indirilir; yerelde üretilip hiçbir yere gönderilmemiş imajlar geri getirilemez; bu yüzden silme öncesi imaj listesi durum dizinine kaydedilir."
         echo "Konteynerler ve volume'lar silinmez; sonraki derlemeler önbelleği yeniden oluşturur."
         echo
         echo "Sayfa önbelleği nedeniyle ölçüm sonuçları run-to-run değişebilir;"
@@ -3322,7 +3435,7 @@ if step_wanted docker; then
 
         clean_step "Docker kullanılmayan imajlar ve build cache" measure_docker \
             "Kullanılmayan Docker imajları ve build cache'in tamamı temizlensin mi?" \
-            "Kullanılmayan imajların geri kazanılabilir boyutu ve build cache'in tamamı; konteyner ve volume silinmez." \
+            "Kullanılmayan imajların geri kazanılabilir boyutu ve build cache'in tamamı; konteyner, volume ve DOCKER_KORU_IMAJLAR silinmez." \
             "kullanılmayan imajların geri kazanılabilir boyutu + build cache'in tamamı" \
             do_docker
     else

@@ -900,6 +900,42 @@ def durumu_yaz(dosya, home, satirlar, tamam, simdi, dizinler=None, fs=None):
         raise
 
 
+def bildirim_gonder(veri):
+    """Büyüme uyarısında masaüstü bildirimi gönderir; asla hata fırlatmaz.
+
+    Bildirim bir yan etkidir: notify-send yoksa ya da oturum otobüsü
+    bulunamazsa sessizce geçilir (uyarı metin raporunda ve --json'da
+    zaten görünür). ENVANTER_BILDIRIM=0 ile kapatılabilir.
+    """
+    try:
+        degisiklik = veri.get("changes", {})
+        if not degisiklik.get("alert"):
+            return
+        notify = shutil.which("notify-send")
+        if not notify:
+            return
+        delta = degisiklik.get("delta_disk_bytes") or 0
+        satirlar = ["İzlenen disk kullanımı %s büyüdü (eşik %s)."
+                    % (insan(delta),
+                       insan(degisiklik.get("alert_threshold_bytes") or 0))]
+        for kayit in veri.get("growing", [])[:3]:
+            satirlar.append("• %s (+%s)" % (kayit.get("yol", "?"),
+                                            insan(kayit.get("delta_disk", 0))))
+        ortam = dict(os.environ)
+        if not ortam.get("DBUS_SESSION_BUS_ADDRESS"):
+            otobus = "/run/user/%d/bus" % os.getuid()
+            if os.path.exists(otobus):
+                ortam["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + otobus
+        subprocess.run([notify, "-a", "guvenli-temizlik",
+                        "Güvenli Temizlik: disk büyüme uyarısı",
+                        "\n".join(satirlar)],
+                       env=ortam, timeout=10,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=False)
+    except Exception:
+        pass
+
+
 def ana(argv=None):
     # Geçersiz UTF-8'li dizin adları raporda çökertmesin, yer tutucuyla geç.
     try:
@@ -914,6 +950,10 @@ def ana(argv=None):
     p.add_argument("--zaman-asimi", type=int, default=60)
     p.add_argument("--uyari-bayti", type=int, default=0,
                    help="büyüme uyarı eşiği; 0 = kapalı")
+    p.add_argument("--bildirim", type=int, default=None,
+                   help="büyüme uyarısında masaüstü bildirimi (0/1); "
+                        "verilmezse ENVANTER_BILDIRIM ortam değişkeni, "
+                        "o da yoksa açık")
     p.add_argument("--arsiv-siniri", type=int, default=30,
                    help="saklanacak en fazla geçmiş görüntü (0 = kapalı)")
     p.add_argument("--json", dest="json_dosya", default=None)
@@ -927,7 +967,8 @@ def ana(argv=None):
               "olmalı: %s" % args.home, file=sys.stderr)
         return 1
     if args.min_bayt < 0 or args.limit < 1 or args.zaman_asimi < 1 \
-            or args.arsiv_siniri < 0 or args.uyari_bayti < 0:
+            or args.arsiv_siniri < 0 or args.uyari_bayti < 0 \
+            or args.bildirim not in (None, 0, 1):
         print("envanter: geçersiz eşik/limit/süre/arşiv sınırı", file=sys.stderr)
         return 1
 
@@ -951,6 +992,12 @@ def ana(argv=None):
     except OSError as exc:
         print("envanter: durum dosyası yazılamadı: %s" % exc, file=sys.stderr)
         return 1
+    bildirim = args.bildirim
+    if bildirim is None:
+        bildirim = 0 if os.environ.get("ENVANTER_BILDIRIM", "1").strip().lower() \
+            in ("0", "false", "no", "hayir") else 1
+    if bildirim:
+        bildirim_gonder(veri)
     if args.json_dosya:
         try:
             with open(args.json_dosya, "w", encoding="utf-8",

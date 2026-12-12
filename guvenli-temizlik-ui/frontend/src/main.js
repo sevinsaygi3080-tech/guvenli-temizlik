@@ -1,8 +1,8 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CleanStep, CreatePlanFiltered, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, PendingPlan, ScanBloat, ScanInventory} from '../wailsjs/go/main/App';
-import {barPercent, formatBytes, labelClass, signedDelta, spotSizeText} from './scan-format.mjs';
+import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, PendingPlan, ScanBloat, ScanInventory} from '../wailsjs/go/main/App';
+import {barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText} from './scan-format.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
 const PLAN_STEPS = ['dup', 'big'];
@@ -692,7 +692,8 @@ function updateFsMini(fs) {
 
 // The inventory tracks where space actually sits (directory rollups) and
 // what grew since the last snapshot. Labels such as "korumali" mean the file
-// is measured but never offered for deletion; rows carry no action by design.
+// is measured but never offered for deletion. Top-file rows carry no action;
+// growers below can be picked into a plan (applying re-verifies every path).
 function renderInventory(inv) {
   const dirs = [...(inv.dirs || [])].sort((a, b) => (b.diskBytes || 0) - (a.diskBytes || 0));
   const files = inv.topFiles || [];
@@ -750,6 +751,56 @@ function renderInventory(inv) {
     trend = `<div class="trend-note">İlk görüntüden bu yana toplam fark: <b class="${td.kind}">${td.text}</b>${growText}</div>`;
   }
 
+  const growing = (inv.growing || []).filter((g) => (g.deltaDiskBytes || 0) > 0);
+  let growBlock = '';
+  if (growing.length > 0) {
+    const growRows = growing.slice(0, 8).map((g) => `
+    <label class="file-row grow-row">
+      <input type="checkbox" class="inv-grow-check" value="${escapeHTML(g.path)}">
+      <span class="p" title="${escapeHTML(g.path)}">${escapeHTML(g.path)}</span>
+      <span class="d pos">+${formatBytes(g.deltaDiskBytes)}</span>
+    </label>`).join('');
+    const moreGrow = growing.length > 8
+      ? `<div class="more-note">+${growing.length - 8} büyüyen daha — tamamı çıktı günlüğünde</div>` : '';
+    growBlock = `
+      <div class="mini-title">En çok büyüyenler</div>
+      ${growRows}${moreGrow}
+      <button id="btn-inv-plan" class="btn secondary small" disabled>Büyüyenleri plana al</button>`;
+  }
+
+  const histAll = (inv.history || []).filter((p) => p.createdEpoch > 0 && (p.totalDiskBytes || 0) > 0);
+  const histComplete = histAll.filter((p) => p.complete);
+  const hist = histComplete.length >= 2 ? histComplete : histAll;
+  let histBlock = '';
+  if (hist.length >= 2) {
+    const values = hist.map((p) => p.totalDiskBytes);
+    const line = sparklinePoints(values, 100, 32);
+    const fmtDate = (epoch) => new Date(epoch * 1000).toLocaleDateString('tr-TR', {day: 'numeric', month: 'short'});
+    histBlock = `
+      <div class="mini-title">Takip geçmişi <span class="mini-note">${hist.length} kayıt · ${fmtDate(hist[0].createdEpoch)} → ${fmtDate(hist[hist.length - 1].createdEpoch)}</span></div>
+      <svg class="hist-svg" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+        <polygon class="hist-area" points="${line} 100,32 0,32"></polygon>
+        <polyline class="hist-line" points="${line}" vector-effect="non-scaling-stroke"></polyline>
+      </svg>`;
+  }
+
+  let openBlock = '';
+  const openDeleted = inv.openDeleted || [];
+  if (openDeleted.length > 0) {
+    const odRows = openDeleted.slice(0, 5).map((o) => `
+    <div class="file-row">
+      <span class="p" title="${escapeHTML(o.path)}">${escapeHTML(o.path)}</span>
+      <span class="s">${formatBytes(o.sizeBytes)}</span>
+    </div>
+    <div class="od-meta mono">PID ${escapeHTML(o.pid)} · ${escapeHTML(o.command)}</div>`).join('');
+    const moreOd = openDeleted.length > 5
+      ? `<div class="more-note">+${openDeleted.length - 5} dosya daha — tamamı çıktı günlüğünde</div>` : '';
+    openBlock = `
+      <div class="mini-title">Silinmiş-açık dosyalar <span class="mini-note">${formatBytes(inv.openDeletedBytes)}</span></div>
+      ${odRows}${moreOd}
+      <div class="od-guide">Bu dosyalar diskten silinmiş görünse de süreçler hâlâ açık tutuyor; alan, ilgili süreç yeniden başlatıldığında ya da kapandığında geri kazanılır. Betik bu dosyaları silmez — süreci siz kapatın.</div>`;
+  }
+
   showCard('invCard', `
     <div class="result-head">
       <h3>📊 Envanter</h3><span class="when">akıllı takip · önceki görüntüyle karşılaştırmalı</span>
@@ -763,11 +814,46 @@ function renderInventory(inv) {
       <div>
         <div class="mini-title">En büyük dosyalar</div>
         ${fileRows}${moreFiles}
-        ${trend}
+        ${trend}${histBlock}${growBlock}${openBlock}
       </div>
     </div>
   `);
 }
+
+// Inventory growers -> plan: picking growers writes a plan (nothing is
+// deleted); the existing confirm modal + script re-verification still apply.
+document.addEventListener('change', (e) => {
+  if (!e.target.classList?.contains('inv-grow-check')) return;
+  const btn = document.getElementById('btn-inv-plan');
+  if (!btn) return;
+  const n = document.querySelectorAll('.inv-grow-check:checked').length;
+  btn.disabled = n === 0;
+  btn.textContent = n > 0 ? `Seçilen ${n} büyüyen dosyayı plana al` : 'Büyüyenleri plana al';
+});
+
+document.addEventListener('click', async (e) => {
+  if (e.target.id !== 'btn-inv-plan') return;
+  const paths = [...document.querySelectorAll('.inv-grow-check:checked')].map((cb) => cb.value);
+  if (paths.length === 0) return;
+  setBusy(true);
+  currentPlan = null;
+  removeCard('planCard');
+  syncApply();
+  showStatus('Plan hazırlanıyor... hiçbir dosya silinmez', 'running');
+  try {
+    const plan = await CreatePlanFromPaths(paths);
+    if (plan.fileCount === 0) {
+      showStatus('Planda dosya yok; seçilen dosyalar artık bulunamadı.', 'error');
+    } else {
+      renderPlan(plan);
+      showStatus('Plan hazır. Uygulamak için “Uygula”ya basın.', 'success');
+    }
+  } catch (err) {
+    showStatus('Plan oluşturulamadı: ' + String(err), 'error');
+  } finally {
+    setBusy(false);
+  }
+});
 
 btnInventory.onclick = async () => {
   setBusy(true);

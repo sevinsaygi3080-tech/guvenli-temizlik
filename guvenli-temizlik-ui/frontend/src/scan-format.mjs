@@ -57,3 +57,21 @@ export function labelClass(label) {
   if (text.startsWith("cache") || text.startsWith("cop")) return "lbl cache";
   return "lbl";
 }
+
+// SVG kıvılcım çizgisi noktaları: artan değerler yukarı gider, uçlar pad
+// kadar içeride kalır, düz seride çizgi ortada yatay durur. Yetersiz ya da
+// geçersiz girdide boş dizgi döner (çağıran blok göstermez).
+export function sparklinePoints(values, width, height) {
+  const nums = (Array.isArray(values) ? values : []).filter((v) => Number.isFinite(v));
+  if (nums.length < 2 || !(width > 0) || !(height > 0)) return "";
+  const min = Math.min(...nums);
+  const max = Math.max(...nums);
+  const range = max - min;
+  const pad = Math.min(2, height / 4);
+  return nums.map((v, i) => {
+    const x = (i * width) / (nums.length - 1);
+    const frac = range === 0 ? 0.5 : (v - min) / range;
+    const y = pad + (1 - frac) * (height - 2 * pad);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+}

@@ -40,6 +40,7 @@ SAFE_DELETE="$SRC_DIR/guvenli-temizlik-safe-delete.py"
 # başarısız olur. -S warning: SC2xxx notları (ör. gereksiz $) kapsam dışıdır.
 # Araç kurulu değilse denetim atlanır ve bu sessizce yutulmaz: çıktıda "SKIP"
 # satırı görünür, testin geri kalanı yine çalışır.
+# GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU=1 ise araç yokluğu da başarısızdır (CI).
 if command -v shellcheck >/dev/null 2>&1; then
     if ! shellcheck -S warning "$SRC" "$SRC_DIR/guvenli-temizlik-test.sh" \
         "$SRC_DIR/guvenli-temizlik-docker-test.sh"; then
@@ -47,6 +48,9 @@ if command -v shellcheck >/dev/null 2>&1; then
         exit 1
     fi
     echo "PASS: shellcheck hata/uyarı bulmadı (sürüm $(shellcheck --version | awk '/^version:/ { print $2 }'))" >&2
+elif [[ ${GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU:-0} == 1 ]]; then
+    echo "FAIL: shellcheck kurulu değil ama GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU=1 (kurulum: https://www.shellcheck.net)" >&2
+    exit 1
 else
     echo "SKIP: shellcheck kurulu değil, statik denetim atlandı (kurulum: https://www.shellcheck.net)" >&2
 fi
@@ -1043,6 +1047,46 @@ assert logs[0]["bytes"] == 4000000, logs[0]
 assert logs[0]["step"] == "", logs[0]
 PY
 echo "PASS: --kesif --json geçerli ve alanları doğru JSON üretiyor" >&2
+
+# Kök alan ölçümünde sudo yinelemesi: /var/tmp kullanıcı du'suna kapalı ama
+# parolasız sudo ile ölçülebilir olmalı; HOME altındaki Trash yinelemeye
+# girmez ve denied kalır.
+KESIF2_BIN="$TEST_HOME/kesif2-bin"
+mkdir -p "$KESIF2_BIN"
+sed 's|\*/var/tmp) size=0 ;;|*/var/tmp) echo "du: cannot read directory: Permission denied" >\&2; exit 1 ;;|' "$KESIF_BIN/du" >"$KESIF2_BIN/du"
+cat >"$KESIF2_BIN/sudo" <<'STUBEOF'
+#!/bin/sh
+if [ "$1" = "-n" ]; then shift; fi
+if [ "$1" = "true" ]; then exit 0; fi
+if [ "$1" = "du" ]; then
+    for last; do :; done
+    printf '42424242\t%s\n' "$last"
+    exit 0
+fi
+exec "$@"
+STUBEOF
+chmod +x "$KESIF2_BIN/du" "$KESIF2_BIN/sudo"
+KESIF2_JSON="$TEST_HOME/kesif2-report.json"
+if ! PATH="$KESIF2_BIN:$KESIF_BIN:$PATH" env HOME="$KESIF_HOME" XDG_STATE_HOME="$KESIF_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif --json "$KESIF2_JSON" >"$TEST_HOME/kesif2.out" 2>&1; then
+    echo "FAIL: --kesif (sudo yinelemeli) sıfır olmayan kodla çıktı" >&2
+    cat "$TEST_HOME/kesif2.out" >&2
+    exit 1
+fi
+python3 - "$KESIF2_JSON" "$KESIF_HOME" <<'PY'
+import json, sys
+path, home = sys.argv[1], sys.argv[2]
+with open(path) as handle:
+    report = json.load(handle)
+spots = report["spots"]
+vartmp = [s for s in spots if s["path"] == "/var/tmp"]
+assert len(vartmp) == 1, vartmp
+assert vartmp[0]["status"] == "ok", vartmp[0]
+assert vartmp[0]["bytes"] == 42424242, vartmp[0]
+trash = [s for s in spots if s["path"] == home + "/.local/share/Trash"]
+assert len(trash) == 1 and trash[0]["status"] == "denied", trash
+PY
+echo "PASS: --kesif kök alanda parolasız sudo ölçüm yinelemesi yapar, ev alanında yapmaz" >&2
 
 # Diğer modlarla birleşim reddedilmeli; hata stderr'e, stdout boş kalmalı.
 KESIF_CONFLICT_OUT="$TEST_HOME/kesif-conflict.out"
@@ -2438,9 +2482,23 @@ echo "PASS: yazılamayan --json yolu hata veriyor" >&2
 # Zamanlayıcı birimleri repoda ve doğru içerikte.
 ENV_TIMER="$SRC_DIR/systemd/guvenli-temizlik-envanter.timer"
 ENV_SERVICE="$SRC_DIR/systemd/guvenli-temizlik-envanter.service"
-[[ -f $ENV_TIMER && -f $ENV_SERVICE ]] || {
+ENV_BILDIRIM_BIRIMI="$SRC_DIR/systemd/guvenli-temizlik-bildirim.service"
+[[ -f $ENV_TIMER && -f $ENV_SERVICE && -f $ENV_BILDIRIM_BIRIMI ]] || {
     echo "FAIL: systemd envanter birimleri eksik" >&2; exit 1; }
 grep -Fq "OnCalendar=weekly" "$ENV_TIMER" || { echo "FAIL: timer haftalık değil" >&2; exit 1; }
 grep -Fq "Persistent=true" "$ENV_TIMER" || { echo "FAIL: timer Persistent değil" >&2; exit 1; }
 grep -Fq -- "--envanter" "$ENV_SERVICE" || { echo "FAIL: servis --envanter çalıştırmıyor" >&2; exit 1; }
+grep -Fq "OnFailure=guvenli-temizlik-bildirim.service" "$ENV_SERVICE" || { echo "FAIL: servis OnFailure bildirim birimini çağırmıyor" >&2; exit 1; }
+grep -Fq "notify-send" "$ENV_BILDIRIM_BIRIMI" || { echo "FAIL: bildirim birimi notify-send kullanmıyor" >&2; exit 1; }
+TEM_SERVICE="$SRC_DIR/systemd/guvenli-temizlik-haftalik-temizlik.service"
+TEM_TIMER="$SRC_DIR/systemd/guvenli-temizlik-haftalik-temizlik.timer"
+[[ -f $TEM_SERVICE && -f $TEM_TIMER ]] || {
+    echo "FAIL: haftalık temizlik birimleri eksik" >&2; exit 1; }
+grep -Fq "OnCalendar=weekly" "$TEM_TIMER" || { echo "FAIL: haftalık temizlik timer haftalık değil" >&2; exit 1; }
+grep -Fq -- "--sadece apt,journal,tmpfiles,pip,pycache --evet" "$TEM_SERVICE" || { echo "FAIL: haftalık temizlik adımları yanlış" >&2; exit 1; }
+grep -Fq "GUVENLI_TEMIZLIK_UI=1" "$TEM_SERVICE" || { echo "FAIL: haftalık temizlik hizmeti UI ortamını kurmuyor" >&2; exit 1; }
+if grep -Eq "^ExecStart=.*[[:space:]](docker|dup|big)([[:space:],]|$)" "$TEM_SERVICE"; then
+    echo "FAIL: haftalık temizlik docker/dup/big çalıştırmamalı" >&2; exit 1
+fi
+echo "PASS: haftalık otomatik temizlik birimleri doğru" >&2
 echo "PASS: systemd envanter zamanlayıcı birimleri doğru" >&2

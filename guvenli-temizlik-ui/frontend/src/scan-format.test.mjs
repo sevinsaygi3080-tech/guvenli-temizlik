@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { barPercent, formatBytes, labelClass, signedDelta, spotSizeText } from "./scan-format.mjs";
+import { barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText } from "./scan-format.mjs";
 
 test("ölçülemeyen konum 'ölçülemedi' yazar", () => {
   const denied = {
@@ -84,4 +84,20 @@ test("ölçülen konum boyutunu biçimlendirir", () => {
   assert.equal(spotSizeText({ bytes: 0, status: "ok" }), "0 B");
   assert.equal(spotSizeText({ bytes: 1234567, status: "ok" }), "1.2 MB");
   assert.equal(formatBytes(39672173052), "36.9 GB");
+});
+
+test("kıvılcım çizgisi yetersiz girdide boş döner", () => {
+  assert.equal(sparklinePoints([], 100, 32), "");
+  assert.equal(sparklinePoints([5], 100, 32), "");
+  assert.equal(sparklinePoints("x", 100, 32), "");
+  assert.equal(sparklinePoints([1, 2], 0, 32), "");
+  assert.equal(sparklinePoints([1, 2], 100, 0), "");
+});
+
+test("kıvılcım çizgisi uçları içeride tutar", () => {
+  assert.equal(sparklinePoints([0, 10], 100, 32), "0.0,30.0 100.0,2.0");
+});
+
+test("düz seride kıvılcım çizgisi ortada yatay durur", () => {
+  assert.equal(sparklinePoints([7, 7, 7], 100, 32), "0.0,16.0 50.0,16.0 100.0,16.0");
 });

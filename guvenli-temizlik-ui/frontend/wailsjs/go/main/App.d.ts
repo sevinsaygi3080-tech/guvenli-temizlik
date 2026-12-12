@@ -10,6 +10,8 @@ export function CreatePlan(arg1:Array<string>):Promise<main.PlanInfo>;
 
 export function CreatePlanFiltered(arg1:Array<string>,arg2:Array<string>):Promise<main.PlanInfo>;
 
+export function CreatePlanFromPaths(arg1:Array<string>):Promise<main.PlanInfo>;
+
 export function DiscardPlan():Promise<void>;
 
 export function DryRunCleanup(arg1:Array<string>):Promise<string>;

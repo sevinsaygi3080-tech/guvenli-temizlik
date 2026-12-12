@@ -311,6 +311,53 @@ func TestApplyPlanWithoutPlan(t *testing.T) {
 	}
 }
 
+func TestCreatePlanFromPaths(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	victim := writeVictim(t, home, "buyuyen.bin", 2048)
+	outside := writeVictim(t, t.TempDir(), "disarida.bin", 10)
+
+	script, err := filepath.Abs(filepath.Join("..", "guvenli-temizlik.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{scriptPath: script}
+
+	if _, err := (&App{}).CreatePlanFromPaths([]string{victim}); !errors.Is(err, errScriptMissing) {
+		t.Fatalf("betik yokken errScriptMissing bekleniyordu, gelen: %v", err)
+	}
+
+	info, err := app.CreatePlanFromPaths([]string{outside, victim, victim, home})
+	if err != nil {
+		t.Fatalf("CreatePlanFromPaths hata verdi: %v", err)
+	}
+	if info.FileCount != 1 || info.TotalBytes != 2048 {
+		t.Errorf("plan özeti yanlış: %+v", info)
+	}
+	if len(info.Steps) != 1 || info.Steps[0].ID != "big" ||
+		len(info.Steps[0].Paths) != 1 || info.Steps[0].Paths[0] != victim {
+		t.Errorf("plan adımı yanlış: %+v", info.Steps)
+	}
+	data, err := os.ReadFile(app.planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 4 || lines[0] != "# guvenli-temizlik plan v1" ||
+		lines[1] != "home\t"+filepath.Clean(home) {
+		t.Fatalf("plan başlığı yanlış:\n%s", data)
+	}
+	row := strings.Split(lines[3], "\t")
+	if len(row) != 11 || row[0] != "big" || row[1] != "-" || row[2] != victim {
+		t.Errorf("plan satırı yanlış: %q", lines[3])
+	}
+	if _, err := app.CreatePlanFromPaths([]string{outside}); err == nil {
+		t.Error("yalnızca geçersiz yollar hata vermeliydi")
+	}
+}
+
 func TestStepsAndCategoriesSanity(t *testing.T) {
 	app := &App{}
 	cats := app.GetCategories()

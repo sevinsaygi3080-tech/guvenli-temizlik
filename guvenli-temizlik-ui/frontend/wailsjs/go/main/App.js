@@ -18,6 +18,10 @@ export function CreatePlanFiltered(arg1, arg2) {
   return window['go']['main']['App']['CreatePlanFiltered'](arg1, arg2);
 }
 
+export function CreatePlanFromPaths(arg1) {
+  return window['go']['main']['App']['CreatePlanFromPaths'](arg1);
+}
+
 export function DiscardPlan() {
   return window['go']['main']['App']['DiscardPlan']();
 }

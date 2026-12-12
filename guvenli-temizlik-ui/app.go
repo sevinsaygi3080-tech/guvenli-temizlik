@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // planSteps are the steps the script can write to a plan file. The other steps
@@ -278,6 +279,16 @@ type InventoryFile struct {
 	DeltaDiskBytes *int64   `json:"deltaDiskBytes"`
 }
 
+// InventoryGrowFile is one tracked file that grew since the previous
+// snapshot. The UI can turn picked growers into a plan; applying still
+// re-verifies every path through the script.
+type InventoryGrowFile struct {
+	Path           string `json:"path"`
+	DeltaDiskBytes int64  `json:"deltaDiskBytes"`
+	DiskBytes      int64  `json:"diskBytes"`
+	OldDiskBytes   int64  `json:"oldDiskBytes"`
+}
+
 // InventoryChanges summarises the diff against the previous snapshot.
 type InventoryChanges struct {
 	HasPrevious      bool   `json:"hasPrevious"`
@@ -324,6 +335,7 @@ type InventoryInfo struct {
 	TotalApparentBytes int64                  `json:"totalApparentBytes"`
 	Dirs               []InventoryDir         `json:"dirs"`
 	TopFiles           []InventoryFile        `json:"topFiles"`
+	Growing            []InventoryGrowFile    `json:"growing"`
 	Changes            InventoryChanges       `json:"changes"`
 	History            []InventoryPoint       `json:"history"`
 	Filesystem         *InventoryFS           `json:"filesystem"`
@@ -392,6 +404,79 @@ func (a *App) CreatePlanFiltered(steps []string, categories []string) (PlanInfo,
 		return info, fmt.Errorf("plan dosyası yerine konamadı: %v", err)
 	}
 
+	a.planPath = planPath
+	return info, nil
+}
+
+// CreatePlanFromPaths writes a plan (as the "big" step) for specific files,
+// e.g. inventory growers picked in the UI. Snapshots come from the same
+// safe-delete helper the script uses, so --apply re-verifies each file
+// exactly as for script-generated plans. Nothing is deleted here; paths the
+// helper refuses (outside HOME, directories, symlinks) are skipped.
+func (a *App) CreatePlanFromPaths(paths []string) (PlanInfo, error) {
+	if a.scriptPath == "" {
+		return PlanInfo{}, errScriptMissing
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return PlanInfo{}, fmt.Errorf("ev dizini bulunamadı: %v", err)
+	}
+	home = filepath.Clean(home)
+	helper := filepath.Join(filepath.Dir(a.scriptPath), "guvenli-temizlik-safe-delete.py")
+
+	seen := make(map[string]bool)
+	var rows []string
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" || seen[p] || strings.ContainsAny(p, "\t\n") {
+			continue
+		}
+		seen[p] = true
+		out, err := exec.Command("python3", helper, "snapshot", home, p).Output()
+		if err != nil {
+			continue
+		}
+		snapshot := strings.TrimSpace(string(out))
+		if len(strings.Split(snapshot, "\t")) != 8 {
+			continue
+		}
+		rows = append(rows, "big\t-\t"+p+"\t"+snapshot)
+	}
+	if len(rows) == 0 {
+		return PlanInfo{}, fmt.Errorf("Plana alınacak geçerli dosya yok; büyüyen düzenli dosyalar seçin.")
+	}
+
+	dir, err := planDir()
+	if err != nil {
+		return PlanInfo{}, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return PlanInfo{}, fmt.Errorf("plan dizini oluşturulamadı: %v", err)
+	}
+	a.discardPlan()
+	planPath := filepath.Join(dir, planFileName)
+	tempPath := filepath.Join(dir, planTempName)
+	os.Remove(tempPath)
+
+	var b strings.Builder
+	b.WriteString("# guvenli-temizlik plan v1\n")
+	b.WriteString("home\t" + home + "\n")
+	b.WriteString("created\t" + time.Now().Format("2006-01-02 15:04:05") + "\n")
+	for _, r := range rows {
+		b.WriteString(r + "\n")
+	}
+	if err := os.WriteFile(tempPath, []byte(b.String()), 0o600); err != nil {
+		return PlanInfo{}, fmt.Errorf("plan yazılamadı: %v", err)
+	}
+	info, err := readPlan(tempPath)
+	if err != nil {
+		os.Remove(tempPath)
+		return info, err
+	}
+	if err := os.Rename(tempPath, planPath); err != nil {
+		os.Remove(tempPath)
+		return info, fmt.Errorf("plan dosyası yerine konamadı: %v", err)
+	}
 	a.planPath = planPath
 	return info, nil
 }
@@ -591,6 +676,12 @@ func (a *App) ScanInventory() (InventoryInfo, error) {
 			Labels         []string `json:"labels"`
 			DeltaDiskBytes *int64   `json:"delta_disk_bytes"`
 		} `json:"top_files"`
+		Growing []struct {
+			Path         string `json:"yol"`
+			DeltaDisk    int64  `json:"delta_disk"`
+			DiskBytes    int64  `json:"disk"`
+			OldDiskBytes int64  `json:"eski_disk"`
+		} `json:"growing"`
 		Filesystem *struct {
 			TotalBytes     int64 `json:"total_bytes"`
 			AvailableBytes int64 `json:"available_bytes"`
@@ -673,6 +764,12 @@ func (a *App) ScanInventory() (InventoryInfo, error) {
 			Path: f.Path, Bytes: f.Bytes, DiskBytes: f.DiskBytes,
 			AgeDays: f.AgeDays, Category: f.Category, Labels: f.Labels,
 			DeltaDiskBytes: f.DeltaDiskBytes,
+		})
+	}
+	for _, g := range report.Growing {
+		info.Growing = append(info.Growing, InventoryGrowFile{
+			Path: g.Path, DeltaDiskBytes: g.DeltaDisk,
+			DiskBytes: g.DiskBytes, OldDiskBytes: g.OldDiskBytes,
 		})
 	}
 	return info, nil

@@ -56,6 +56,7 @@ const inventoryJSON = `{
   "history": [{"created_epoch": 1700000000, "total_disk_bytes": 900000, "complete": true}],
   "dirs_level1": [{"path": ".cache", "disk_bytes": 524288, "bytes": 524288, "count": 7, "delta_disk_bytes": 1024, "prev_disk_bytes": 523264}],
   "top_files": [{"path": "/home/u/film.mkv", "bytes": 1048576, "disk_bytes": 1048576, "age_days": 400, "category": "video", "labels": ["eski-400g"], "delta_disk_bytes": null}],
+  "growing": [{"yol": "/home/u/film.mkv", "delta_disk": 2097152, "disk": 3145728, "eski_disk": 1048576}],
   "changes": {"has_previous": true, "delta_disk_bytes": 2048, "new_count": 1, "disappeared_count": 0, "moved_count": 0, "grown_count": 2, "shrunk_count": 0, "unchanged_count": 39}
 }`
 
@@ -88,6 +89,12 @@ func TestScanInventoryMapsReport(t *testing.T) {
 	if len(info.TopFiles) != 1 || info.TopFiles[0].DeltaDiskBytes != nil ||
 		len(info.TopFiles[0].Labels) != 1 {
 		t.Errorf("topFiles yanlış: %+v", info.TopFiles)
+	}
+	if len(info.Growing) != 1 || info.Growing[0].Path != "/home/u/film.mkv" ||
+		info.Growing[0].DeltaDiskBytes != 2097152 ||
+		info.Growing[0].DiskBytes != 3145728 ||
+		info.Growing[0].OldDiskBytes != 1048576 {
+		t.Errorf("growing yanlış: %+v", info.Growing)
 	}
 	if info.Changes.GrownCount != 2 || info.Changes.NewCount != 1 {
 		t.Errorf("changes yanlış: %+v", info.Changes)
