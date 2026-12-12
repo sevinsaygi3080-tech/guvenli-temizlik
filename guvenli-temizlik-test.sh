@@ -1732,7 +1732,12 @@ CFG_OVERRIDE_OUT=$(mktemp)
 HOME="$CFG_HOME" XDG_CONFIG_HOME="$CFG_HOME/.config" SCAN_DEPTH=4 MIN_FILE_BYTES=10485760 \
     "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece big >"$CFG_OVERRIDE_OUT" 2>&1 || true
 require_text "$CFG_OVERRIDE_OUT" "en fazla 4 dizin derinliği" || exit 1
-require_text "$CFG_OVERRIDE_OUT" "Boyut eşiği: en az 10,5 MB" || exit 1
+# Ondalık ayracı yerelden gelir (tr_TR virgül, C noktası); ikisini de kabul et.
+if ! grep -Eq "Boyut eşiği: en az 10[.,]5 MB" "$CFG_OVERRIDE_OUT"; then
+    echo "FAIL: beklenen metin yok: 'Boyut eşiği: en az 10,5 MB' ($CFG_OVERRIDE_OUT)" >&2
+    sed -n '1,40p' "$CFG_OVERRIDE_OUT" >&2
+    exit 1
+fi
 
 # --- Ayarlar ekranı ---------------------------------------------------------
 # --ayarlar yalnızca ayar/karar geçmişini gösterir ve yapılandırmayı yazar;
