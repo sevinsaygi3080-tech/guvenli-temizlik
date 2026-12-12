@@ -102,6 +102,16 @@
   flex: none;
 }
 
+.status-pill.busy {
+  background: rgba(69, 26, 3, 0.35);
+  color: #fcd34d;
+  border-color: #92400e;
+}
+
+.status-pill.busy .dot {
+  background: #fbbf24;
+}
+
 .status-pill.running {
   background: rgba(69, 26, 3, 0.35);
   color: #fcd34d;

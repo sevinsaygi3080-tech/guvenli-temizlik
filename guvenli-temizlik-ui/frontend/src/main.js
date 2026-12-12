@@ -6,6 +6,7 @@ import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelSca
 import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
+import {isBusyError} from './operation-status.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
@@ -293,6 +294,18 @@ function showStatus(text, kind = "") {
   statusPill.title = text;
 }
 
+function showBusyStatus(text = "Meşgul: başka bir temizlik işlemi sürüyor. Kilit serbest kalınca yeniden deneyin.") {
+  showStatus(text, "busy");
+}
+
+function showRunFailure(error, fallback, busyMessage) {
+  if (isBusyError(error)) {
+    showBusyStatus(busyMessage);
+    return;
+  }
+  showStatus(fallback, "error");
+}
+
 // Colour the script's status tokens in the log without touching the text
 // itself (input is already escaped).
 function colorizeLog(escaped) {
@@ -411,6 +424,13 @@ function setBusy(value) {
   for (const id of ['btn-pkg-sim', 'btn-pkg-remove', 'btn-pkg-plan']) {
     const b = document.getElementById(id);
     if (b) b.disabled = value;
+  }
+  document.querySelectorAll('.scan-clean-btn, .pkg-old-plan').forEach((button) => {
+    button.disabled = value;
+  });
+  const invPlanButton = document.getElementById('btn-inv-plan');
+  if (invPlanButton) {
+    invPlanButton.disabled = value || document.querySelectorAll('.inv-grow-check:checked').length === 0;
   }
   syncApply();
   if (!value) packagesLoader?.idle();
@@ -641,7 +661,7 @@ btnPlan.onclick = async () => {
   } catch (err) {
     const msg = String(err);
     setOutput(msg, 'plan oluşturulamadı');
-    showStatus("Plan oluşturulamadı: " + msg, "error");
+    showRunFailure(err, "Plan oluşturulamadı: " + msg);
   } finally {
     setBusy(false);
   }
@@ -649,7 +669,7 @@ btnPlan.onclick = async () => {
 
 btnApply.onclick = () => {
   if (busy) {
-    showStatus("Bir işlem sürüyor; bitince tekrar dene.");
+    showBusyStatus();
     return;
   }
   if (currentPlan === null) {
@@ -680,7 +700,11 @@ btnConfirmApply.onclick = async () => {
     setOutput(String(err), 'uygulama');
     // Plan hata ya da kesintide korunur; aynı planla yeniden denemek zaten
     // silinmiş dosyaları atlar.
-    showStatus("Uygulama yarıda kaldı. Plan korundu: “Uygula” ile kaldığı yerden devam edebilirsiniz.", "error");
+    showRunFailure(
+      err,
+      "Uygulama yarıda kaldı. Plan korundu: “Uygula” ile kaldığı yerden devam edebilirsiniz.",
+      "Meşgul: başka işlem kilidi tutuyor. Plan korundu; kilit kalkınca “Uygula” ile yeniden deneyin."
+    );
   } finally {
     setBusy(false);
   }
@@ -711,7 +735,7 @@ btnDryRun.onclick = async () => {
     showStatus("Dry-run tamamlandı. Hiçbir dosya silinmedi.", "success");
   } catch (err) {
     setOutput(String(err), 'dry-run');
-    showStatus("Hata oluştu (günlüğe bakın)", "error");
+    showRunFailure(err, "Hata oluştu (günlüğe bakın)");
   } finally {
     setBusy(false);
   }
@@ -808,7 +832,7 @@ function renderScan(scan) {
 // through the plan/apply flow.
 async function runSpotClean(spot) {
   if (busy) {
-    showStatus("Bir işlem sürüyor; bitince tekrar dene.");
+    showBusyStatus();
     return;
   }
   if (!spot?.step) return;
@@ -823,7 +847,7 @@ async function runSpotClean(spot) {
     showStatus(`Dry-run tamamlandı: ${spot.step}.`, "success");
   } catch (err) {
     setOutput(String(err), 'dry-run');
-    showStatus("Dry-run başarısız (günlüğe bakın).", "error");
+    showRunFailure(err, "Dry-run başarısız (günlüğe bakın).");
   } finally {
     setBusy(false);
   }
@@ -858,7 +882,7 @@ async function runSpotClean(spot) {
     showStatus(`${spot.step} tamamlandı.`, "success");
   } catch (err) {
     setOutput(String(err), spot.step);
-    showStatus("Adım başarısız (günlüğe bakın).", "error");
+    showRunFailure(err, "Adım başarısız (günlüğe bakın).");
   } finally {
     setBusy(false);
   }
@@ -965,7 +989,7 @@ packagesEl.addEventListener('click', async (e) => {
       showStatus('Simülasyon tamamlandı; hiçbir şey silinmedi.', 'success');
     } catch (err) {
       setOutput(String(err), 'paketler');
-      showStatus('Simülasyon başarısız (günlüğe bakın).', 'error');
+      showRunFailure(err, 'Simülasyon başarısız (günlüğe bakın).');
     } finally { setBusy(false); }
   } else if (btn.id === 'btn-pkg-remove') {
     if (!pkgArmed) {
@@ -988,12 +1012,14 @@ packagesEl.addEventListener('click', async (e) => {
     setOutput('Bekleyin...', 'paketler', false);
     const outputs = [];
     let failed = false;
+    let failure;
     try {
       if (aptNames.length > 0) outputs.push(await RemovePackages(aptNames, false));
       if (snapNames.length > 0) outputs.push(await RemoveApps('snap', snapNames));
       if (flatNames.length > 0) outputs.push(await RemoveApps('flatpak', flatNames));
     } catch (err) {
       failed = true;
+      failure = err;
       outputs.push(String(err));
     }
     setOutput(outputs.join('\n\n') || '(çıktı yok)', 'paketler');
@@ -1002,7 +1028,11 @@ packagesEl.addEventListener('click', async (e) => {
       showStatus('Seçilen uygulamalar kaldırıldı.', 'success');
       loadPackages();
     } else {
-      showStatus('Kaldırma tamamlanamadı (günlüğe bakın).', 'error');
+      showRunFailure(
+        failure,
+        'Kaldırma tamamlanamadı (günlüğe bakın).',
+        'Meşgul: başka işlem kilidi tuttu. Kaldırma kısmen uygulanmış olabilir; günlüğü kontrol edip kilit kalkınca yeniden deneyin.'
+      );
     }
   } else if (btn.id === 'btn-pkg-plan') {
     addAppImagesToPlan(pkgChecked('appimage'), 'Plana eklemek için AppImage seçin.');
@@ -1010,6 +1040,7 @@ packagesEl.addEventListener('click', async (e) => {
 });
 
 async function addAppImagesToPlan(paths, emptyMsg) {
+  if (busy) { showBusyStatus(); return; }
   if (!paths || paths.length === 0) { showStatus(emptyMsg || 'Plana eklemek için AppImage seçin.', 'error'); return; }
   setBusy(true);
   currentPlan = null;
@@ -1026,7 +1057,8 @@ async function addAppImagesToPlan(paths, emptyMsg) {
       showStatus('Plan hazır. Uygulamak için “Uygula”ya basın.', 'success');
     }
   } catch (err) {
-    showStatus('Plan oluşturulamadı: ' + String(err), 'error');
+    setOutput(String(err), 'plan oluşturulamadı');
+    showRunFailure(err, 'Plan oluşturulamadı: ' + String(err));
   } finally { setBusy(false); }
 }
 
@@ -1042,7 +1074,8 @@ const packagesLoader = createPackagesLoader({
   onError: (err) => {
     console.error(err);
     packagesEl.innerHTML = '<div class="result-empty">Paket taraması yapılamadı.</div>';
-    showStatus("Paket taraması yapılamadı (Paketler sekmesine bakın).", "error");
+    setOutput(String(err), 'paket taraması');
+    showRunFailure(err, "Paket taraması yapılamadı (Paketler sekmesine bakın).");
   },
 });
 
@@ -1205,7 +1238,7 @@ btnScan.onclick = async () => {
     if (String(err).includes('iptal edildi')) {
       showStatus("Tarama iptal edildi. Hiçbir dosya silinmedi.", "");
     } else {
-      showStatus("Sistem taraması yapılamadı (günlüğe bakın).", "error");
+      showRunFailure(err, "Sistem taraması yapılamadı (günlüğe bakın).");
     }
   } finally {
     btnScanCancel.hidden = true;
@@ -1368,12 +1401,13 @@ document.addEventListener('change', (e) => {
   const btn = document.getElementById('btn-inv-plan');
   if (!btn) return;
   const n = document.querySelectorAll('.inv-grow-check:checked').length;
-  btn.disabled = n === 0;
+  btn.disabled = busy || n === 0;
   btn.textContent = n > 0 ? `Seçilen ${n} büyüyen dosyayı plana al` : 'Büyüyenleri plana al';
 });
 
 document.addEventListener('click', async (e) => {
   if (e.target.id !== 'btn-inv-plan') return;
+  if (busy) { showBusyStatus(); return; }
   const paths = [...document.querySelectorAll('.inv-grow-check:checked')].map((cb) => cb.value);
   if (paths.length === 0) return;
   setBusy(true);
@@ -1391,7 +1425,8 @@ document.addEventListener('click', async (e) => {
       showStatus('Plan hazır. Uygulamak için “Uygula”ya basın.', 'success');
     }
   } catch (err) {
-    showStatus('Plan oluşturulamadı: ' + String(err), 'error');
+    setOutput(String(err), 'plan oluşturulamadı');
+    showRunFailure(err, 'Plan oluşturulamadı: ' + String(err));
   } finally {
     setBusy(false);
   }
@@ -1418,7 +1453,7 @@ btnInventory.onclick = async () => {
     if (String(err).includes('iptal edildi')) {
       showStatus("Envanter taraması iptal edildi. Hiçbir dosya silinmez.", "");
     } else {
-      showStatus("Envanter çıkarılamadı (günlüğe bakın).", "error");
+      showRunFailure(err, "Envanter çıkarılamadı (günlüğe bakın).");
     }
   } finally {
     btnInventoryCancel.hidden = true;
