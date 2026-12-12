@@ -28,7 +28,7 @@ eden test betikleri.
 ## Kullanım
 
 ```bash
-./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--envanter] [--ayarlar] [--dogrula] [--devam] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
+./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--envanter] [--ayarlar] [--dogrula] [--kurulum] [--devam] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
 ```
 
 - `--dry-run` — hiçbir şey silinmez, tahmini kazanç raporlanır.
@@ -64,6 +64,7 @@ eden test betikleri.
 - `--json DOSYA` — `--dry-run`, `--kesif`, `--envanter` ve `--paketler` için makinece okunabilir JSON raporu yazar.
 - `--ayarlar` — ayarlar ekranını açar: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar.
 - `--dogrula`, `--validate` — yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz. Ayrıca ortam doktoru bölümü zamanlayıcı/birim senkronunu, yardımcıları ve parolasız sudo durumunu raporlar (uyarılar çıkış kodunu değiştirmez).
+- `--kurulum` — betikleri, arayüz ikilisini (varsa), systemd kullanıcı birimlerini ve masaüstü başlatıcısını kurar; kalan argümanlar betiğin yanındaki `install.sh`'e iletilir. `--zamanlayicilar` dört zamanlayıcıyı da etkinleştirir, `--kaldır` her şeyi kaldırır. Temizlik yapmaz. Doğrudan kullanım: `./install.sh`.
 - `--devam` — kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası).
 - `--devam-sifirla` — devam noktasını siler.
 - `--cop-kutusu [DİZİN]` — silinen ev dizini dosyalarını DİZİN'e (varsayılan:

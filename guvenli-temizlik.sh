@@ -23,6 +23,8 @@ KESIF_MODE=0
 ENVANTER_MODE=0
 SETTINGS_MODE=0
 VALIDATE_MODE=0
+KURULUM_MODE=0
+KURULUM_ARGS=()
 RESUME_FLAG=0
 RESET_RESUME=0
 RESTORE_MODE=0
@@ -247,6 +249,7 @@ usage() {
         echo "  --apply DOSYA     yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler"
         echo "  --ayarlar         ayarlar ekranı: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar"
         echo "  --dogrula         yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz"
+        echo "  --kurulum         betikleri, arayüzü, birimleri ve masaüstü başlatıcısını kurar (sonraki argümanlar install.sh'e iletilir)"
         echo "  --devam           kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası)"
         echo "  --devam-sifirla   devam noktasını siler"
         echo "  --cop-kutusu [D]  silinen ev dizini dosyalarını D dizinine (varsayılan: XDG state) taşıyıp manifest yazar; kalıcı silme yerine"
@@ -337,6 +340,15 @@ parse_args() {
                 ;;
             --dogrula | --validate)
                 VALIDATE_MODE=1
+                ;;
+            --kurulum)
+                KURULUM_MODE=1
+                shift
+                while (( $# > 0 )); do
+                    KURULUM_ARGS+=("$1")
+                    shift
+                done
+                continue
                 ;;
             --cop-kutusu)
                 TRASH_MODE=1
@@ -477,6 +489,10 @@ if (( KESIF_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE
     echo "--kesif diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
+if (( KURULUM_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $KESIF_MODE -eq 1 || $ENVANTER_MODE -eq 1 || $PAKET_MODE -eq 1 || $PAKET_KALDIR_MODE -eq 1 || $UYGULAMA_KALDIR_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $EVET -eq 1 ]]; then
+    echo "--kurulum diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
 if (( ENVANTER_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $KESIF_MODE -eq 1 || $PAKET_MODE -eq 1 || $PAKET_KALDIR_MODE -eq 1 || $UYGULAMA_KALDIR_MODE -eq 1 || $EVET -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER ]]; then
     echo "--envanter diğer modlarla birlikte kullanılamaz; --json kullanılabilir." >&2
     exit 1
@@ -511,7 +527,7 @@ if (( PAKET_KALDIR_MODE == 1 || UYGULAMA_KALDIR_MODE == 1 )); then
     fi
 fi
 if (( EVET == 1 )); then
-    if [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $KESIF_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 ]]; then
+    if [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $KESIF_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $KURULUM_MODE -eq 1 ]]; then
         echo "--evet diğer modlarla birlikte kullanılamaz." >&2
         exit 1
     fi
@@ -566,7 +582,7 @@ fi
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
 # verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez. --evet de onay
 # sormaz ama yalnızca arayüzün ayarladığı GUVENLI_TEMIZLIK_UI=1 ile kabul edilir.
-if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && $PAKET_MODE -eq 0 && $PAKET_KALDIR_MODE -eq 0 && $UYGULAMA_KALDIR_MODE -eq 0 && ! -t 0 ]]; then
+if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && $PAKET_MODE -eq 0 && $PAKET_KALDIR_MODE -eq 0 && $UYGULAMA_KALDIR_MODE -eq 0 && $KURULUM_MODE -eq 0 && ! -t 0 ]]; then
     echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
     echo "Etkileşimsiz kullanım için --dry-run, --plan, --apply, --kesif ya da --envanter kullan." >&2
     exit 1
@@ -4012,6 +4028,15 @@ fi
 if (( KESIF_MODE == 1 )); then
     kesif_report || exit 1
     exit 0
+fi
+
+if (( KURULUM_MODE == 1 )); then
+    _kurulum_script="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/install.sh"
+    if [[ ! -f $_kurulum_script ]]; then
+        echo "install.sh bulunamadı: $_kurulum_script (kurulum için ana betikle birlikte gelmeli)." >&2
+        exit 1
+    fi
+    exec bash "$_kurulum_script" "${KURULUM_ARGS[@]}"
 fi
 
 # --paketler yalnızca listeler. Kaldırma --paket-kaldir/--uygulama-kaldir ile

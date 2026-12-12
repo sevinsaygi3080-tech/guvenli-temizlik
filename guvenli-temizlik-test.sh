@@ -2792,3 +2792,66 @@ then
     echo "FAIL: --paketler sınıflandırması fikstürle uyuşmuyor" >&2; exit 1
 fi
 echo "PASS: --paketler kaynak sınıflandırması (resmi/harici/yerel/rc)" >&2
+
+echo "=== Kurulum (install.sh / --kurulum) ===" >&2
+KURULUM_HOME="$TEST_HOME/kurulum-home"
+KURULUM_STUB="$TEST_HOME/kurulum-stub"
+mkdir -p "$KURULUM_HOME" "$KURULUM_STUB"
+cat > "$KURULUM_STUB/systemctl" <<'EOF'
+#!/usr/bin/env bash
+echo "$@" >> "$HOME/systemctl.log"
+exit 0
+EOF
+chmod +x "$KURULUM_STUB/systemctl"
+printf '#!/bin/sh\nexit 0\n' > "$TEST_HOME/fake-ui-bin"
+chmod +x "$TEST_HOME/fake-ui-bin"
+if ! env -i HOME="$KURULUM_HOME" PATH="$KURULUM_STUB:/usr/bin:/bin" PREFIX="$KURULUM_HOME/prefix" GUVENLI_TEMIZLIK_UI_BIN="$TEST_HOME/fake-ui-bin" bash "$SRC_DIR/install.sh" --zamanlayicilar >"$TEST_HOME/kurulum.out" 2>&1; then
+    echo "FAIL: install.sh --zamanlayicilar çıkış kodu 0 değil" >&2; exit 1
+fi
+for f in guvenli-temizlik guvenli-temizlik-safe-delete.py guvenli-temizlik-envanter.py guvenli-temizlik-ui; do
+    if [[ ! -x "$KURULUM_HOME/prefix/bin/$f" ]]; then
+        echo "FAIL: kurulu değil: prefix/bin/$f" >&2; exit 1
+    fi
+done
+for u in guvenli-temizlik-kesif.timer guvenli-temizlik-kesif.service guvenli-temizlik-bildirim.service; do
+    if [[ ! -f "$KURULUM_HOME/.config/systemd/user/$u" ]]; then
+        echo "FAIL: birim kurulmadı: $u" >&2; exit 1
+    fi
+done
+if [[ ! -f "$KURULUM_HOME/.local/share/applications/guvenli-temizlik.desktop" ]]; then
+    echo "FAIL: masaüstü başlatıcısı kurulmadı" >&2; exit 1
+fi
+grep -q -- "--user daemon-reload" "$KURULUM_HOME/systemctl.log" || { echo "FAIL: daemon-reload çağrılmadı" >&2; exit 1; }
+for t in cop-kutusu envanter haftalik-temizlik kesif; do
+    grep -q -- "--user enable --now guvenli-temizlik-$t.timer" "$KURULUM_HOME/systemctl.log" || { echo "FAIL: zamanlayıcı etkinleştirilmedi: $t" >&2; exit 1; }
+done
+if ! env -i HOME="$KURULUM_HOME" PATH="$KURULUM_STUB:/usr/bin:/bin" PREFIX="$KURULUM_HOME/prefix" GUVENLI_TEMIZLIK_UI_BIN="$TEST_HOME/yok-bin" bash "$SRC_DIR/install.sh" >"$TEST_HOME/kurulum-ui-yok.out" 2>&1; then
+    echo "FAIL: arayüz ikilisi yokken install.sh rc != 0" >&2; exit 1
+fi
+grep -q "arayüz ikilisi bulunamadı" "$TEST_HOME/kurulum-ui-yok.out" || { echo "FAIL: arayüz ikilisi uyarısı yok" >&2; exit 1; }
+cp "$SRC_DIR/install.sh" "$TEST_HOME/install.sh"
+cp "$SRC_DIR/guvenli-temizlik-envanter.py" "$TEST_HOME/guvenli-temizlik-envanter.py"
+cp -r "$SRC_DIR/systemd" "$SRC_DIR/packaging" "$TEST_HOME/"
+KURULUM_HOME2="$TEST_HOME/kurulum-home2"
+mkdir -p "$KURULUM_HOME2"
+if ! env -i HOME="$KURULUM_HOME2" PATH="$KURULUM_STUB:/usr/bin:/bin" PREFIX="$KURULUM_HOME2/prefix" "$TEST_HOME/guvenli-temizlik.sh" --kurulum >"$TEST_HOME/kurulum-dispatch.out" 2>&1; then
+    echo "FAIL: --kurulum gönderimi rc != 0" >&2; exit 1
+fi
+if [[ ! -x "$KURULUM_HOME2/prefix/bin/guvenli-temizlik" ]]; then
+    echo "FAIL: --kurulum ile guvenli-temizlik kurulmadı" >&2; exit 1
+fi
+if "$TEST_HOME/guvenli-temizlik.sh" --kesif --kurulum >"$TEST_HOME/kurulum-cakisma.out" 2>&1; then
+    echo "FAIL: --kesif --kurulum çakışması reddedilmedi" >&2; exit 1
+fi
+grep -q "diğer modlarla" "$TEST_HOME/kurulum-cakisma.out" || { echo "FAIL: çakışma mesajı yok" >&2; exit 1; }
+if ! env -i HOME="$KURULUM_HOME" PATH="$KURULUM_STUB:/usr/bin:/bin" PREFIX="$KURULUM_HOME/prefix" bash "$SRC_DIR/install.sh" --kaldır >"$TEST_HOME/kurulum-kaldir.out" 2>&1; then
+    echo "FAIL: install.sh --kaldır rc != 0" >&2; exit 1
+fi
+if [[ -e "$KURULUM_HOME/prefix/bin/guvenli-temizlik" ]]; then
+    echo "FAIL: --kaldır sonrası ikili duruyor" >&2; exit 1
+fi
+grep -q -- "--user disable --now guvenli-temizlik-kesif.timer" "$KURULUM_HOME/systemctl.log" || { echo "FAIL: zamanlayıcı durdurulmadı" >&2; exit 1; }
+if env HOME="$KURULUM_HOME" bash "$SRC_DIR/install.sh" --bilinmeyen >"$TEST_HOME/kurulum-bilinmeyen.out" 2>&1; then
+    echo "FAIL: bilinmeyen seçenek reddedilmedi" >&2; exit 1
+fi
+echo "PASS: kurulum (install.sh, --kurulum gönderimi, --zamanlayicilar, --kaldır)" >&2
