@@ -1117,7 +1117,8 @@ fi
 # (asıl doğrulama ayar denetimidir, hatada zaten çıkılmıştır).
 validate_doctor() {
     echo "Ortam doktoru (uyarılar çıkış kodunu değiştirmez):"
-    local yardimci kurulu kaynak durum_dizini birim birim_dosya kurulu_birim durum
+    local yardimci kaynak durum_dizini birim birim_dosya kurulu_birim durum
+    local aday ui_bin kurulu unit_src
     for yardimci in "$SAFE_DELETE_HELPER" "$SCRIPT_DIR/guvenli-temizlik-envanter.py"; do
         # Yardımcılar python3 ile çalıştırılır; okunabilirlik yeterlidir
         # (+x kaynak ağacında olmayabilir).
@@ -1127,19 +1128,47 @@ validate_doctor() {
             echo "  [UYARI] Yardımcı yok ya da okunamıyor: $yardimci"
         fi
     done
-    if [[ -x $SCRIPT_DIR/guvenli-temizlik-ui || -x $HOME/.local/bin/guvenli-temizlik-ui ]]; then
-        echo "  [OK] Arayüz ikilisi bulundu"
+    # Arayüz hem kaynak ağacında (yanında), hem ~/.local/bin kurulumunda, hem
+    # de .deb düzeninde (lib/guvenli-temizlik/../../bin) bulunabilir.
+    ui_bin=""
+    for aday in "$SCRIPT_DIR/guvenli-temizlik-ui" \
+        "$SCRIPT_DIR/../../bin/guvenli-temizlik-ui" \
+        "$HOME/.local/bin/guvenli-temizlik-ui"; do
+        if [[ -x $aday ]]; then
+            ui_bin=$aday
+            break
+        fi
+    done
+    if [[ -z $ui_bin ]] && command -v guvenli-temizlik-ui >/dev/null 2>&1; then
+        ui_bin=$(command -v guvenli-temizlik-ui)
+    fi
+    if [[ -n $ui_bin ]]; then
+        echo "  [OK] Arayüz ikilisi bulundu: $ui_bin"
     else
-        echo "  [UYARI] Arayüz ikilisi bulunamadı (wails build çıktısı ~/.local/bin/guvenli-temizlik-ui olmalı)"
+        echo "  [UYARI] Arayüz ikilisi bulunamadı (wails build çıktısı ya da .deb kurulumu: /usr/bin/guvenli-temizlik-ui)"
     fi
     kaynak="$SCRIPT_DIR/guvenli-temizlik.sh"
-    kurulu="$HOME/.local/bin/guvenli-temizlik"
+    kurulu=""
+    for aday in "$HOME/.local/bin/guvenli-temizlik" \
+        "$SCRIPT_DIR/../../bin/guvenli-temizlik"; do
+        if [[ -f $aday ]]; then
+            kurulu=$aday
+            break
+        fi
+    done
+    if [[ -z $kurulu ]] && command -v guvenli-temizlik >/dev/null 2>&1; then
+        kurulu=$(command -v guvenli-temizlik)
+    fi
+    # Göreli adaylardaki ../../ parçalarını rapor için sadeleştir.
+    if [[ -n $kurulu ]]; then
+        kurulu="$(cd -- "$(dirname -- "$kurulu")" && pwd -P)/${kurulu##*/}"
+    fi
     if [[ -f $kaynak && -f $kurulu ]] && ! cmp -s "$kaynak" "$kurulu"; then
         echo "  [UYARI] Kurulu betik kaynaktan eski/farklı: $kurulu (güncelleyin: cp $kaynak $kurulu)"
     elif [[ -f $kurulu ]]; then
         echo "  [OK] Kurulu betik: $kurulu"
     else
-        echo "  [UYARI] Kurulu betik yok: $kurulu (zamanlayıcılar bunu çalıştırır)"
+        echo "  [UYARI] Kurulu betik yok (~/.local/bin/guvenli-temizlik ya da /usr/bin/guvenli-temizlik); zamanlayıcılar bunu çalıştırır"
     fi
     if [[ -f /etc/sudoers.d/guvenli-temizlik ]]; then
         echo "  [OK] Parolasız sudoers kuralı yüklü: /etc/sudoers.d/guvenli-temizlik"
@@ -1166,8 +1195,17 @@ validate_doctor() {
     else
         echo "  [BILGI] systemctl yok; zamanlayıcı denetimi atlandı"
     fi
-    if [[ -d $SCRIPT_DIR/systemd ]]; then
-        for birim_dosya in "$SCRIPT_DIR"/systemd/guvenli-temizlik-*.service "$SCRIPT_DIR"/systemd/guvenli-temizlik-*.timer; do
+    # Birim kaynakları kaynak ağacında systemd/ altında, .deb düzeninde ise
+    # /usr/lib/systemd/user altındadır (SCRIPT_DIR'den göreli: ../systemd/user).
+    unit_src=""
+    for aday in "$SCRIPT_DIR/systemd" "$SCRIPT_DIR/../systemd/user" "/usr/lib/systemd/user"; do
+        if [[ -d $aday ]]; then
+            unit_src=$aday
+            break
+        fi
+    done
+    if [[ -n $unit_src ]]; then
+        for birim_dosya in "$unit_src"/guvenli-temizlik-*.service "$unit_src"/guvenli-temizlik-*.timer; do
             [[ -f $birim_dosya ]] || continue
             kurulu_birim="$HOME/.config/systemd/user/${birim_dosya##*/}"
             if [[ ! -f $kurulu_birim ]]; then

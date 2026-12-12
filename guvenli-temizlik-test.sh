@@ -501,7 +501,9 @@ fi
 MAN_NORM="$(sed 's/\\-/-/g' "$MAN_PAGE")"
 OPT_RE='--[A-Za-z0-9_çğıöşüÇĞİÖŞÜ-]+'
 for opt in $(LC_ALL=C.UTF-8 grep -oE -- "$OPT_RE" "$HELP_OUT" | sort -u); do
-    if ! printf '%s' "$MAN_NORM" | grep -qF -- "$opt"; then
+    # Here-string: `printf | grep -q` erken çıkışta SIGPIPE üretip pipefail
+    # yüzünden eşleşme varken bile FAIL verdirebiliyordu.
+    if ! grep -qF -- "$opt" <<<"$MAN_NORM"; then
         echo "FAIL: yardım seçeneği man sayfasında yok: $opt" >&2
         exit 1
     fi
@@ -540,6 +542,87 @@ printf '%s' "$LINK_OUT" | grep -q '\[OK\] Yardımcı' || {
     exit 1
 }
 echo "PASS: sembolik bağlantı üzerinden SCRIPT_DIR çözümü" >&2
+
+# Kontrol: .deb düzeni (usr/lib/guvenli-temizlik + usr/bin + usr/lib/systemd/user)
+# ortam doktorunda doğru tanınmalı. Bu düzen gerçek /usr'a kurulmadan taklit
+# edilir: doktor yolları SCRIPT_DIR'e göre çözemezse arayüz/kurulu betik
+# "yok" sanılır ve birimler sürekli "güncel değil" uyarısı verir.
+DEB_ROOT="$TEST_HOME/deb-root"
+DEB_LIB="$DEB_ROOT/usr/lib/guvenli-temizlik"
+DEB_BIN="$DEB_ROOT/usr/bin"
+DEB_UNIT="$DEB_ROOT/usr/lib/systemd/user"
+DEB_HOME="$TEST_HOME/deb-home"
+mkdir -p "$DEB_LIB" "$DEB_BIN" "$DEB_UNIT" "$DEB_HOME/.config/systemd/user"
+cp "$SRC_DIR/guvenli-temizlik.sh" "$SRC_DIR/guvenli-temizlik-safe-delete.py" \
+    "$SRC_DIR/guvenli-temizlik-envanter.py" "$DEB_LIB/"
+# .deb üretimi birimlerdeki %h/.local/bin yolunu /usr/bin'e çevirir.
+for _svc in "$SRC_DIR"/systemd/guvenli-temizlik-*.service; do
+    sed 's|%h/.local/bin/guvenli-temizlik|/usr/bin/guvenli-temizlik|g' \
+        "$_svc" >"$DEB_UNIT/${_svc##*/}"
+done
+unset _svc
+cp "$SRC_DIR"/systemd/guvenli-temizlik-*.timer "$DEB_UNIT/"
+cp "$DEB_UNIT"/guvenli-temizlik-*.service "$DEB_UNIT"/guvenli-temizlik-*.timer \
+    "$DEB_HOME/.config/systemd/user/"
+ln -s ../lib/guvenli-temizlik/guvenli-temizlik.sh "$DEB_BIN/guvenli-temizlik"
+printf '#!/bin/sh\nexit 0\n' >"$DEB_BIN/guvenli-temizlik-ui"
+chmod +x "$DEB_BIN/guvenli-temizlik-ui"
+if ! DEB_OUT="$(env HOME="$DEB_HOME" "$DEB_BIN/guvenli-temizlik" --dogrula 2>&1)"; then
+    echo "FAIL: .deb düzeninde --dogrula çalışmadı" >&2
+    exit 1
+fi
+printf '%s' "$DEB_OUT" | grep -q '\[OK\] Arayüz ikilisi bulundu' || {
+    echo "FAIL: .deb düzeninde arayüz ikilisi bulunamadı" >&2
+    exit 1
+}
+printf '%s' "$DEB_OUT" | grep -q '\[OK\] Kurulu betik' || {
+    echo "FAIL: .deb düzeninde kurulu betik bulunamadı" >&2
+    exit 1
+}
+if printf '%s' "$DEB_OUT" | grep -q 'Birim güncel değil'; then
+    echo "FAIL: .deb düzeninde birimler yanlış kaynakla karşılaştırıldı" >&2
+    exit 1
+fi
+echo "PASS: .deb düzeni ortam doktorunda tanınıyor" >&2
+
+# Kontrol: .deb düzenindeki install.sh, birim ve masaüstü kaynaklarını
+# SCRIPT_DIR'e göre bulup (paket kökü /usr dışında olsa bile) kurmalı.
+cp "$SRC_DIR/install.sh" "$DEB_LIB/install.sh"
+mkdir -p "$DEB_ROOT/usr/share/applications"
+cp "$SRC_DIR/packaging/guvenli-temizlik.desktop" "$DEB_ROOT/usr/share/applications/"
+DEB_STUB="$TEST_HOME/deb-stub"
+DEB_INSTALL_HOME="$TEST_HOME/deb-install-home"
+mkdir -p "$DEB_STUB" "$DEB_INSTALL_HOME"
+printf '#!/bin/sh\necho "$*" >>"%s"\n' "$DEB_INSTALL_HOME/systemctl.log" >"$DEB_STUB/systemctl"
+chmod +x "$DEB_STUB/systemctl"
+if ! env -i HOME="$DEB_INSTALL_HOME" PATH="$DEB_STUB:/usr/bin:/bin" \
+    PREFIX="$DEB_INSTALL_HOME/prefix" \
+    bash "$DEB_LIB/install.sh" --zamanlayicilar >"$DEB_INSTALL_HOME/kurulum.out" 2>&1; then
+    echo "FAIL: .deb düzeni install.sh başarısız" >&2
+    exit 1
+fi
+for _f in guvenli-temizlik guvenli-temizlik-safe-delete.py \
+    guvenli-temizlik-envanter.py guvenli-temizlik-ui; do
+    if [[ ! -x $DEB_INSTALL_HOME/prefix/bin/$_f ]]; then
+        echo "FAIL: .deb düzeni kurulumunda eksik: prefix/bin/$_f" >&2
+        exit 1
+    fi
+done
+unset _f
+if [[ ! -f $DEB_INSTALL_HOME/.config/systemd/user/guvenli-temizlik-envanter.timer ]]; then
+    echo "FAIL: .deb düzeni kurulumunda zamanlayıcı birimi yok" >&2
+    exit 1
+fi
+grep -q '/usr/bin/guvenli-temizlik --envanter' \
+    "$DEB_INSTALL_HOME/.config/systemd/user/guvenli-temizlik-envanter.service" || {
+    echo "FAIL: .deb biriminin ExecStart yolu paket düzenine çevrilmemiş" >&2
+    exit 1
+}
+if [[ ! -f $DEB_INSTALL_HOME/.local/share/applications/guvenli-temizlik.desktop ]]; then
+    echo "FAIL: .deb düzeni kurulumunda masaüstü başlatıcısı yok" >&2
+    exit 1
+fi
+echo "PASS: .deb düzeni install.sh ile kuruluyor" >&2
 
 # Kontrol: root uyarısı da stderr'e gitmeli, stdout boş kalmalı.
 # EUID bash'te salt-okunur olduğu için gerçek root, kullanıcı ad alanıyla

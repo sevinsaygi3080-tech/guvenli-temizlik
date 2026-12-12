@@ -472,9 +472,11 @@ ikilisini derleyip GitHub Release yayımlar:
 - `guvenli-temizlik_X.Y.Z_amd64.deb` ve `guvenli-temizlik_X.Y.Z_arm64.deb`
   — Debian paketi: betik + yardımcılar `/usr/lib/guvenli-temizlik` altında,
   `guvenli-temizlik` ve `guvenli-temizlik-ui` komutları `/usr/bin` altında,
-  systemd kullanıcı birimleri ve başlatıcı kaydı dahil
-  (`sudo apt install ./guvenli-temizlik_X.Y.Z_amd64.deb`). Sudoers kaydı
-  pakette değildir; zamanlayıcılar ayrıca `--zamanlayicilar` ile etkinleştirilir.
+  systemd kullanıcı birimleri, başlatıcı kaydı, `man guvenli-temizlik` sayfası
+  ve belge olarak sudoers örneği dahil
+  (`sudo apt install ./guvenli-temizlik_X.Y.Z_amd64.deb`). Sudoers örneği
+  `/etc/sudoers.d` altına kurulmaz; etkinleştirmek bilinçli bir yönetici
+  adımıdır. Zamanlayıcılar ayrıca `--zamanlayicilar` ile etkinleştirilir.
   arm64 ikilisinin kitaplık bağımlılıkları (WebKitGTK 4.1, GTK 3, Soup 3)
   Debian bookworm/trixie arm64 depolarında doğrulandı; cihaz üzerinde
   açılış duman testi fiziksel Raspberry Pi gerektirir.

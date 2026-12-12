@@ -94,27 +94,28 @@ for f in "${SCRIPTS[@]}"; do
 done
 # Birim ve başlatıcı kaynak dizinleri iki düzende de aranır: kaynak ağacı
 # (systemd/, packaging/) ve .deb (/usr/lib/systemd/user,
-# /usr/share/applications).
+# /usr/share/applications). .deb düzeni SCRIPT_DIR'e göre de çözülür; böylece
+# paket kökü /usr dışında bir yere açılsa da (test, konteyner) kurulum çalışır.
 UNIT_SRC=""
-for d in "$SCRIPT_DIR/systemd" "/usr/lib/systemd/user"; do
+for d in "$SCRIPT_DIR/systemd" "$SCRIPT_DIR/../systemd/user" "/usr/lib/systemd/user"; do
     if [[ -f $d/guvenli-temizlik-envanter.service ]]; then
         UNIT_SRC=$d
         break
     fi
 done
 if [[ -z $UNIT_SRC ]]; then
-    echo "Birim kaynak dizini bulunamadı (systemd/ ya da /usr/lib/systemd/user)." >&2
+    echo "Birim kaynak dizini bulunamadı (systemd/, ../systemd/user ya da /usr/lib/systemd/user)." >&2
     exit 1
 fi
 DESKTOP_SRC=""
-for f in "$SCRIPT_DIR/packaging/$DESKTOP_FILE" "/usr/share/applications/$DESKTOP_FILE"; do
+for f in "$SCRIPT_DIR/packaging/$DESKTOP_FILE" "$SCRIPT_DIR/../../share/applications/$DESKTOP_FILE" "/usr/share/applications/$DESKTOP_FILE"; do
     if [[ -f $f ]]; then
         DESKTOP_SRC=$f
         break
     fi
 done
 if [[ -z $DESKTOP_SRC ]]; then
-    echo "Eksik dosya: $DESKTOP_FILE (packaging/ ya da /usr/share/applications)." >&2
+    echo "Eksik dosya: $DESKTOP_FILE (packaging/, ../../share/applications ya da /usr/share/applications)." >&2
     exit 1
 fi
 
@@ -131,7 +132,9 @@ UI_SRC=""
 if [[ -n ${GUVENLI_TEMIZLIK_UI_BIN:-} ]]; then
     UI_SRC=$GUVENLI_TEMIZLIK_UI_BIN
 else
-    for cand in "$SCRIPT_DIR/guvenli-temizlik-ui" "$SCRIPT_DIR/guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui"; do
+    for cand in "$SCRIPT_DIR/guvenli-temizlik-ui" \
+        "$SCRIPT_DIR/../../bin/guvenli-temizlik-ui" \
+        "$SCRIPT_DIR/guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui"; do
         if [[ -f $cand ]]; then
             UI_SRC=$cand
             break

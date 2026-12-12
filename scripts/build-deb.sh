@@ -4,7 +4,8 @@
 #                        <sürüm (v önekli olabilir)> <çıktı.deb>
 # İçerik: betik + Python yardımcıları /usr/lib/guvenli-temizlik altında,
 # /usr/bin altından iki sembolik bağlantı, systemd kullanıcı birimleri,
-# masaüstü başlatıcısı. Sudoers kaydı pakete dahil değildir.
+# masaüstü başlatıcısı, man sayfası ve sudoers örneği (etkin kural değil).
+# Sudoers kaydı /etc/sudoers.d altına kurulmaz.
 set -Eeuo pipefail
 
 ui_bin=${1:?arayüz ikilisi yolu gerekli}
@@ -26,7 +27,8 @@ chmod 0755 "$stage"
 lib="$stage/usr/lib/guvenli-temizlik"
 install -dm0755 "$lib" "$stage/DEBIAN" \
     "$stage/usr/bin" "$stage/usr/lib/systemd/user" \
-    "$stage/usr/share/applications" "$stage/usr/share/doc/guvenli-temizlik"
+    "$stage/usr/share/applications" "$stage/usr/share/doc/guvenli-temizlik" \
+    "$stage/usr/share/man/man1"
 
 install -m0755 "$root/guvenli-temizlik.sh" "$lib/guvenli-temizlik.sh"
 install -m0755 "$root/install.sh" "$lib/install.sh"
@@ -42,6 +44,13 @@ sed -i 's|%h/.local/bin/guvenli-temizlik|/usr/bin/guvenli-temizlik|g' \
 install -m0644 "$root/packaging/guvenli-temizlik.desktop" \
     "$stage/usr/share/applications/"
 install -m0644 "$root/README.md" "$stage/usr/share/doc/guvenli-temizlik/"
+# Man sayfası Debian politikası gereği sıkıştırılmış kurulur; -n damga
+# (tarih/dosya adı) eklemez, böylece tekrarlanan derlemeler aynı içeriği verir.
+install -m0644 "$root/man/guvenli-temizlik.1" "$stage/usr/share/man/man1/"
+gzip -9n "$stage/usr/share/man/man1/guvenli-temizlik.1"
+# Örnek yalnızca belge olarak gelir; /etc/sudoers.d altına kurulmaz.
+install -m0644 "$root/systemd/guvenli-temizlik.sudoers" \
+    "$stage/usr/share/doc/guvenli-temizlik/guvenli-temizlik.sudoers"
 
 ln -s ../lib/guvenli-temizlik/guvenli-temizlik.sh "$stage/usr/bin/guvenli-temizlik"
 ln -s ../lib/guvenli-temizlik/guvenli-temizlik-ui "$stage/usr/bin/guvenli-temizlik-ui"
