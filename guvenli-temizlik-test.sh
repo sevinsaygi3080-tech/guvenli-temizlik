@@ -2556,3 +2556,90 @@ if GUVENLI_TEMIZLIK_UI=1 "$TEST_HOME/guvenli-temizlik.sh" --evet --sadece apt --
 fi
 require_text "$PAKET_EVET_OUT" "ile kullanılamaz" || exit 1
 echo "PASS: paket kaldırma --evet ile birleştirilemez" >&2
+
+# --paketler sınıflandırma fikstürü: apt-cache/dpkg stub'larıyla kaynağı bilinen
+# paketler (resmi/harici/yerel/karışık) ve bir rc paketi; sınıflandırıcı
+# bunları doğru gruplara ayırmalı, resmi ve karışık (aday resmi) görünmemeli.
+PAKET_FIX_BIN="$TEST_HOME/paket-fix-bin"
+PAKET_FIX_JSON="$TEST_HOME/paketler-fix.json"
+PAKET_FIX_OUT="$TEST_HOME/paketler-fix.out"
+mkdir -p "$PAKET_FIX_BIN"
+cat > "$PAKET_FIX_BIN/apt-cache" <<'STUBEOF'
+#!/bin/sh
+cat <<'POLICY'
+bash:
+  Installed: 5.2.37-2+b10
+  Candidate: 5.2.37-2+b10
+  Version table:
+ *** 5.2.37-2+b10 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+        100 /var/lib/dpkg/status
+thirds:
+  Installed: 1.0-1
+  Candidate: 1.0-1
+  Version table:
+ *** 1.0-1 500
+        500 https://vendor.example.com/debian stable/main amd64 Packages
+        100 /var/lib/dpkg/status
+localone:
+  Installed: 2.0
+  Candidate: (none)
+  Version table:
+ *** 2.0 100
+        100 /var/lib/dpkg/status
+mixed:
+  Installed: 9.9
+  Candidate: 9.8
+  Version table:
+ *** 9.9 500
+        500 https://vendor.example.com/debian stable/main amd64 Packages
+        100 /var/lib/dpkg/status
+     9.8 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+        100 /var/lib/dpkg/status
+POLICY
+STUBEOF
+cat > "$PAKET_FIX_BIN/dpkg-query" <<'STUBEOF'
+#!/bin/sh
+case $* in
+    *'${db:Status-Status}'*)
+        printf 'bash\t5.2\tamd64\t2048\tinstalled\n'
+        printf 'thirds\t1.0-1\tamd64\t1024\tinstalled\n'
+        printf 'localone\t2.0\tamd64\t512\tinstalled\n'
+        printf 'mixed\t9.9\tamd64\t64\tinstalled\n'
+        printf 'oldpkg\t1.0\tamd64\t42\tconfig-files\n'
+        ;;
+    *'${Package}\n'*) printf 'bash\nthirds\nlocalone\nmixed\noldpkg\n' ;;
+    *'${Architecture}'*) echo amd64 ;;
+    *'${Installed-Size}'*) echo 42 ;;
+    *) echo "beklenmeyen dpkg-query çağrısı: $*" >&2; exit 1 ;;
+esac
+STUBEOF
+cat > "$PAKET_FIX_BIN/apt-mark" <<'STUBEOF'
+#!/bin/sh
+printf 'localone\n'
+STUBEOF
+cat > "$PAKET_FIX_BIN/dpkg" <<'STUBEOF'
+#!/bin/sh
+printf 'rc  oldpkg  1.0  amd64  eski yapılandırma\n'
+STUBEOF
+printf '#!/bin/sh\nexit 0\n' > "$PAKET_FIX_BIN/snap"
+printf '#!/bin/sh\nexit 0\n' > "$PAKET_FIX_BIN/flatpak"
+chmod +x "$PAKET_FIX_BIN/apt-cache" "$PAKET_FIX_BIN/dpkg-query" "$PAKET_FIX_BIN/apt-mark" \
+    "$PAKET_FIX_BIN/dpkg" "$PAKET_FIX_BIN/snap" "$PAKET_FIX_BIN/flatpak"
+PATH="$PAKET_FIX_BIN:$PATH" "$TEST_HOME/guvenli-temizlik.sh" --paketler --json "$PAKET_FIX_JSON" >"$PAKET_FIX_OUT" 2>&1 || {
+    echo "FAIL: --paketler fikstür koşusu başarısız" >&2; exit 1; }
+if ! python3 - "$PAKET_FIX_JSON" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert [x["name"] for x in d["local"]] == ["localone"], d["local"]
+assert d["local"][0]["manual"] is True
+assert [(x["name"], x["origin"]) for x in d["thirdParty"]] == [("thirds", "harici:vendor.example.com")], d["thirdParty"]
+assert [x["name"] for x in d["residual"]] == ["oldpkg"], d["residual"]
+names = {x["name"] for g in d.values() if isinstance(g, list) for x in g}
+assert "mixed" not in names and "bash" not in names, names
+PYEOF
+then
+    echo "FAIL: --paketler sınıflandırması fikstürle uyuşmuyor" >&2; exit 1
+fi
+echo "PASS: --paketler kaynak sınıflandırması (resmi/harici/yerel/rc)" >&2
