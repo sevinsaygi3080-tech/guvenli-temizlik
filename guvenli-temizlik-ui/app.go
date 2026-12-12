@@ -681,11 +681,11 @@ func (a *App) ScanPackages() (PackageGroups, error) {
 // RemovePackages purges apt packages through the script (UI-only there);
 // simulation=true runs apt's own dry-run instead.
 func (a *App) RemovePackages(names []string, simulation bool) (string, error) {
-	if a.scriptPath == "" {
-		return "", errScriptMissing
-	}
 	if len(names) == 0 {
 		return "", fmt.Errorf("kaldırılacak paket yok")
+	}
+	if a.scriptPath == "" {
+		return "", errScriptMissing
 	}
 	args := []string{"--paket-kaldir"}
 	if simulation {
@@ -698,14 +698,14 @@ func (a *App) RemovePackages(names []string, simulation bool) (string, error) {
 
 // RemoveApps removes snap/flatpak apps through the script.
 func (a *App) RemoveApps(kind string, names []string) (string, error) {
-	if a.scriptPath == "" {
-		return "", errScriptMissing
-	}
 	if kind != "snap" && kind != "flatpak" {
 		return "", fmt.Errorf("bilinmeyen uygulama türü: %s", kind)
 	}
 	if len(names) == 0 {
 		return "", fmt.Errorf("kaldırılacak uygulama yok")
+	}
+	if a.scriptPath == "" {
+		return "", errScriptMissing
 	}
 	args := []string{"--uygulama-kaldir", kind, "--"}
 	args = append(args, names...)

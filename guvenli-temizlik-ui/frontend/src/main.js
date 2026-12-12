@@ -406,6 +406,10 @@ function setBusy(value) {
   btnScan.disabled = value;
   btnInventory.disabled = value;
   btnConfirmApply.disabled = value;
+  for (const id of ['btn-pkg-sim', 'btn-pkg-remove', 'btn-pkg-plan']) {
+    const b = document.getElementById(id);
+    if (b) b.disabled = value;
+  }
   syncApply();
 }
 

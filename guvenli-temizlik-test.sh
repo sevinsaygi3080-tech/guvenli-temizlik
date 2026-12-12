@@ -2549,3 +2549,10 @@ if GUVENLI_TEMIZLIK_UI=1 "$TEST_HOME/guvenli-temizlik.sh" --paket-kaldir --simul
 fi
 require_text "$PAKET_SIM_OUT" "Simülasyon: apt-get -s purge" || exit 1
 echo "PASS: paket kaldırma simülasyonu olmayan paketi reddeder" >&2
+
+PAKET_EVET_OUT="$TEST_HOME/paket-evet.out"
+if GUVENLI_TEMIZLIK_UI=1 "$TEST_HOME/guvenli-temizlik.sh" --evet --sadece apt --paket-kaldir -- bash >"$PAKET_EVET_OUT" 2>&1; then
+    echo "FAIL: --evet ile paket kaldırma kabul edildi" >&2; exit 1
+fi
+require_text "$PAKET_EVET_OUT" "ile kullanılamaz" || exit 1
+echo "PASS: paket kaldırma --evet ile birleştirilemez" >&2

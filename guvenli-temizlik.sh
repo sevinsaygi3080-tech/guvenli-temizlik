@@ -488,6 +488,10 @@ fi
 # ile kabul edilir (--evet kapısıyla aynı ilke). Komut satırından doğrudan
 # apt-get/snap/flatpak kullanın.
 if (( PAKET_KALDIR_MODE == 1 || UYGULAMA_KALDIR_MODE == 1 )); then
+    if [[ $EVET -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER || -n $JSON_FILE ]]; then
+        echo "--paket-kaldir/--uygulama-kaldir --evet/--sadece/--atla/--min/--kategori/--json ile kullanılamaz." >&2
+        exit 1
+    fi
     if [[ ${GUVENLI_TEMIZLIK_UI:-} != 1 ]]; then
         echo "Paket kaldırma yalnızca arayüzden yapılabilir; komut satırında apt-get/snap/flatpak kullanın." >&2
         exit 1
