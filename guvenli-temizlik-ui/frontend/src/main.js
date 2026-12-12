@@ -1,7 +1,7 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
+import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
 import {barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText} from './scan-format.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
@@ -101,6 +101,7 @@ document.querySelector('#app').innerHTML = `
     <div class="actionbar">
       <div class="group">
         <button id="btn-scan" class="btn secondary">Sistem Tara</button>
+        <button id="btn-scan-cancel" class="btn secondary" hidden>İptal</button>
         <button id="btn-inventory" class="btn secondary">Envanter</button>
       </div>
       <div class="spacer"></div>
@@ -166,6 +167,7 @@ const btnPlan = document.getElementById("btn-plan");
 const btnApply = document.getElementById("btn-apply");
 const btnDryRun = document.getElementById("btn-dryrun");
 const btnScan = document.getElementById("btn-scan");
+const btnScanCancel = document.getElementById("btn-scan-cancel");
 const btnInventory = document.getElementById("btn-inventory");
 const btnClear = document.getElementById("btn-clear");
 const btnCopy = document.getElementById("btn-copy");
@@ -1126,6 +1128,7 @@ function rememberedFromInfo(inv) {
 btnScan.onclick = async () => {
   activateTab('tarama');
   setBusy(true);
+  btnScanCancel.hidden = false;
   showStatus("Sistem taranıyor... hiçbir dosya silinmez", "running");
   setOutput("Bekleyin...", 'sistem taraması', false);
 
@@ -1139,9 +1142,25 @@ btnScan.onclick = async () => {
     );
   } catch (err) {
     setOutput(String(err), 'sistem taraması');
-    showStatus("Sistem taraması yapılamadı (günlüğe bakın).", "error");
+    if (String(err).includes('iptal edildi')) {
+      showStatus("Tarama iptal edildi. Hiçbir dosya silinmedi.", "");
+    } else {
+      showStatus("Sistem taraması yapılamadı (günlüğe bakın).", "error");
+    }
   } finally {
+    btnScanCancel.hidden = true;
     setBusy(false);
+  }
+};
+
+btnScanCancel.onclick = async () => {
+  btnScanCancel.disabled = true;
+  try {
+    await CancelScanBloat();
+  } catch (err) {
+    console.error(err);
+  } finally {
+    btnScanCancel.disabled = false;
   }
 };
 

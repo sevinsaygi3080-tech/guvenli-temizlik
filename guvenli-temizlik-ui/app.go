@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,6 +34,9 @@ var errScriptMissing = errors.New("guvenli-temizlik.sh bulunamadı. Lütfen beti
 type App struct {
 	scriptPath string
 	planPath   string
+
+	scanMu     sync.Mutex
+	scanCancel context.CancelFunc
 }
 
 // NewApp creates a new App application struct
@@ -160,6 +164,9 @@ func (a *App) runScriptContext(ctx context.Context, args ...string) (string, err
 	output, err := cmd.CombinedOutput()
 	outStr := strings.TrimSpace(string(output))
 	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return outStr, fmt.Errorf("tarama iptal edildi\n\n%s", outStr)
+		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return outStr, fmt.Errorf("betik zaman aşımına uğradı\n\n%s", outStr)
 		}
@@ -624,6 +631,8 @@ func (a *App) ScanBloat() (ScanInfo, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	a.setScanCancel(cancel)
+	defer a.setScanCancel(nil)
 	out, err := a.runScriptContext(ctx, "--kesif", "--json", reportPath)
 	if err != nil {
 		return ScanInfo{Output: out}, err
@@ -643,6 +652,23 @@ func (a *App) ScanBloat() (ScanInfo, error) {
 	prev, _ := loadKesifCache()
 	saveKesifCache(report.Spots)
 	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out, PrevSpots: prev.Spots, PrevAt: prev.AtUnix}, nil
+}
+
+func (a *App) setScanCancel(fn context.CancelFunc) {
+	a.scanMu.Lock()
+	a.scanCancel = fn
+	a.scanMu.Unlock()
+}
+
+// CancelScanBloat aborts a running scan, if any. The script process is
+// killed through its context and ScanBloat returns a cancellation error.
+func (a *App) CancelScanBloat() {
+	a.scanMu.Lock()
+	fn := a.scanCancel
+	a.scanMu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // kesifCacheFile stores the previous scan in the state directory so the UI

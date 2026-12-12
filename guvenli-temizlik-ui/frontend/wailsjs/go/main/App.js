@@ -6,6 +6,10 @@ export function ApplyPlan() {
   return window['go']['main']['App']['ApplyPlan']();
 }
 
+export function CancelScanBloat() {
+  return window['go']['main']['App']['CancelScanBloat']();
+}
+
 export function CleanStep(arg1) {
   return window['go']['main']['App']['CleanStep'](arg1);
 }

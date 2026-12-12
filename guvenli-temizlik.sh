@@ -3431,7 +3431,10 @@ paket_raporu() {
     paket_grup_yaz "Flatpak uygulamaları" "${FLATPAK_LISTE[@]}"
     paket_grup_yaz "AppImage dosyaları" "${APPIMAGE_LISTE[@]}"
     if [[ -n $JSON_FILE ]]; then
-        {
+        # Atomik yazım (--kesif raporuyla aynı ilke): yarım JSON yerine
+        # önceki bütün rapor kalır.
+        local json_tmp="${JSON_FILE}.tmp.$$"
+        if ! {
             printf '{\n  "schema_version": 1,\n'
             printf '  "local": ['
             paket_json_grup "${YEREL_LISTE[@]}"
@@ -3446,10 +3449,16 @@ paket_raporu() {
             printf '\n  ],\n  "appImage": ['
             paket_json_grup "${APPIMAGE_LISTE[@]}"
             printf '\n  ]\n}\n'
-        } > "$JSON_FILE" || {
+        } > "$json_tmp"; then
             echo "JSON raporu yazılamadı: $JSON_FILE" >&2
+            rm -f -- "$json_tmp"
             return 1
-        }
+        fi
+        if ! mv -f -- "$json_tmp" "$JSON_FILE"; then
+            echo "JSON raporu yazılamadı: $JSON_FILE" >&2
+            rm -f -- "$json_tmp"
+            return 1
+        fi
         echo "JSON raporu yazıldı: $JSON_FILE"
     fi
     return 0

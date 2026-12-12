@@ -3,7 +3,9 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestKesifCacheRoundtrip(t *testing.T) {
@@ -32,6 +34,42 @@ func TestKesifCacheMissing(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	if _, ok := loadKesifCache(); ok {
 		t.Fatal("yokken önbellek bulunmamalı")
+	}
+}
+
+func TestCancelScanBloatAbortsRun(t *testing.T) {
+	stub := filepath.Join(t.TempDir(), "stub.sh")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{scriptPath: stub}
+	app.CancelScanBloat() // koşan tarama yokken paniklememeli
+	done := make(chan error, 1)
+	go func() {
+		_, err := app.ScanBloat()
+		done <- err
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		app.scanMu.Lock()
+		registered := app.scanCancel != nil
+		app.scanMu.Unlock()
+		if registered {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("tarama iptali kaydedilmedi")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	app.CancelScanBloat()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "iptal edildi") {
+			t.Fatalf("iptal hatası bekleniyordu, gelen: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("tarama iptal sonrası dönmedi")
 	}
 }
 

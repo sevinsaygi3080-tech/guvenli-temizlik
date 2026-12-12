@@ -1000,11 +1000,18 @@ def ana(argv=None):
         bildirim_gonder(veri)
     if args.json_dosya:
         try:
-            with open(args.json_dosya, "w", encoding="utf-8",
+            # Atomik yazım: yarım kalan rapor okuyucuyu yanıltmasın.
+            gecici = args.json_dosya + ".tmp"
+            with open(gecici, "w", encoding="utf-8",
                       errors="replace") as fh:
                 json.dump(veri, fh, ensure_ascii=False, indent=2)
                 fh.write("\n")
+            os.replace(gecici, args.json_dosya)
         except OSError as exc:
+            try:
+                os.unlink(gecici)
+            except OSError:
+                pass
             print("envanter: JSON raporu yazılamadı: %s" % exc,
                   file=sys.stderr)
             return 1

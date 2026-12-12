@@ -4,6 +4,8 @@ import {main} from '../models';
 
 export function ApplyPlan():Promise<string>;
 
+export function CancelScanBloat():Promise<void>;
+
 export function CleanStep(arg1:string):Promise<string>;
 
 export function CreatePlan(arg1:Array<string>):Promise<main.PlanInfo>;
