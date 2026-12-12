@@ -3196,8 +3196,8 @@ json_escape() {
 # kaynağı tahmin edilir. Kaldırma ayrı modlarla ve yalnızca arayüzden yapılır;
 # kayıt biçimi: "ad|sürüm|mimari|bayt|elle|kaynak" (elle: 1/0).
 
-# paket_kaynaklari_hesapla: kurulu tüm paketlerin kaynağını tek apt-cache
-# koşusuyla hesaplar, PAKET_KAYNAK[<ad>] = yerel | resmi | harici:<konak>
+# paket_kaynaklari_hesapla: kurulu tüm paketlerin kaynağını paralel
+# apt-cache parçalarıyla hesaplar, PAKET_KAYNAK[<ad>] = yerel | resmi | harici:<konak>
 # biçiminde doldurur. Sınıflandırma awk içinde yapılır; paket başına süreç
 # çalıştırmak binlerce pakette dakikalar sürerdi. Çıktı LC_ALL=C ile İngilizce
 # alınır (yerel ayarı "Aday:" gibi etiketleri çevirir, ayrıştırmayı bozar).
@@ -3211,9 +3211,26 @@ paket_kaynaklari_hesapla() {
         [[ -n $ad0 ]] && tum+=("$ad0")
     done < <(dpkg-query -W -f='${Package}\n' 2>/dev/null)
     (( ${#tum[@]} > 0 )) || return 0
+    # apt-cache policy binlerce pakette ~10 sn sürer; 4 parçalı paralel koşu
+    # duvar saatini böler, çıktı dosyaları tek awk ile işlenir.
+    local gtmpd gparca gsayi gofset gidx gpid
+    local -a gdosyalar=() gpidler=()
+    gsayi=${#tum[@]}
+    gparca=$(( (gsayi + 3) / 4 ))
+    gtmpd=$(mktemp -d) || return 0
+    gofset=0; gidx=0
+    while (( gofset < gsayi )); do
+        ( LC_ALL=C apt-cache policy "${tum[@]:gofset:gparca}" > "$gtmpd/pol.$gidx" 2>/dev/null ) &
+        gpidler+=("$!")
+        gdosyalar+=("$gtmpd/pol.$gidx")
+        gofset=$((gofset + gparca)); gidx=$((gidx + 1))
+    done
+    for gpid in "${gpidler[@]}"; do
+        wait "$gpid" || true
+    done
     while IFS=$'\t' read -r ad sinif; do
         [[ -n $ad ]] && PAKET_KAYNAK[$ad]=$sinif
-    done < <(LC_ALL=C apt-cache policy "${tum[@]}" 2>/dev/null | awk '
+    done < <(awk '
         function flush() {
             if (pkg == "") return
             if (cand == "" || cand == "(none)") print pkg "\t" "yerel"
@@ -3245,7 +3262,8 @@ paket_kaynaklari_hesapla() {
             next
         }
         END { flush() }
-    ')
+    ' "${gdosyalar[@]}")
+    rm -rf "$gtmpd"
 }
 
 # flatpak boyutunu (örn. "45.2 MB") bayta çevirir; anlaşılmayan biçimde 0.
@@ -3279,10 +3297,26 @@ paketleri_topla() {
     APPIMAGE_LISTE=()
     local -A elle=()
     local ad surum mimari boyutkb kaynak bayt el
-    while IFS= read -r ad; do
-        [[ -n $ad ]] && elle[$ad]=1
-    done < <(apt-mark showmanual 2>/dev/null)
+    # apt-mark (~2 sn) policy hesabıyla çakışık arka planda çalışır.
+    local mark_gecici mark_pid
+    mark_gecici=$(mktemp) || mark_gecici=""
+    mark_pid=""
+    if [[ -n $mark_gecici ]]; then
+        ( apt-mark showmanual > "$mark_gecici" 2>/dev/null ) &
+        mark_pid=$!
+    fi
     paket_kaynaklari_hesapla
+    if [[ -n $mark_pid ]]; then
+        wait "$mark_pid" || true
+        while IFS= read -r ad; do
+            [[ -n $ad ]] && elle[$ad]=1
+        done < "$mark_gecici"
+        rm -f "$mark_gecici"
+    else
+        while IFS= read -r ad; do
+            [[ -n $ad ]] && elle[$ad]=1
+        done < <(apt-mark showmanual 2>/dev/null)
+    fi
     while IFS=$'\t' read -r ad surum mimari boyutkb durum; do
         [[ -n $ad && $durum == installed ]] || continue
         kaynak=${PAKET_KAYNAK[$ad]:-bilinmiyor}
@@ -3296,13 +3330,27 @@ paketleri_topla() {
             UCUNCU_LISTE+=("${ad}|${surum}|${mimari}|${bayt}|${el}|${kaynak}")
         fi
     done < <(dpkg-query -W -f='${Package}\t${Version}\t${Architecture}\t${Installed-Size}\t${db:Status-Status}\n' 2>/dev/null)
-    local rc_ad rc_surum rc_mimari rc_boyut
+    local rc_ad rc_surum rc_n rc_m rc_b
+    local -a rc_adlar=() rc_surumler=()
     while read -r rc_ad rc_surum; do
         [[ -n $rc_ad ]] || continue
-        rc_mimari=$(dpkg-query -W -f='${Architecture}' "$rc_ad" 2>/dev/null)
-        rc_boyut=$(dpkg-query -W -f='${Installed-Size}' "$rc_ad" 2>/dev/null)
-        RC_LISTE+=("${rc_ad}|${rc_surum}|${rc_mimari:-?}|$(( ${rc_boyut:-0} * 1024 ))|0|rc")
+        rc_adlar+=("$rc_ad"); rc_surumler+=("$rc_surum")
     done < <(dpkg -l 2>/dev/null | awk '$1 == "rc" && NF >= 3 {print $2, $3}')
+    if (( ${#rc_adlar[@]} > 0 )); then
+        # Mimari/boyut tek dpkg-query koşusuyla alınır (paket başına çağrı pahalı).
+        local -A rc_bilgi=()
+        while IFS=$'\t' read -r rc_n rc_m rc_b; do
+            [[ -n $rc_n ]] && rc_bilgi[$rc_n]="${rc_m}"$'\t'"${rc_b}"
+        done < <(dpkg-query -W -f='${Package}\t${Architecture}\t${Installed-Size}\n' "${rc_adlar[@]}" 2>/dev/null)
+        local idx
+        for idx in "${!rc_adlar[@]}"; do
+            rc_n=${rc_adlar[$idx]}
+            rc_m=${rc_bilgi[$rc_n]:-}
+            rc_b=${rc_m##*$'\t'}
+            rc_m=${rc_m%%$'\t'*}
+            RC_LISTE+=("${rc_n}|${rc_surumler[$idx]}|${rc_m:-?}|$(( ${rc_b:-0} * 1024 ))|0|rc")
+        done
+    fi
     if command -v snap >/dev/null 2>&1; then
         local snap_ad snap_surum _snap_rest
         while read -r snap_ad snap_surum _snap_rest; do

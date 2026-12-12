@@ -2610,6 +2610,7 @@ case $* in
         printf 'oldpkg\t1.0\tamd64\t42\tconfig-files\n'
         ;;
     *'${Package}\n'*) printf 'bash\nthirds\nlocalone\nmixed\noldpkg\n' ;;
+    *'${Architecture}'*'${Installed-Size}'*) printf 'oldpkg\tamd64\t42\n' ;;
     *'${Architecture}'*) echo amd64 ;;
     *'${Installed-Size}'*) echo 42 ;;
     *) echo "beklenmeyen dpkg-query çağrısı: $*" >&2; exit 1 ;;
