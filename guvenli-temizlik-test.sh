@@ -715,6 +715,27 @@ if grep -q 'sakli' "$HID_OUT"; then
 fi
 echo "PASS: gizli HOME altında tarama çalışıyor, gizli yollar dışlanıyor" >&2
 
+# Kontrol: HOME'un kendi yolunda node_modules bileşeni varsa tarama boş
+# dönmemeli; HOME altındaki node_modules ise yine dışlanmalı.
+NH="$TEST_HOME/node_modules/fakehome"
+mkdir -p "$NH/proj" "$NH/proj/node_modules/pkg" "$NH/venv"
+head -c 2048 /dev/zero > "$NH/proj/normal.bin"
+head -c 2048 /dev/zero > "$NH/proj/node_modules/pkg/dep.bin"
+head -c 2048 /dev/zero > "$NH/venv/sanal.bin"
+NM_OUT="$TEST_HOME/big-nodemodules.out"
+env HOME="$NH" MIN_FILE_BYTES=1024 BIG_LIST_LIMIT=15 \
+    "$SRC" --dry-run --sadece big >"$NM_OUT" 2>&1 || true
+listed=$(grep -c '^ *[0-9][0-9]*)' "$NM_OUT" 2>/dev/null || true)
+if [[ $listed -ne 1 ]]; then
+    echo "FAIL: node_modules'lu HOME altında $listed satır listelendi (1 bekleniyor)" >&2
+    exit 1
+fi
+if grep -qE 'dep\.bin|sanal\.bin' "$NM_OUT"; then
+    echo "FAIL: node_modules/venv dosyası listeye girdi" >&2
+    exit 1
+fi
+echo "PASS: node_modules HOME altında tarama çalışıyor, alt node_modules dışlanıyor" >&2
+
 # Kontrol: LOG_MAX_BYTES ortamdan ayarlanabilmeli (2048 bayt eşiği).
 : > "$LOG_PATH"
 printf 'ESKI-LOG-%s\n' "$(head -c 2100 /dev/zero | tr '\0' 'x')" >> "$LOG_PATH"

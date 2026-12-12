@@ -1247,10 +1247,6 @@ home_files() {
         done
     fi
     out=$(timeout "$SCAN_TIMEOUT" find "$HOME" -xdev -maxdepth "$SCAN_DEPTH" -type f \
-        -not -path "*/node_modules/*" \
-        -not -path "*/__pycache__/*" \
-        -not -path "*/.venv/*" \
-        -not -path "*/venv/*" \
         "${trash_exclude[@]}" \
         "${protected_exclude[@]}" \
         "${haric_exclude[@]}" \
@@ -1263,14 +1259,15 @@ home_files() {
     if (( rc == 124 )); then
         return 2
     fi
-    # Gizli yol dışlaması HOME'a göreli yapılır: mutlak yoldaki "*/.*" kalıbı,
-    # HOME'un kendisinin gizli bir bileşeni varsa (örn. ~/.cache/fakehome)
+    # Gizli yol ve node_modules/__pycache__/.venv/venv dışlamaları HOME'a
+    # göreli yapılır: mutlak yoldaki "*/..." kalıpları, HOME'un kendisinin
+    # böyle bir bileşeni varsa (örn. ~/.cache/fakehome, ~/node_modules/ev)
     # tüm sonuçları sessizce elerdi.
     if (( rc != 0 )); then
-        printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" -v home="$HOME" 'NF == 3 && $1 >= min { rel = substr($3, length(home) + 2); if (rel ~ /(^|\/)\.[^\/]/) next; print }'
+        printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" -v home="$HOME" 'NF == 3 && $1 >= min { rel = substr($3, length(home) + 2); if (rel ~ /(^|\/)\.[^\/]/) next; n = split(rel, parts, "/"); bad = 0; for (i = 1; i < n; i++) if (parts[i] == "node_modules" || parts[i] == "__pycache__" || parts[i] == ".venv" || parts[i] == "venv") bad = 1; if (bad) next; print }'
         return 3
     fi
-    printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" -v home="$HOME" 'NF == 3 && $1 >= min { rel = substr($3, length(home) + 2); if (rel ~ /(^|\/)\.[^\/]/) next; print }'
+    printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" -v home="$HOME" 'NF == 3 && $1 >= min { rel = substr($3, length(home) + 2); if (rel ~ /(^|\/)\.[^\/]/) next; n = split(rel, parts, "/"); bad = 0; for (i = 1; i < n; i++) if (parts[i] == "node_modules" || parts[i] == "__pycache__" || parts[i] == ".venv" || parts[i] == "venv") bad = 1; if (bad) next; print }'
 }
 
 snapshot_home_file() {
