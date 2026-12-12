@@ -827,6 +827,11 @@ type PackageItem struct {
 	SizeBytes int64  `json:"sizeBytes"`
 	Manual    bool   `json:"manual"`
 	Origin    string `json:"origin"`
+	// App/Latest are AppImage grouping fields: App is the base name shared
+	// by versions of the same app, Latest marks the newest version in the
+	// group. Empty/false for other kinds.
+	App    string `json:"app"`
+	Latest bool   `json:"latest"`
 }
 
 // PackageGroups mirrors the script's --paketler JSON report.

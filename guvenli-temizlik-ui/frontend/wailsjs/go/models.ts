@@ -263,6 +263,8 @@ export namespace main {
 	    sizeBytes: number;
 	    manual: boolean;
 	    origin: string;
+	    app: string;
+	    latest: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new PackageItem(source);
@@ -276,6 +278,8 @@ export namespace main {
 	        this.sizeBytes = source["sizeBytes"];
 	        this.manual = source["manual"];
 	        this.origin = source["origin"];
+	        this.app = source["app"];
+	        this.latest = source["latest"];
 	    }
 	}
 	export class PackageGroups {

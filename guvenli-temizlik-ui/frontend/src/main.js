@@ -156,6 +156,7 @@ const profileEl = document.getElementById("profile-card");
 const invRememberedEl = document.getElementById("inv-remembered");
 const logTabsEl = document.getElementById("log-tabs");
 const packagesEl = document.getElementById("packages-card");
+let pkgImageGroups = [];
 const catsSectionEl = document.getElementById("cats-section");
 const catNoteEl = document.getElementById("cat-note");
 const fsTextEl = document.getElementById("fs-text");
@@ -916,8 +917,28 @@ function renderPackages(groups) {
     pkgRow('apt', p.name, p.name + (p.manual ? ' ★' : ''), p.version, p.sizeBytes, p.origin)).join('');
   const appRows = (kind, list) => (list || []).map((p) =>
     pkgRow(kind, p.name, p.name, p.version, p.sizeBytes, p.origin)).join('');
-  const imageRows = (list) => (list || []).map((p) =>
-    pkgRow('appimage', p.name, p.name.split('/').pop(), '', p.sizeBytes, p.name)).join('');
+  const imageRows = (list) => {
+    const groups = new Map();
+    for (const p of list || []) {
+      const key = (p.app || p.name.split('/').pop().replace(/\.appimage$/i, '')).toLowerCase();
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
+    }
+    pkgImageGroups = [];
+    let html = '';
+    for (const members of groups.values()) {
+      const multi = members.length > 1;
+      if (multi) {
+        const gi = pkgImageGroups.length;
+        pkgImageGroups.push(members.filter((p) => !p.latest).map((p) => p.name));
+        html += `<div class="pkg-group-head">${escapeHTML(members[0].app || members[0].name.split('/').pop())} <span class="dim">(${members.length} sürüm)</span> <button type="button" class="btn-link pkg-old-plan" data-group="${gi}">Eski sürümleri plana ekle</button></div>`;
+      }
+      html += members.map((p) => pkgRow('appimage', p.name,
+        p.name.split('/').pop() + (multi && !p.latest ? ' · eski sürüm' : ''),
+        p.version && p.version !== '-' ? p.version : '', p.sizeBytes, p.name)).join('');
+    }
+    return html;
+  };
   const sections = [];
   const add = (label, html) => { if (html) sections.push({label, html}); };
   add(`Yerel .deb ${(groups.local || []).length}`, aptRows(groups.local));
@@ -945,6 +966,9 @@ function renderPackages(groups) {
       </div>
       <p class="card-note">★ elle kurulmuş (apt-mark). Kaynak sınıflandırması apt politika tablosundan tahmin edilir; kaldırma bağımlılıkları apt ile çözer, sudo isteyebilir.</p>
     </div>`;
+  packagesEl.querySelectorAll('.pkg-old-plan').forEach((btn) => {
+    btn.onclick = () => addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || []);
+  });
 }
 
 function pkgChecked(kind) {
@@ -1017,27 +1041,30 @@ packagesEl.addEventListener('click', async (e) => {
       showStatus('Kaldırma tamamlanamadı (günlüğe bakın).', 'error');
     }
   } else if (btn.id === 'btn-pkg-plan') {
-    const paths = pkgChecked('appimage');
-    if (paths.length === 0) { showStatus('Plana eklemek için AppImage seçin.', 'error'); return; }
-    setBusy(true);
-    currentPlan = null;
-    removeCard('planCard');
-    syncApply();
-    showStatus('Plan hazırlanıyor... hiçbir dosya silinmez', 'running');
-    try {
-      const plan = await CreatePlanFromPaths(paths);
-      if (plan.fileCount === 0) {
-        showStatus('Planda dosya yok; seçilen AppImage bulunamadı.', 'error');
-      } else {
-        renderPlan(plan);
-        activateTab('temizlik');
-        showStatus('Plan hazır. Uygulamak için “Uygula”ya basın.', 'success');
-      }
-    } catch (err) {
-      showStatus('Plan oluşturulamadı: ' + String(err), 'error');
-    } finally { setBusy(false); }
+    addAppImagesToPlan(pkgChecked('appimage'), 'Plana eklemek için AppImage seçin.');
   }
 });
+
+async function addAppImagesToPlan(paths, emptyMsg) {
+  if (!paths || paths.length === 0) { showStatus(emptyMsg || 'Plana eklemek için AppImage seçin.', 'error'); return; }
+  setBusy(true);
+  currentPlan = null;
+  removeCard('planCard');
+  syncApply();
+  showStatus('Plan hazırlanıyor... hiçbir dosya silinmez', 'running');
+  try {
+    const plan = await CreatePlanFromPaths(paths);
+    if (plan.fileCount === 0) {
+      showStatus('Planda dosya yok; seçilen AppImage bulunamadı.', 'error');
+    } else {
+      renderPlan(plan);
+      activateTab('temizlik');
+      showStatus('Plan hazır. Uygulamak için “Uygula”ya basın.', 'success');
+    }
+  } catch (err) {
+    showStatus('Plan oluşturulamadı: ' + String(err), 'error');
+  } finally { setBusy(false); }
+}
 
 function loadPackages() {
   ScanPackages().then(renderPackages).catch((err) => {

@@ -2603,7 +2603,8 @@ d = json.load(open(sys.argv[1], encoding="utf-8"))
 for k in ("local", "thirdParty", "residual", "snap", "flatpak", "appImage"):
     assert k in d and isinstance(d[k], list), k
     for item in d[k]:
-        assert set(item) == {"name", "version", "arch", "sizeBytes", "manual", "origin"}, item
+        assert {"name", "version", "arch", "sizeBytes", "manual", "origin"} <= set(item), item
+        assert isinstance(item["app"], str) and isinstance(item["latest"], bool), item
         assert isinstance(item["sizeBytes"], int) and item["sizeBytes"] >= 0
 PYEOF
 then
@@ -2703,6 +2704,17 @@ printf '#!/bin/sh\nexit 0\n' > "$PAKET_FIX_BIN/snap"
 printf '#!/bin/sh\nexit 0\n' > "$PAKET_FIX_BIN/flatpak"
 chmod +x "$PAKET_FIX_BIN/apt-cache" "$PAKET_FIX_BIN/dpkg-query" "$PAKET_FIX_BIN/apt-mark" \
     "$PAKET_FIX_BIN/dpkg" "$PAKET_FIX_BIN/snap" "$PAKET_FIX_BIN/flatpak"
+mkdir -p "$TEST_HOME/Apps1" "$TEST_HOME/Apps2" "$TEST_HOME/Apps3"
+printf 'x' > "$TEST_HOME/Apps1/ePubViewer-2.0-x86_64.AppImage"
+printf 'yy' > "$TEST_HOME/Apps1/ePubViewer-1.0-x86_64.AppImage"
+# Sürüm kuralı mtime'dan önce gelir: 1.0 dosya zamanı en yeni olsa bile
+# en yeni sürüm 2.0 sayılmalı.
+touch -d '2030-01-01' "$TEST_HOME/Apps1/ePubViewer-1.0-x86_64.AppImage"
+# Sürümsüz aynı adlı dosyalar: en yeni mtime kazanır.
+printf 'x' > "$TEST_HOME/Apps2/Same.AppImage"
+printf 'yy' > "$TEST_HOME/Apps3/Same.AppImage"
+touch -d '2030-01-01' "$TEST_HOME/Apps3/Same.AppImage"
+printf 'z' > "$TEST_HOME/Apps1/Solo-3.1.AppImage"
 PATH="$PAKET_FIX_BIN:$PATH" "$TEST_HOME/guvenli-temizlik.sh" --paketler --json "$PAKET_FIX_JSON" >"$PAKET_FIX_OUT" 2>&1 || {
     echo "FAIL: --paketler fikstür koşusu başarısız" >&2; exit 1; }
 if ! python3 - "$PAKET_FIX_JSON" <<'PYEOF'
@@ -2714,6 +2726,17 @@ assert [(x["name"], x["origin"]) for x in d["thirdParty"]] == [("thirds", "haric
 assert [x["name"] for x in d["residual"]] == ["oldpkg"], d["residual"]
 names = {x["name"] for g in d.values() if isinstance(g, list) for x in g}
 assert "mixed" not in names and "bash" not in names, names
+imgs = {x["name"].split("/")[-1]: x for x in d["appImage"]}
+assert imgs["ePubViewer-2.0-x86_64.AppImage"]["latest"] is True, imgs
+assert imgs["ePubViewer-1.0-x86_64.AppImage"]["latest"] is False, imgs
+assert imgs["ePubViewer-1.0-x86_64.AppImage"]["app"] == "ePubViewer", imgs
+assert imgs["ePubViewer-1.0-x86_64.AppImage"]["version"] == "1.0", imgs
+assert imgs["ePubViewer-2.0-x86_64.AppImage"]["version"] == "2.0", imgs
+sames = [x for x in d["appImage"] if x["app"] == "Same"]
+assert len(sames) == 2 and sum(x["latest"] for x in sames) == 1, sames
+assert [x for x in sames if x["latest"]][0]["name"].endswith("Apps3/Same.AppImage"), sames
+solo = imgs["Solo-3.1.AppImage"]
+assert solo["latest"] is True and solo["version"] == "3.1", solo
 PYEOF
 then
     echo "FAIL: --paketler sınıflandırması fikstürle uyuşmuyor" >&2; exit 1

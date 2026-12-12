@@ -3383,6 +3383,94 @@ paketleri_topla() {
         boyut2=$(stat -c %s -- "$yol" 2>/dev/null || echo 0)
         APPIMAGE_LISTE+=("${yol}|-|-|${boyut2}|0|AppImage")
     done < <(find "$HOME" -maxdepth 4 -type f \( -iname '*.AppImage' -o -iname '*.appimage' \) -print0 2>/dev/null)
+    # AppImage sürüm grupları: aynı taban adına sahip dosyalarda en yeni
+    # sürüm belirlenir (latest=1), diğerleri eski sürüm sayılır. Sürümlerin
+    # tamamı çözülebiliyorsa sıralama sürüm numarasına (sort -V), değilse
+    # dosya zamanına (mtime) göre yapılır; eşit sürümde yeni mtime kazanır.
+    # Kayıtlara 7. alan olarak taban adı, 8. alan olarak latest bayrağı
+    # eklenir; sürüm alanı da gerçek sürümle doldurulur.
+    if (( ${#APPIMAGE_LISTE[@]} > 0 )); then
+        local -A _ai_anahtar=() _ai_taban=() _ai_surum=() _ai_zaman=() _ai_sayi=() _ai_en=()
+        local _ai_kayit _ai_yol _ai_t _ai_s _ai_i _ai_g _ai_j _ai_best _ai_versiyonlu _ai_kazanan _ai_bayrak _ai_k
+        local _ai_a1 _ai_a3 _ai_a4 _ai_a5 _a6
+        _ai_i=0
+        for _ai_kayit in "${APPIMAGE_LISTE[@]}"; do
+            _ai_yol=${_ai_kayit%%|*}
+            IFS=$'\t' read -r _ai_t _ai_s <<<"$(appimage_meta "$_ai_yol")"
+            _ai_taban[$_ai_i]=$_ai_t
+            _ai_k=$(printf '%s' "$_ai_t" | LC_ALL=C tr 'A-Z' 'a-z')
+            _ai_anahtar[$_ai_i]=$_ai_k
+            _ai_surum[$_ai_i]=$_ai_s
+            _ai_zaman[$_ai_i]=$(stat -c %Y -- "$_ai_yol" 2>/dev/null || echo 0)
+            _ai_sayi[$_ai_k]=$(( ${_ai_sayi[$_ai_k]:-0} + 1 ))
+            _ai_i=$(( _ai_i + 1 ))
+        done
+        for _ai_g in "${!_ai_sayi[@]}"; do
+            (( ${_ai_sayi[$_ai_g]} > 1 )) || continue
+            _ai_best=-1
+            _ai_versiyonlu=1
+            for _ai_j in "${!_ai_anahtar[@]}"; do
+                if [[ ${_ai_anahtar[$_ai_j]} == "$_ai_g" && ${_ai_surum[$_ai_j]} == "-" ]]; then
+                    _ai_versiyonlu=0
+                fi
+            done
+            if (( _ai_versiyonlu )); then
+                _ai_kazanan=""
+                for _ai_j in "${!_ai_anahtar[@]}"; do
+                    [[ ${_ai_anahtar[$_ai_j]} == "$_ai_g" ]] || continue
+                    _ai_kazanan="${_ai_surum[$_ai_j]}"$'\n'"${_ai_kazanan}"
+                done
+                _ai_kazanan=$(printf '%s' "$_ai_kazanan" | sort -V | tail -1)
+            fi
+            for _ai_j in "${!_ai_anahtar[@]}"; do
+                [[ ${_ai_anahtar[$_ai_j]} == "$_ai_g" ]] || continue
+                if (( _ai_versiyonlu )) && [[ ${_ai_surum[$_ai_j]} != "$_ai_kazanan" ]]; then
+                    continue
+                fi
+                if (( _ai_best < 0 )); then
+                    _ai_best=$_ai_j
+                elif (( ${_ai_zaman[$_ai_j]} > ${_ai_zaman[$_ai_best]} )); then
+                    _ai_best=$_ai_j
+                fi
+            done
+            (( _ai_best >= 0 )) && _ai_en[$_ai_g]=$_ai_best
+        done
+        _ai_i=0
+        for _ai_kayit in "${APPIMAGE_LISTE[@]}"; do
+            _ai_bayrak=1
+            if (( ${_ai_sayi[${_ai_anahtar[$_ai_i]}]} > 1 )) && [[ ${_ai_en[${_ai_anahtar[$_ai_i]}]:-} != "$_ai_i" ]]; then
+                _ai_bayrak=0
+            fi
+            IFS='|' read -r _ai_a1 _ _ai_a3 _ai_a4 _ai_a5 _a6 <<<"$_ai_kayit"
+            APPIMAGE_LISTE[$_ai_i]="${_ai_a1}|${_ai_surum[$_ai_i]}|${_ai_a3}|${_ai_a4}|${_ai_a5}|${_a6}|${_ai_taban[$_ai_i]}|${_ai_bayrak}"
+            _ai_i=$(( _ai_i + 1 ))
+        done
+    fi
+}
+
+# appimage_meta <yol>: "<taban>\t<surum>" yazar. Taban, .AppImage uzantısı
+# ve varsa mimari eki (örn. -x86_64) atılmış dosya adıdır; sürüm, sondaki
+# -<sayı...> / _<sayı...> parçasıdır (yoksa "-").
+appimage_meta() {
+    local ad=${1##*/} taban surum="-"
+    # Uzantı karşılaştırması LC_ALL=C ile yapılır: tr_TR locale'inde
+    # I→ı eşlemesi "AppImage"daki I'yı bozar, desen tutmaz.
+    if [[ $(printf '%s' "${ad##*.}" | LC_ALL=C tr 'A-Z' 'a-z') == "appimage" ]]; then
+        ad=${ad%.*}
+    fi
+    ad=${ad%-x86_64}
+    ad=${ad%-amd64}
+    ad=${ad%-aarch64}
+    ad=${ad%-arm64}
+    ad=${ad%-i386}
+    ad=${ad%-i686}
+    ad=${ad%-x64}
+    taban=$ad
+    if [[ $ad =~ ^(.*)[-_][vV]?([0-9]+(\.[0-9]+)*)$ ]]; then
+        taban=${BASH_REMATCH[1]}
+        surum=${BASH_REMATCH[2]}
+    fi
+    printf '%s\t%s\n' "$taban" "$surum"
 }
 
 paket_grup_yaz() {
@@ -3390,23 +3478,27 @@ paket_grup_yaz() {
     shift
     echo
     printf '%s: %s kayıt\n' "$baslik" "$#"
-    local kayit ad surum mimari bayt el kaynak
+    local kayit ad surum mimari bayt el kaynak taban bayrak
     for kayit in "$@"; do
-        IFS='|' read -r ad surum mimari bayt el kaynak <<<"$kayit"
+        IFS='|' read -r ad surum mimari bayt el kaynak taban bayrak <<<"$kayit"
+        [[ $bayrak == 0 ]] && kaynak="eski sürüm (grup: $taban)"
         printf '  %-28s %-24s %10s  %s\n' "$ad" "$surum" "$(human_bytes "$bayt")" "$kaynak"
     done
 }
 
 paket_json_grup() {
-    local ilk=1 kayit ad surum mimari bayt el kaynak manuel
+    local ilk=1 kayit ad surum mimari bayt el kaynak taban bayrak manuel latest
     for kayit in "$@"; do
-        IFS='|' read -r ad surum mimari bayt el kaynak <<<"$kayit"
+        IFS='|' read -r ad surum mimari bayt el kaynak taban bayrak <<<"$kayit"
         manuel=false
         [[ $el == 1 ]] && manuel=true
+        latest=false
+        [[ $bayrak == 1 ]] && latest=true
         (( ilk )) || printf ','
         ilk=0
-        printf '\n    {"name": "%s", "version": "%s", "arch": "%s", "sizeBytes": %s, "manual": %s, "origin": "%s"}' \
-            "$(json_escape "$ad")" "$(json_escape "$surum")" "$(json_escape "$mimari")" "$bayt" "$manuel" "$(json_escape "$kaynak")"
+        printf '\n    {"name": "%s", "version": "%s", "arch": "%s", "sizeBytes": %s, "manual": %s, "origin": "%s", "app": "%s", "latest": %s}' \
+            "$(json_escape "$ad")" "$(json_escape "$surum")" "$(json_escape "$mimari")" "$bayt" "$manuel" "$(json_escape "$kaynak")" \
+            "$(json_escape "$taban")" "$latest"
     done
 }
 
