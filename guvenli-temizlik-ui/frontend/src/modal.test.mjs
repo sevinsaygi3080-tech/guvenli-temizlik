@@ -1,0 +1,100 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {JSDOM} from "jsdom";
+
+import {mountConfirmModal} from "./modal.mjs";
+
+// Ana şablondaki #modal yapısının aynası (main.js içindeki HTML ile aynı
+// kimlikler ve düğme başlıkları).
+const MODAL_HTML = `
+  <div class="modal" id="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title">Temizliği uygula?</h2>
+      <p>Plandaki dosyalar kalıcı olarak silinecek. Bu işlem geri alınamaz.</p>
+      <ul class="modal-list" id="modal-list"><li>plan satırı</li></ul>
+      <p class="modal-warning">Her yol silinmeden hemen önce yeniden doğrulanır.</p>
+      <div class="modal-actions">
+        <button id="btn-cancel-apply" class="btn secondary">Vazgeç</button>
+        <button id="btn-confirm-apply" class="btn danger ready">Onayla ve uygula</button>
+      </div>
+    </div>
+  </div>`;
+
+function setup() {
+  const dom = new JSDOM(`<!doctype html><html><body>${MODAL_HTML}</body></html>`);
+  const doc = dom.window.document;
+  return {
+    doc,
+    modal: mountConfirmModal(doc),
+    modalEl: doc.getElementById("modal"),
+    titleEl: doc.getElementById("modal-title"),
+    listEl: doc.getElementById("modal-list"),
+    confirmBtn: doc.getElementById("btn-confirm-apply"),
+    cancelBtn: doc.getElementById("btn-cancel-apply"),
+  };
+}
+
+const OPTS = {
+  title: "Temizlik adımını çalıştır?",
+  description: "adım gerçekten çalıştırılsın mı?",
+  warning: "Önce dry-run gösterildi.",
+  lines: ["Konum: /x", "Ölçülen: 1 B"],
+  confirmText: "Çalıştır",
+};
+
+test("onay düğmesi true çözer, modalı kapatır ve önceki durumu geri yükler", async () => {
+  const {modal, modalEl, titleEl, listEl, confirmBtn, cancelBtn} = setup();
+  const planConfirm = () => "plan";
+  const planCancel = () => "vazgeç";
+  confirmBtn.onclick = planConfirm;
+  cancelBtn.onclick = planCancel;
+  const p = modal.confirm(OPTS);
+  assert.equal(modalEl.hidden, false);
+  assert.equal(titleEl.textContent, OPTS.title);
+  assert.equal(confirmBtn.textContent, "Çalıştır");
+  assert.equal(listEl.innerHTML, "<li>Konum: /x</li><li>Ölçülen: 1 B</li>");
+  confirmBtn.click();
+  assert.equal(await p, true);
+  assert.equal(modalEl.hidden, true);
+  // Geri yükleme: plan modalının metinleri ve işleyicileri aynen döner.
+  assert.equal(titleEl.textContent, "Temizliği uygula?");
+  assert.equal(listEl.innerHTML, "<li>plan satırı</li>");
+  assert.equal(confirmBtn.textContent, "Onayla ve uygula");
+  assert.equal(confirmBtn.onclick, planConfirm);
+  assert.equal(cancelBtn.onclick, planCancel);
+});
+
+test("vazgeç düğmesi false çözer", async () => {
+  const {modal, modalEl, cancelBtn} = setup();
+  const p = modal.confirm(OPTS);
+  cancelBtn.click();
+  assert.equal(await p, false);
+  assert.equal(modalEl.hidden, true);
+});
+
+test("Escape bekleyen onayı false ile çözer; bekleyen yoksa false döner", async () => {
+  const {modal, modalEl} = setup();
+  assert.equal(modal.handleEscape(), false);
+  const p = modal.confirm(OPTS);
+  assert.equal(modal.handleEscape(), true);
+  assert.equal(await p, false);
+  assert.equal(modalEl.hidden, true);
+  assert.equal(modal.handleEscape(), false);
+});
+
+test("satırlar HTML olarak değil metin olarak basılır", async () => {
+  const {modal, listEl, cancelBtn} = setup();
+  const p = modal.confirm({...OPTS, lines: ["<b>kalın</b>"]});
+  assert.equal(listEl.querySelector("b"), null);
+  assert.match(listEl.innerHTML, /&lt;b&gt;kalın&lt;\/b&gt;/);
+  cancelBtn.click();
+  assert.equal(await p, false);
+});
+
+test("onay düğmesi odaklanır", async () => {
+  const {doc, modal, confirmBtn, cancelBtn} = setup();
+  const p = modal.confirm(OPTS);
+  assert.equal(doc.activeElement, confirmBtn);
+  cancelBtn.click();
+  assert.equal(await p, false);
+});

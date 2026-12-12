@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta } from "./scan-format.mjs";
+import { barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta } from "./scan-format.mjs";
 
 test("ölçülemeyen konum 'ölçülemedi' yazar", () => {
   const denied = {
@@ -113,4 +113,9 @@ test("eğilim: yetersiz ya da değişimsiz seride null", () => {
   assert.equal(trendDelta([100, 100]), null);
   assert.equal(trendDelta(null), null);
   assert.equal(trendDelta("x"), null);
+});
+
+test("escapeHTML özel karakterleri kaçırır", () => {
+  assert.equal(escapeHTML(`<a href="x">'&'`), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;");
+  assert.equal(escapeHTML(42), "42");
 });

@@ -3,7 +3,8 @@ import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DryRunCleanup,
   ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
-import {barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
+import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
+import {mountConfirmModal} from './modal.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
@@ -177,6 +178,7 @@ const btnClear = document.getElementById("btn-clear");
 const btnCopy = document.getElementById("btn-copy");
 const btnConfirmApply = document.getElementById("btn-confirm-apply");
 const btnCancelApply = document.getElementById("btn-cancel-apply");
+const confirmModal = mountConfirmModal(document);
 
 let availableSteps = [];
 let availableCategories = [];
@@ -281,15 +283,6 @@ function getSelectedCategories() {
 
 // Paths and labels come from the filesystem/backend, so they are escaped
 // before going into innerHTML.
-function escapeHTML(text) {
-  return String(text).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  }[c]));
-}
 
 function showStatus(text, kind = "") {
   statusTextEl.innerText = text;
@@ -687,12 +680,7 @@ btnConfirmApply.onclick = async () => {
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !modalEl.hidden && !busy) {
-    if (pendingModalResolve) {
-      const resolve = pendingModalResolve;
-      if (modalRestore) modalRestore();
-      modalEl.hidden = true;
-      resolve(false);
-    } else {
+    if (!confirmModal.handleEscape()) {
       closeConfirm();
     }
   }
@@ -806,42 +794,6 @@ function renderScan(scan) {
 
 // Generic one-shot confirmation on the shared #modal (plan apply uses the
 // same dialog with its own handlers; originals are restored afterwards).
-let pendingModalResolve = null;
-let modalRestore = null;
-function confirmWithModal({title, description, warning, lines, confirmText}) {
-  return new Promise((resolve) => {
-    const titleEl = document.getElementById('modal-title');
-    const descEl = modalEl.querySelector('.modal-card > p');
-    const warnEl = modalEl.querySelector('.modal-warning');
-    const saved = {
-      title: titleEl.textContent, desc: descEl.textContent, warn: warnEl.textContent,
-      list: modalListEl.innerHTML, confirm: btnConfirmApply.textContent,
-      onConfirm: btnConfirmApply.onclick, onCancel: btnCancelApply.onclick,
-    };
-    const restore = () => {
-      titleEl.textContent = saved.title;
-      descEl.textContent = saved.desc;
-      warnEl.textContent = saved.warn;
-      modalListEl.innerHTML = saved.list;
-      btnConfirmApply.textContent = saved.confirm;
-      btnConfirmApply.onclick = saved.onConfirm;
-      btnCancelApply.onclick = saved.onCancel;
-      modalRestore = null;
-      pendingModalResolve = null;
-    };
-    modalRestore = restore;
-    pendingModalResolve = resolve;
-    titleEl.textContent = title;
-    descEl.textContent = description;
-    warnEl.textContent = warning;
-    modalListEl.innerHTML = lines.map((l) => `<li>${escapeHTML(l)}</li>`).join("");
-    btnConfirmApply.textContent = confirmText;
-    btnConfirmApply.onclick = () => { restore(); modalEl.hidden = true; resolve(true); };
-    btnCancelApply.onclick = () => { restore(); modalEl.hidden = true; resolve(false); };
-    modalEl.hidden = false;
-    btnConfirmApply.focus();
-  });
-}
 
 // Runs a single scan spot's cleanup: dry-run first (read-only preview), then — only
 // after the user confirms — the real step. System steps only; file steps go
@@ -866,7 +818,7 @@ async function runSpotClean(spot) {
   if (!dryRunOk) return;
 
   // Ask before doing anything destructive. The dry-run above is the preview.
-  const ok = await confirmWithModal({
+  const ok = await confirmModal.confirm({
     title: "Temizlik adımını çalıştır?",
     description: `"${spot.step}" adımı gerçekten çalıştırılsın mı? Bu işlem geri alınamaz.`,
     warning: "Önce dry-run çıktısı gösterildi; gerçek çalıştırmada adım kendi güvenlik kontrollerini yapar.",

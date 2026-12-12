@@ -9,6 +9,7 @@
     "test": "node --test src/*.test.mjs"
   },
   "devDependencies": {
+    "jsdom": "^26.1.0",
     "vite": "^3.0.7"
   }
 }

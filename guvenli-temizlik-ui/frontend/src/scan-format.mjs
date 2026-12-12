@@ -52,6 +52,16 @@ export function trendDelta(values) {
   return { first, last, delta: last - first, points: nums.length };
 }
 
+export function escapeHTML(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[c]));
+}
+
 // Çubuk genişliği yüzdesi: değere göre ölçekler, 0–100 aralığında tutar;
 // görünürlük için pozitif en küçük değer %3 çizilir.
 export function barPercent(value, max) {
