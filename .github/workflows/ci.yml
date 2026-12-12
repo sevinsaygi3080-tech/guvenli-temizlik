@@ -22,8 +22,16 @@ jobs:
         env:
           GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU: "1"
         run: bash guvenli-temizlik-test.sh
+      - name: Build frontend (for Go embed)
+        working-directory: guvenli-temizlik-ui/frontend
+        run: |
+          npm install
+          npm run build
       - name: Go tests (UI)
         run: cd guvenli-temizlik-ui && go test .
+      - name: Frontend unit tests
+        working-directory: guvenli-temizlik-ui/frontend
+        run: node --test src/scan-format.test.mjs
       - name: Wails build (UI)
         run: cd guvenli-temizlik-ui && export PATH=$PATH:$(go env GOPATH)/bin && wails build -tags webkit2_41
       - name: Run docker fixture tests
