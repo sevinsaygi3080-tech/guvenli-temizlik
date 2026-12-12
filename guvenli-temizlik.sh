@@ -4,7 +4,16 @@ set -Eeuo pipefail
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
 
-SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# Dizini salt bash ile bul: dirname kısıtlı PATH'te (örn. sudo yokluğu
+# sınaması) olmayabilir; cd "" ise bash sürümüne göre ölür ya da HOME'a gider.
+_script_path="${BASH_SOURCE[0]}"
+case $_script_path in
+    */*) _script_dir="${_script_path%/*}" ;;
+    *) _script_dir="." ;;
+esac
+[[ -n $_script_dir ]] || _script_dir="/"
+SCRIPT_DIR=$(cd -- "$_script_dir" && pwd -P)
+unset _script_path _script_dir
 SAFE_DELETE_HELPER="$SCRIPT_DIR/guvenli-temizlik-safe-delete.py"
 ENVANTER_HELPER="$SCRIPT_DIR/guvenli-temizlik-envanter.py"
 

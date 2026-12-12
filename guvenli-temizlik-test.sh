@@ -543,7 +543,7 @@ echo "PASS: HOME boş ya da kök dizinken betik duruyor" >&2
 # mesajla başarısız olmalı ve betik sıfır olmayan kodla çıkmalı.
 SUDO_STUB="$TEST_HOME/nosudo-bin"
 mkdir -p "$SUDO_STUB"
-for cmd in bash cut awk date mkdir cat df; do
+for cmd in bash cut awk date mkdir cat df dirname; do
     real_bin=$(command -v "$cmd" 2>/dev/null) || continue
     ln -sf "$real_bin" "$SUDO_STUB/$cmd"
 done
