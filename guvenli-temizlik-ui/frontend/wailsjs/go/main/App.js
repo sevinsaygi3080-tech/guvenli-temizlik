@@ -94,6 +94,10 @@ export function ScanPackages() {
   return window['go']['main']['App']['ScanPackages']();
 }
 
+export function ScheduledTasks() {
+  return window['go']['main']['App']['ScheduledTasks']();
+}
+
 export function SystemProfile() {
   return window['go']['main']['App']['SystemProfile']();
 }

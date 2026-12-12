@@ -480,6 +480,74 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class ScheduledTask {
+	    id: string;
+	    label: string;
+	    timerInstalled: boolean;
+	    serviceInstalled: boolean;
+	    enabled: boolean;
+	    active: boolean;
+	    serviceActive: boolean;
+	    result: string;
+	    exitStatus: number;
+	    startTimestamp: string;
+	    exitTimestamp: string;
+	    nextElapseTimestamp: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ScheduledTask(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.timerInstalled = source["timerInstalled"];
+	        this.serviceInstalled = source["serviceInstalled"];
+	        this.enabled = source["enabled"];
+	        this.active = source["active"];
+	        this.serviceActive = source["serviceActive"];
+	        this.result = source["result"];
+	        this.exitStatus = source["exitStatus"];
+	        this.startTimestamp = source["startTimestamp"];
+	        this.exitTimestamp = source["exitTimestamp"];
+	        this.nextElapseTimestamp = source["nextElapseTimestamp"];
+	    }
+	}
+	export class ScheduledTasks {
+	    available: boolean;
+	    message: string;
+	    tasks: ScheduledTask[];
+
+	    static createFrom(source: any = {}) {
+	        return new ScheduledTasks(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.message = source["message"];
+	        this.tasks = this.convertValues(source["tasks"], ScheduledTask);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class StepInfo {
 	    id: string;
 	    label: string;

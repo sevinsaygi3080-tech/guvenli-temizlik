@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // DiskInfo is one mounted filesystem's capacity from statfs.
@@ -31,6 +34,142 @@ type SystemProfile struct {
 	RAMAvailableBytes int64      `json:"ramAvailableBytes"`
 	HomePath          string     `json:"homePath"`
 	Disks             []DiskInfo `json:"disks"`
+}
+
+// ScheduledTask reports the read-only user systemd timer/service status.
+// A missing systemd user manager is reported in Available instead of as an error.
+type ScheduledTask struct {
+	ID                  string `json:"id"`
+	Label               string `json:"label"`
+	TimerInstalled      bool   `json:"timerInstalled"`
+	ServiceInstalled    bool   `json:"serviceInstalled"`
+	Enabled             bool   `json:"enabled"`
+	Active              bool   `json:"active"`
+	ServiceActive       bool   `json:"serviceActive"`
+	Result              string `json:"result"`
+	ExitStatus          int    `json:"exitStatus"`
+	StartTimestamp      string `json:"startTimestamp"`
+	ExitTimestamp       string `json:"exitTimestamp"`
+	NextElapseTimestamp string `json:"nextElapseTimestamp"`
+}
+
+type ScheduledTasks struct {
+	Available bool            `json:"available"`
+	Message   string          `json:"message"`
+	Tasks     []ScheduledTask `json:"tasks"`
+}
+
+type systemdUnitProperties struct {
+	id             string
+	loadState      string
+	activeState    string
+	unitFileState  string
+	result         string
+	execMainStatus int
+	startTimestamp string
+	exitTimestamp  string
+	nextElapse     string
+}
+
+func parseSystemdShow(text string) systemdUnitProperties {
+	var props systemdUnitProperties
+	for _, line := range strings.Split(text, "\n") {
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		switch key {
+		case "Id":
+			props.id = value
+		case "LoadState":
+			props.loadState = value
+		case "ActiveState":
+			props.activeState = value
+		case "UnitFileState":
+			props.unitFileState = value
+		case "Result":
+			props.result = value
+		case "ExecMainStatus":
+			props.execMainStatus, _ = strconv.Atoi(value)
+		case "ExecMainStartTimestamp":
+			props.startTimestamp = value
+		case "ExecMainExitTimestamp":
+			props.exitTimestamp = value
+		case "NextElapseUSecRealtime":
+			props.nextElapse = value
+		}
+	}
+	return props
+}
+
+var scheduledTaskDefinitions = []struct {
+	id, label string
+}{
+	{"cop-kutusu", "Çöp kutusu temizliği"},
+	{"envanter", "Akıllı envanter"},
+	{"haftalik-temizlik", "Haftalık düşük riskli temizlik"},
+	{"kesif", "Zamanlanmış keşif"},
+}
+
+// scheduledTasksFromShow turns systemctl's blank-line-separated unit records
+// into the small, stable shape used by the UI.
+func scheduledTasksFromShow(output string) []ScheduledTask {
+	unitProps := map[string]systemdUnitProperties{}
+	for _, block := range strings.Split(strings.TrimSpace(output), "\n\n") {
+		props := parseSystemdShow(block)
+		if props.id != "" {
+			unitProps[props.id] = props
+		}
+	}
+
+	tasks := make([]ScheduledTask, 0, len(scheduledTaskDefinitions))
+	for _, def := range scheduledTaskDefinitions {
+		base := "guvenli-temizlik-" + def.id
+		timer := unitProps[base+".timer"]
+		service := unitProps[base+".service"]
+		tasks = append(tasks, ScheduledTask{
+			ID: def.id, Label: def.label,
+			TimerInstalled:      timer.loadState != "" && timer.loadState != "not-found",
+			ServiceInstalled:    service.loadState != "" && service.loadState != "not-found",
+			Enabled:             timer.unitFileState == "enabled" || timer.unitFileState == "enabled-runtime" || timer.unitFileState == "linked" || timer.unitFileState == "linked-runtime",
+			Active:              timer.activeState == "active",
+			ServiceActive:       service.activeState == "active",
+			Result:              service.result,
+			ExitStatus:          service.execMainStatus,
+			StartTimestamp:      service.startTimestamp,
+			ExitTimestamp:       service.exitTimestamp,
+			NextElapseTimestamp: timer.nextElapse,
+		})
+	}
+	return tasks
+}
+
+// ScheduledTasks reads user timer and service metadata in one bounded,
+// read-only systemctl call. It never starts, enables, disables, or edits units.
+func (a *App) ScheduledTasks() ScheduledTasks {
+	if runtime.GOOS != "linux" {
+		return ScheduledTasks{Message: "Zamanlanmış görevler yalnızca Linux systemd ortamında izlenebilir."}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	args := []string{"--user", "show", "--no-pager"}
+	for _, property := range []string{"Id", "LoadState", "ActiveState", "UnitFileState", "Result", "ExecMainStatus", "ExecMainStartTimestamp", "ExecMainExitTimestamp", "NextElapseUSecRealtime"} {
+		args = append(args, "-p", property)
+	}
+	for _, task := range scheduledTaskDefinitions {
+		base := "guvenli-temizlik-" + task.id
+		args = append(args, base+".timer", base+".service")
+	}
+	output, err := exec.CommandContext(ctx, "systemctl", args...).CombinedOutput()
+	if err != nil {
+		message := strings.TrimSpace(string(output))
+		if message == "" {
+			message = err.Error()
+		}
+		return ScheduledTasks{Message: "systemd --user erişilemiyor: " + message}
+	}
+	return ScheduledTasks{Available: true, Tasks: scheduledTasksFromShow(string(output))}
 }
 
 // parseOSRelease extracts PRETTY_NAME from /etc/os-release content.

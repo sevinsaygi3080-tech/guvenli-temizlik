@@ -2,11 +2,12 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DryRunCleanup,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile} from '../wailsjs/go/main/App';
 import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
 import {isBusyError} from './operation-status.mjs';
+import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
@@ -89,6 +90,7 @@ document.querySelector('#app').innerHTML = `
           <span class="note">çalışan sistemin kimliği — anlık ölçüm, hiçbir şeyi değiştirmez</span>
         </div>
         <div id="profile-card"><div class="result-empty">Sistem profili yükleniyor…</div></div>
+        <div id="scheduled-tasks-card"><div class="result-empty">Zamanlanmış görevler yükleniyor…</div></div>
         <div id="kesif-ayar-card"><div class="result-empty">Keşif eşikleri yükleniyor…</div></div>
       </section>
       <section>
@@ -157,6 +159,7 @@ const invResultsEl = document.getElementById("results-envanter");
 const scanResultsEl = document.getElementById("results-tarama");
 const TAB_RESULTS = {temizlik: resultsEl, envanter: invResultsEl, tarama: scanResultsEl};
 const profileEl = document.getElementById("profile-card");
+const scheduledTasksEl = document.getElementById("scheduled-tasks-card");
 const kesifAyarEl = document.getElementById("kesif-ayar-card");
 const invRememberedEl = document.getElementById("inv-remembered");
 const logTabsEl = document.getElementById("log-tabs");
@@ -221,6 +224,7 @@ GetCategories()
     console.error(err);
   });
 loadProfile();
+loadScheduledTasks();
 loadKesifAyarlar();
 LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
 
@@ -1119,6 +1123,16 @@ function renderProfile(p) {
 function loadProfile() {
   SystemProfile().then(renderProfile).catch(() => {
     profileEl.innerHTML = '<div class="result-empty">Sistem profili okunamadı.</div>';
+  });
+}
+
+function loadScheduledTasks() {
+  ScheduledTasks().then((data) => {
+    scheduledTasksEl.innerHTML = renderScheduledTasks(data);
+    document.getElementById('scheduled-task-refresh')?.addEventListener('click', loadScheduledTasks);
+  }).catch((err) => {
+    console.error(err);
+    scheduledTasksEl.innerHTML = '<div class="result-empty">Zamanlanmış görev bilgisi alınamadı.</div>';
   });
 }
 

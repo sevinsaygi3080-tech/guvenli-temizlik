@@ -48,4 +48,6 @@ export function ScanInventory():Promise<main.InventoryInfo>;
 
 export function ScanPackages():Promise<main.PackageGroups>;
 
+export function ScheduledTasks():Promise<main.ScheduledTasks>;
+
 export function SystemProfile():Promise<main.SystemProfile>;

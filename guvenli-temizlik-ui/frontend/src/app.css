@@ -1016,3 +1016,14 @@
 .ayar-grid input {
   width: 140px;
 }
+
+.scheduled-refresh { margin-left: auto; padding: 5px 10px; font-size: 0.7rem; }
+.scheduled-task-row { border-top: 1px solid #24354f; padding: 10px 0; }
+.scheduled-task-title { font-weight: 650; margin-bottom: 6px; }
+.scheduled-task-details { display: flex; align-items: center; gap: 7px 14px; flex-wrap: wrap; font-size: 0.72rem; color: #94a3b8; }
+.scheduled-task-details b { color: #cbd5e1; font-weight: 500; }
+.scheduled-state { border: 1px solid #2b3f5c; border-radius: 6px; padding: 3px 7px; }
+.scheduled-success { color: #86efac; border-color: #166534; }
+.scheduled-failed { color: #fca5a5; border-color: #991b1b; }
+.scheduled-running { color: #93c5fd; border-color: #1d4ed8; }
+.scheduled-muted { color: #94a3b8; }
