@@ -37,6 +37,7 @@ type App struct {
 
 	scanMu     sync.Mutex
 	scanCancel context.CancelFunc
+	invCancel  context.CancelFunc
 }
 
 // NewApp creates a new App application struct
@@ -165,7 +166,7 @@ func (a *App) runScriptContext(ctx context.Context, args ...string) (string, err
 	outStr := strings.TrimSpace(string(output))
 	if err != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {
-			return outStr, fmt.Errorf("tarama iptal edildi\n\n%s", outStr)
+			return outStr, fmt.Errorf("işlem iptal edildi\n\n%s", outStr)
 		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return outStr, fmt.Errorf("betik zaman aşımına uğradı\n\n%s", outStr)
@@ -671,6 +672,22 @@ func (a *App) CancelScanBloat() {
 	}
 }
 
+func (a *App) setInvCancel(fn context.CancelFunc) {
+	a.scanMu.Lock()
+	a.invCancel = fn
+	a.scanMu.Unlock()
+}
+
+// CancelScanInventory aborts a running inventory scan, if any.
+func (a *App) CancelScanInventory() {
+	a.scanMu.Lock()
+	fn := a.invCancel
+	a.scanMu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
 // kesifCacheFile stores the previous scan in the state directory so the UI
 // can show how much each spot grew or shrank since the last scan.
 const kesifCacheFile = "kesif-son.json"
@@ -832,7 +849,11 @@ func (a *App) ScanInventory() (InventoryInfo, error) {
 	tmp.Close()
 	defer os.Remove(reportPath)
 
-	out, err := a.runScript("--envanter", "--json", reportPath)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	a.setInvCancel(cancel)
+	defer a.setInvCancel(nil)
+	out, err := a.runScriptContext(ctx, "--envanter", "--json", reportPath)
 	if err != nil {
 		return InventoryInfo{Output: out}, err
 	}

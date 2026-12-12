@@ -10,6 +10,10 @@ export function CancelScanBloat() {
   return window['go']['main']['App']['CancelScanBloat']();
 }
 
+export function CancelScanInventory() {
+  return window['go']['main']['App']['CancelScanInventory']();
+}
+
 export function CleanStep(arg1) {
   return window['go']['main']['App']['CleanStep'](arg1);
 }

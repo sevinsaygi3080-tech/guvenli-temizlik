@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
-        run: sudo apt-get update && sudo apt-get install -y python3 shellcheck libwebkit2gtk-4.1-dev libgtk-3-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y python3 shellcheck libwebkit2gtk-4.1-dev libgtk-3-dev pkg-config xvfb
       - name: Shellcheck (tests)
         run: |
           shellcheck -s bash -S warning guvenli-temizlik-test.sh
@@ -36,6 +36,17 @@ jobs:
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.0
       - name: Wails build (UI)
         run: cd guvenli-temizlik-ui && export PATH=$PATH:$(go env GOPATH)/bin && wails build -tags webkit2_41
+      - name: UI smoke (headless launch)
+        run: |
+          BIN=guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui
+          test -x "$BIN"
+          set +e
+          WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 timeout 25 xvfb-run -a "$BIN" > /tmp/ui-smoke.log 2>&1
+          rc=$?
+          cat /tmp/ui-smoke.log
+          if grep -qi panic /tmp/ui-smoke.log; then echo 'arayüz panikle düştü'; exit 1; fi
+          if [ "$rc" -ne 124 ]; then echo "arayüz erken sonlandı (rc=$rc)"; exit 1; fi
+          echo 'smoke OK: arayüz 25 sn ayakta kaldı'
       - name: Run docker fixture tests
         run: bash guvenli-temizlik-docker-test.sh
       - name: Python tests

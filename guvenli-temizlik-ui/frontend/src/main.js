@@ -1,7 +1,8 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
+import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DryRunCleanup,
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
 import {barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText} from './scan-format.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
@@ -103,6 +104,7 @@ document.querySelector('#app').innerHTML = `
         <button id="btn-scan" class="btn secondary">Sistem Tara</button>
         <button id="btn-scan-cancel" class="btn secondary" hidden>İptal</button>
         <button id="btn-inventory" class="btn secondary">Envanter</button>
+        <button id="btn-inventory-cancel" class="btn secondary" hidden>İptal</button>
       </div>
       <div class="spacer"></div>
       <span class="apply-note" id="apply-note">Uygula için önce plan oluşturun</span>
@@ -169,6 +171,7 @@ const btnDryRun = document.getElementById("btn-dryrun");
 const btnScan = document.getElementById("btn-scan");
 const btnScanCancel = document.getElementById("btn-scan-cancel");
 const btnInventory = document.getElementById("btn-inventory");
+const btnInventoryCancel = document.getElementById("btn-inventory-cancel");
 const btnClear = document.getElementById("btn-clear");
 const btnCopy = document.getElementById("btn-copy");
 const btnConfirmApply = document.getElementById("btn-confirm-apply");
@@ -1340,6 +1343,7 @@ document.addEventListener('click', async (e) => {
 btnInventory.onclick = async () => {
   activateTab('envanter');
   setBusy(true);
+  btnInventoryCancel.hidden = false;
   showStatus("Envanter çıkarılıyor... hiçbir dosya silinmez", "running");
   setOutput("Bekleyin...", 'envanter', false);
   try {
@@ -1354,9 +1358,25 @@ btnInventory.onclick = async () => {
     );
   } catch (err) {
     setOutput(String(err), 'envanter');
-    showStatus("Envanter çıkarılamadı (günlüğe bakın).", "error");
+    if (String(err).includes('iptal edildi')) {
+      showStatus("Envanter taraması iptal edildi. Hiçbir dosya silinmez.", "");
+    } else {
+      showStatus("Envanter çıkarılamadı (günlüğe bakın).", "error");
+    }
   } finally {
+    btnInventoryCancel.hidden = true;
     setBusy(false);
+  }
+};
+
+btnInventoryCancel.onclick = async () => {
+  btnInventoryCancel.disabled = true;
+  try {
+    await CancelScanInventory();
+  } catch (err) {
+    console.error(err);
+  } finally {
+    btnInventoryCancel.disabled = false;
   }
 };
 
