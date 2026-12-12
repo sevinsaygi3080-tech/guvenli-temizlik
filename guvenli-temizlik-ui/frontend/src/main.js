@@ -23,7 +23,13 @@ document.querySelector('#app').innerHTML = `
       <div class="status-pill" id="statusPill" title="Hazır. Hiçbir dosya silinmez."><span class="dot"></span><span id="statusText">Hazır</span></div>
     </header>
 
-    <div class="content-scroll">
+    <nav class="tabbar" role="tablist" aria-label="Bölümler">
+      <button class="tab active" data-tab="temizlik" role="tab" aria-selected="true">Temizlik</button>
+      <button class="tab" data-tab="envanter" role="tab" aria-selected="false">Envanter</button>
+      <button class="tab" data-tab="tarama" role="tab" aria-selected="false">Tarama</button>
+    </nav>
+
+    <div class="content-scroll" id="panel-temizlik">
       <section>
         <div class="step-title">
           <span class="no">1</span><h2>Temizlik adımları</h2>
@@ -53,9 +59,21 @@ document.querySelector('#app').innerHTML = `
           <span class="note">ölçüm hiçbir şeyi silmez — özet kartları ve ham günlük</span>
         </div>
         <div id="results">
-          <div class="result-empty" id="results-empty">Henüz sonuç yok. Sistem Tara veya Envanter ile ölçüm yapın; plan oluşturursanız özeti burada görünür.</div>
+          <div class="result-empty" id="results-empty">Henüz sonuç yok. Plan oluşturursanız özeti burada görünür; envanter ve tarama sonuçları ilgili sekmelerdedir.</div>
         </div>
       </section>
+    </div>
+
+    <div class="content-scroll tab-panel" id="panel-envanter" hidden>
+      <div id="results-envanter">
+        <div class="result-empty">Henüz envanter ölçümü yok. Aşağıdan Envanter düğmesiyle ölçüm yapın.</div>
+      </div>
+    </div>
+
+    <div class="content-scroll tab-panel" id="panel-tarama" hidden>
+      <div id="results-tarama">
+        <div class="result-empty">Henüz tarama sonucu yok. Aşağıdan Sistem Tara düğmesiyle ölçüm yapın.</div>
+      </div>
     </div>
 
     <div class="actionbar">
@@ -106,6 +124,8 @@ const drawerHeadEl = document.getElementById("drawer-head");
 const drawerMetaEl = document.getElementById("drawer-meta");
 const resultsEl = document.getElementById("results");
 const resultsEmptyEl = document.getElementById("results-empty");
+const invResultsEl = document.getElementById("results-envanter");
+const scanResultsEl = document.getElementById("results-tarama");
 const catsSectionEl = document.getElementById("cats-section");
 const catNoteEl = document.getElementById("cat-note");
 const fsTextEl = document.getElementById("fs-text");
@@ -323,10 +343,15 @@ function setBusy(value) {
   syncApply();
 }
 
-// Result cards live in #results, newest first. The empty placeholder shows
-// only while no card exists.
+// Result cards live in their tab panels (plan → temizlik, inv → envanter,
+// scan → tarama), newest first. Each panel's empty placeholder shows only
+// while no card exists there.
 function refreshResultsEmpty() {
   resultsEmptyEl.style.display = resultsEl.querySelector('.result-card') ? 'none' : '';
+  for (const el of [invResultsEl, scanResultsEl]) {
+    const has = el.querySelector('.result-card');
+    el.querySelectorAll('.result-empty').forEach((p) => { p.style.display = has ? 'none' : ''; });
+  }
 }
 
 function showCard(id, html) {
@@ -335,7 +360,8 @@ function showCard(id, html) {
   card.className = 'result-card';
   card.id = id;
   card.innerHTML = html;
-  resultsEl.prepend(card);
+  const target = id === 'invCard' ? invResultsEl : id === 'scanCard' ? scanResultsEl : resultsEl;
+  target.prepend(card);
   refreshResultsEmpty();
   return card;
 }
@@ -344,6 +370,23 @@ function removeCard(id) {
   document.getElementById(id)?.remove();
   refreshResultsEmpty();
 }
+
+// Sekmeler: temizlik / envanter / tarama bölümleri tek pencerede değişir;
+// sayfa kaymaz, her bölüm gerekiyorsa kendi içinde kayar.
+function activateTab(name) {
+  document.querySelectorAll('.tab').forEach((t) => {
+    const on = t.dataset.tab === name;
+    t.classList.toggle('active', on);
+    t.setAttribute('aria-selected', String(on));
+  });
+  for (const n of ['temizlik', 'envanter', 'tarama']) {
+    document.getElementById('panel-' + n).hidden = n !== name;
+  }
+}
+document.querySelector('.tabbar')?.addEventListener('click', (e) => {
+  const tab = e.target.closest('.tab');
+  if (tab) activateTab(tab.dataset.tab);
+});
 
 // A changed selection makes the prepared plan stale: it must be rebuilt. The
 // backend drops it too, so it is not offered again after a restart.
@@ -659,6 +702,7 @@ async function runSpotClean(spot) {
 }
 
 btnScan.onclick = async () => {
+  activateTab('tarama');
   setBusy(true);
   showStatus("Sistem taranıyor... hiçbir dosya silinmez", "running");
   setOutput("Bekleyin...", 'sistem taraması', false);
@@ -846,6 +890,7 @@ document.addEventListener('click', async (e) => {
       showStatus('Planda dosya yok; seçilen dosyalar artık bulunamadı.', 'error');
     } else {
       renderPlan(plan);
+      activateTab('temizlik');
       showStatus('Plan hazır. Uygulamak için “Uygula”ya basın.', 'success');
     }
   } catch (err) {
@@ -856,6 +901,7 @@ document.addEventListener('click', async (e) => {
 });
 
 btnInventory.onclick = async () => {
+  activateTab('envanter');
   setBusy(true);
   showStatus("Envanter çıkarılıyor... hiçbir dosya silinmez", "running");
   setOutput("Bekleyin...", 'envanter', false);
