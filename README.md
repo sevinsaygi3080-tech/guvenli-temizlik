@@ -429,6 +429,12 @@ sekmesinde saklanır.
 
 ## Testler
 
+CI'daki adımların tamamını yerelde tek komutla koşmak için:
+
+```bash
+./scripts/check.sh          # --ui: Wails derlemesini de ekler
+```
+
 ```bash
 bash -n guvenli-temizlik.sh guvenli-temizlik-test.sh guvenli-temizlik-docker-test.sh
 bash ./guvenli-temizlik-test.sh
