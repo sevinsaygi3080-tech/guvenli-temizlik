@@ -1,7 +1,7 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, PendingPlan, ScanBloat, ScanInventory, SystemProfile} from '../wailsjs/go/main/App';
+import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
 import {barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText} from './scan-format.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
@@ -86,6 +86,13 @@ document.querySelector('#app').innerHTML = `
         </div>
         <div id="profile-card"><div class="result-empty">Sistem profili yükleniyor…</div></div>
       </section>
+      <section>
+        <div class="step-title">
+          <h2>Harici uygulamalar</h2>
+          <span class="note">elle ya da harici kaynaktan yüklenenler — seçimle kaldırmaya hazır tutulur</span>
+        </div>
+        <div id="packages-card"><div class="result-empty">Paketler taranıyor…</div></div>
+      </section>
       <div id="results-tarama">
         <div class="result-empty">Henüz tarama sonucu yok. Aşağıdan Sistem Tara düğmesiyle ölçüm yapın.</div>
       </div>
@@ -145,6 +152,7 @@ const TAB_RESULTS = {temizlik: resultsEl, envanter: invResultsEl, tarama: scanRe
 const profileEl = document.getElementById("profile-card");
 const invRememberedEl = document.getElementById("inv-remembered");
 const logTabsEl = document.getElementById("log-tabs");
+const packagesEl = document.getElementById("packages-card");
 const catsSectionEl = document.getElementById("cats-section");
 const catNoteEl = document.getElementById("cat-note");
 const fsTextEl = document.getElementById("fs-text");
@@ -202,6 +210,7 @@ GetCategories()
   });
 loadProfile();
 LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
+loadPackages();
 
 function isPlanStepId(id) {
   return PLAN_STEPS.includes(id);
@@ -786,6 +795,153 @@ async function runSpotClean(spot) {
   } finally {
     setBusy(false);
   }
+}
+
+// Harici uygulamalar: elle/harici yüklenmiş paket ve uygulamalar gruplar
+// hâlinde listelenir; apt paketleri simülasyon + purge, snap/flatpak doğrudan,
+// AppImage'lar dosya planına eklenerek kaldırılmaya hazır tutulur.
+function pkgRow(kind, value, display, version, size, origin) {
+  const title = origin ? `${display} — ${origin}` : display;
+  return `<label class="file-row pkg-row">` +
+    `<input type="checkbox" class="pkg-check" data-kind="${kind}" value="${escapeHTML(value)}">` +
+    `<span class="p" title="${escapeHTML(title)}">${escapeHTML(display)}</span>` +
+    `<span class="v">${escapeHTML(version || '')}</span>` +
+    `<span class="v">${size > 0 ? formatBytes(size) : '—'}</span></label>`;
+}
+
+function renderPackages(groups) {
+  const aptRows = (list) => (list || []).map((p) =>
+    pkgRow('apt', p.name, p.name + (p.manual ? ' ★' : ''), p.version, p.sizeBytes, p.origin)).join('');
+  const appRows = (kind, list) => (list || []).map((p) =>
+    pkgRow(kind, p.name, p.name, p.version, p.sizeBytes, p.origin)).join('');
+  const imageRows = (list) => (list || []).map((p) =>
+    pkgRow('appimage', p.name, p.name.split('/').pop(), '', p.sizeBytes, p.name)).join('');
+  const sections = [];
+  const add = (label, html) => { if (html) sections.push({label, html}); };
+  add(`Yerel .deb ${(groups.local || []).length}`, aptRows(groups.local));
+  add(`Üçüncü taraf ${(groups.thirdParty || []).length}`, aptRows(groups.thirdParty));
+  add(`Artık yapılandırma (rc) ${(groups.residual || []).length}`, aptRows(groups.residual));
+  add(`Snap ${(groups.snap || []).length}`, appRows('snap', groups.snap));
+  add(`Flatpak ${(groups.flatpak || []).length}`, appRows('flatpak', groups.flatpak));
+  add(`AppImage ${(groups.appImage || []).length}`, imageRows(groups.appImage));
+  if (sections.length === 0) {
+    packagesEl.innerHTML = '<div class="result-empty">Elle ya da harici kaynaktan yüklenmiş uygulama bulunamadı.</div>';
+    return;
+  }
+  const total = sections.reduce((n, s) => n + (s.html.match(/pkg-check/g) || []).length, 0);
+  packagesEl.innerHTML = `
+    <div class="result-card">
+      <div class="result-head">
+        <h3>📦 Harici uygulamalar</h3><span class="when">apt purge yapılandırmayı da siler; seçim yapıp kaldırın ya da simüle edin</span>
+        <div class="stat-chips"><span class="stat"><b>${total}</b> kayıt</span></div>
+      </div>
+      ${sections.length > 1 ? subTabsHtml(sections) : sections[0].html}
+      <div class="pkg-actions">
+        <button type="button" id="btn-pkg-sim" class="btn secondary small">Simülasyon (apt)</button>
+        <button type="button" id="btn-pkg-remove" class="btn danger small">Seçilenleri kaldır</button>
+        <button type="button" id="btn-pkg-plan" class="btn secondary small">AppImage'ları plana ekle</button>
+      </div>
+      <p class="card-note">★ elle kurulmuş (apt-mark). Kaynak sınıflandırması apt politika tablosundan tahmin edilir; kaldırma bağımlılıkları apt ile çözer, sudo isteyebilir.</p>
+    </div>`;
+}
+
+function pkgChecked(kind) {
+  return [...packagesEl.querySelectorAll(`.pkg-check[data-kind="${kind}"]:checked`)].map((cb) => cb.value);
+}
+
+let pkgArmed = false;
+let pkgArmTimer = null;
+function disarmPkgRemove() {
+  pkgArmed = false;
+  clearTimeout(pkgArmTimer);
+  const btn = document.getElementById('btn-pkg-remove');
+  if (btn) {
+    btn.textContent = 'Seçilenleri kaldır';
+    btn.classList.remove('ready');
+  }
+}
+
+packagesEl.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  if (btn.id === 'btn-pkg-sim') {
+    const names = pkgChecked('apt');
+    if (names.length === 0) { showStatus('Simülasyon için apt paketi seçin.', 'error'); return; }
+    setBusy(true);
+    showStatus('Simülasyon çalışıyor... hiçbir şey silinmez', 'running');
+    setOutput('Bekleyin...', 'paketler', false);
+    try {
+      setOutput(await RemovePackages(names, true), 'paketler');
+      showStatus('Simülasyon tamamlandı; hiçbir şey silinmedi.', 'success');
+    } catch (err) {
+      setOutput(String(err), 'paketler');
+      showStatus('Simülasyon başarısız (günlüğe bakın).', 'error');
+    } finally { setBusy(false); }
+  } else if (btn.id === 'btn-pkg-remove') {
+    if (!pkgArmed) {
+      pkgArmed = true;
+      btn.textContent = 'Emin misiniz? Onay için tekrar basın';
+      btn.classList.add('ready');
+      pkgArmTimer = setTimeout(disarmPkgRemove, 4000);
+      return;
+    }
+    disarmPkgRemove();
+    const aptNames = pkgChecked('apt');
+    const snapNames = pkgChecked('snap');
+    const flatNames = pkgChecked('flatpak');
+    if (aptNames.length === 0 && snapNames.length === 0 && flatNames.length === 0) {
+      showStatus('Kaldırmak için en az bir paket/uygulama seçin.', 'error');
+      return;
+    }
+    setBusy(true);
+    showStatus('Kaldırma çalışıyor...', 'running');
+    setOutput('Bekleyin...', 'paketler', false);
+    const outputs = [];
+    let failed = false;
+    try {
+      if (aptNames.length > 0) outputs.push(await RemovePackages(aptNames, false));
+      if (snapNames.length > 0) outputs.push(await RemoveApps('snap', snapNames));
+      if (flatNames.length > 0) outputs.push(await RemoveApps('flatpak', flatNames));
+    } catch (err) {
+      failed = true;
+      outputs.push(String(err));
+    }
+    setOutput(outputs.join('\n\n') || '(çıktı yok)', 'paketler');
+    setBusy(false);
+    if (!failed) {
+      showStatus('Seçilen uygulamalar kaldırıldı.', 'success');
+      loadPackages();
+    } else {
+      showStatus('Kaldırma tamamlanamadı (günlüğe bakın).', 'error');
+    }
+  } else if (btn.id === 'btn-pkg-plan') {
+    const paths = pkgChecked('appimage');
+    if (paths.length === 0) { showStatus('Plana eklemek için AppImage seçin.', 'error'); return; }
+    setBusy(true);
+    currentPlan = null;
+    removeCard('planCard');
+    syncApply();
+    showStatus('Plan hazırlanıyor... hiçbir dosya silinmez', 'running');
+    try {
+      const plan = await CreatePlanFromPaths(paths);
+      if (plan.fileCount === 0) {
+        showStatus('Planda dosya yok; seçilen AppImage bulunamadı.', 'error');
+      } else {
+        renderPlan(plan);
+        activateTab('temizlik');
+        showStatus('Plan hazır. Uygulamak için “Uygula”ya basın.', 'success');
+      }
+    } catch (err) {
+      showStatus('Plan oluşturulamadı: ' + String(err), 'error');
+    } finally { setBusy(false); }
+  }
+});
+
+function loadPackages() {
+  ScanPackages().then(renderPackages).catch((err) => {
+    console.error(err);
+    packagesEl.innerHTML = '<div class="result-empty">Paket taraması yapılamadı.</div>';
+  });
 }
 
 // Çalışan sistemin tanıma kartı: profil açılışta bir kez okunur.

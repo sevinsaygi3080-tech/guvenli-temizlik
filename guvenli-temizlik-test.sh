@@ -2513,3 +2513,39 @@ if grep -Eq "^ExecStart=.*[[:space:]](docker|dup|big)([[:space:],]|$)" "$TEM_SER
 fi
 echo "PASS: haftalık otomatik temizlik birimleri doğru" >&2
 echo "PASS: systemd envanter zamanlayıcı birimleri doğru" >&2
+
+# --- --paketler: elle/harici yüklenmiş paket ve uygulamalar ------------------
+# Gerçek dpkg/apt durumu salt okunur okunur; kaldırma simülasyon ve arayüz
+# koruması üzerinden sınanır, hiçbir paket gerçekten kaldırılmaz.
+PAKET_JSON="$TEST_HOME/paketler.json"
+PAKET_OUT="$TEST_HOME/paketler.out"
+"$TEST_HOME/guvenli-temizlik.sh" --paketler --json "$PAKET_JSON" >"$PAKET_OUT" 2>&1 || {
+    echo "FAIL: --paketler başarısız oldu" >&2; exit 1; }
+require_text "$PAKET_OUT" "Harici uygulamalar (yalnızca listeleme" || exit 1
+if ! python3 - "$PAKET_JSON" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+for k in ("local", "thirdParty", "residual", "snap", "flatpak", "appImage"):
+    assert k in d and isinstance(d[k], list), k
+    for item in d[k]:
+        assert set(item) == {"name", "version", "arch", "sizeBytes", "manual", "origin"}, item
+        assert isinstance(item["sizeBytes"], int) and item["sizeBytes"] >= 0
+PYEOF
+then
+    echo "FAIL: --paketler JSON raporu geçersiz" >&2; exit 1
+fi
+echo "PASS: --paketler JSON raporu geçerli ve alanlı" >&2
+
+PAKET_GUARD_OUT="$TEST_HOME/paket-guard.out"
+if "$TEST_HOME/guvenli-temizlik.sh" --paket-kaldir -- olmayan-paket-xyz >"$PAKET_GUARD_OUT" 2>&1; then
+    echo "FAIL: arayüz koruması olmadan paket kaldırma kabul edildi" >&2; exit 1
+fi
+require_text "$PAKET_GUARD_OUT" "Paket kaldırma yalnızca arayüzden yapılabilir" || exit 1
+echo "PASS: paket kaldırma arayüz koruması" >&2
+
+PAKET_SIM_OUT="$TEST_HOME/paket-sim.out"
+if GUVENLI_TEMIZLIK_UI=1 "$TEST_HOME/guvenli-temizlik.sh" --paket-kaldir --simulasyon -- olmayan-paket-xyz-123 >"$PAKET_SIM_OUT" 2>&1; then
+    echo "FAIL: olmayan pakette simülasyon başarılı sayıldı" >&2; exit 1
+fi
+require_text "$PAKET_SIM_OUT" "Simülasyon: apt-get -s purge" || exit 1
+echo "PASS: paket kaldırma simülasyonu olmayan paketi reddeder" >&2

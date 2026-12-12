@@ -646,6 +646,13 @@
   display: none;
 }
 
+.pkg-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
 .lbl {
   font-size: 0.62rem;
   font-weight: 700;

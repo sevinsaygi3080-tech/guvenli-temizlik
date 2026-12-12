@@ -629,6 +629,89 @@ func (a *App) ScanBloat() (ScanInfo, error) {
 // ScanInventory runs the persistent inventory (--envanter) and returns the
 // directory rollups and largest files. The script diffs against its previous
 // snapshot under the state directory; no file is deleted, moved or changed.
+// PackageItem is one manually or externally installed package/app: an apt
+// package, a snap, a flatpak or an AppImage file (Name holds the path then).
+type PackageItem struct {
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	Arch      string `json:"arch"`
+	SizeBytes int64  `json:"sizeBytes"`
+	Manual    bool   `json:"manual"`
+	Origin    string `json:"origin"`
+}
+
+// PackageGroups mirrors the script's --paketler JSON report.
+type PackageGroups struct {
+	Local      []PackageItem `json:"local"`
+	ThirdParty []PackageItem `json:"thirdParty"`
+	Residual   []PackageItem `json:"residual"`
+	Snap       []PackageItem `json:"snap"`
+	Flatpak    []PackageItem `json:"flatpak"`
+	AppImage   []PackageItem `json:"appImage"`
+}
+
+// ScanPackages lists manually or externally installed packages/apps via the
+// script's read-only --paketler mode. Nothing is removed.
+func (a *App) ScanPackages() (PackageGroups, error) {
+	if a.scriptPath == "" {
+		return PackageGroups{}, errScriptMissing
+	}
+	tmp, err := os.CreateTemp("", "guvenli-temizlik-paketler-*.json")
+	if err != nil {
+		return PackageGroups{}, fmt.Errorf("paket raporu için geçici dosya oluşturulamadı: %v", err)
+	}
+	reportPath := tmp.Name()
+	tmp.Close()
+	defer os.Remove(reportPath)
+
+	if _, err := a.runScript("--paketler", "--json", reportPath); err != nil {
+		return PackageGroups{}, err
+	}
+	data, err := os.ReadFile(reportPath)
+	if err != nil {
+		return PackageGroups{}, fmt.Errorf("paket raporu okunamadı: %v", err)
+	}
+	var groups PackageGroups
+	if err := json.Unmarshal(data, &groups); err != nil {
+		return PackageGroups{}, fmt.Errorf("paket raporu ayrıştırılamadı: %v", err)
+	}
+	return groups, nil
+}
+
+// RemovePackages purges apt packages through the script (UI-only there);
+// simulation=true runs apt's own dry-run instead.
+func (a *App) RemovePackages(names []string, simulation bool) (string, error) {
+	if a.scriptPath == "" {
+		return "", errScriptMissing
+	}
+	if len(names) == 0 {
+		return "", fmt.Errorf("kaldırılacak paket yok")
+	}
+	args := []string{"--paket-kaldir"}
+	if simulation {
+		args = append(args, "--simulasyon")
+	}
+	args = append(args, "--")
+	args = append(args, names...)
+	return a.runScript(args...)
+}
+
+// RemoveApps removes snap/flatpak apps through the script.
+func (a *App) RemoveApps(kind string, names []string) (string, error) {
+	if a.scriptPath == "" {
+		return "", errScriptMissing
+	}
+	if kind != "snap" && kind != "flatpak" {
+		return "", fmt.Errorf("bilinmeyen uygulama türü: %s", kind)
+	}
+	if len(names) == 0 {
+		return "", fmt.Errorf("kaldırılacak uygulama yok")
+	}
+	args := []string{"--uygulama-kaldir", kind, "--"}
+	args = append(args, names...)
+	return a.runScript(args...)
+}
+
 func (a *App) ScanInventory() (InventoryInfo, error) {
 	if a.scriptPath == "" {
 		return InventoryInfo{}, errScriptMissing

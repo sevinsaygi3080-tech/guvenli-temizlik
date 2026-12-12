@@ -28,8 +28,14 @@ export function LastInventory():Promise<main.RememberedInventory>;
 
 export function PendingPlan():Promise<main.PlanInfo>;
 
+export function RemoveApps(arg1:string,arg2:Array<string>):Promise<string>;
+
+export function RemovePackages(arg1:Array<string>,arg2:boolean):Promise<string>;
+
 export function ScanBloat():Promise<main.ScanInfo>;
 
 export function ScanInventory():Promise<main.InventoryInfo>;
+
+export function ScanPackages():Promise<main.PackageGroups>;
 
 export function SystemProfile():Promise<main.SystemProfile>;

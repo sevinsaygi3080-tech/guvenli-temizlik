@@ -28,6 +28,12 @@ RESET_RESUME=0
 RESTORE_MODE=0
 TRASH_MODE=0
 TRASH_CLEAN_MODE=0
+PAKET_MODE=0
+PAKET_KALDIR_MODE=0
+UYGULAMA_KALDIR_MODE=0
+SIMULASYON=0
+UYGULAMA_TUR=""
+declare -a PAKET_KALDIR_LIST=() UYGULAMA_KALDIR_LIST=()
 TRASH_DIR=""
 TRASH_SESSION_DIR=""
 RESTORE_TARGET=""
@@ -228,6 +234,8 @@ usage() {
         echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--kesif] [--envanter] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--kategori KATEGORİLER] [--json DOSYA] [--help]"
         echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
         echo "  --kesif           bilinen konumları ve bunların dışında kalan büyük dizinleri ölçer, sıralar; hiçbir şey silmez"
+        echo "  --paketler        elle ya da harici kaynaktan yüklenmiş paket/uygulamaları listeler; hiçbir şey silmez"
+        echo "  --paket-kaldir -- PAKET...  seçili apt paketlerini kaldırır (yalnızca arayüzden; --simulasyon ile deneme çalışır)"
         echo "  --envanter        ev dizininde eşik üstü dosyaları kalıcı olarak izler: dizin/kategori toplamları, yaş, önceki görüntüye göre büyüme; yalnızca kendi durum dosyasını yazar"
         echo "  --min BOYUT       yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. 100M, 512k, 1048576)"
         echo "  --sadece ADIMLAR  yalnızca bu adımlar çalışır (virgül ya da boşlukla)"
@@ -270,6 +278,45 @@ parse_args() {
                 ;;
             --kesif)
                 KESIF_MODE=1
+                ;;
+            --paketler)
+                PAKET_MODE=1
+                ;;
+            --simulasyon)
+                SIMULASYON=1
+                ;;
+            --paket-kaldir)
+                PAKET_KALDIR_MODE=1
+                shift
+                while (( $# > 0 )); do
+                    case $1 in
+                        --) ;;
+                        --simulasyon) SIMULASYON=1 ;;
+                        *) PAKET_KALDIR_LIST+=("$1") ;;
+                    esac
+                    shift
+                done
+                continue
+                ;;
+            --uygulama-kaldir)
+                UYGULAMA_KALDIR_MODE=1
+                shift
+                if (( $# < 1 )); then
+                    echo "--uygulama-kaldir için tür gerekli (snap|flatpak)." >&2
+                    usage
+                    exit 1
+                fi
+                UYGULAMA_TUR=$1
+                shift
+                while (( $# > 0 )); do
+                    case $1 in
+                        --) ;;
+                        --simulasyon) SIMULASYON=1 ;;
+                        *) UYGULAMA_KALDIR_LIST+=("$1") ;;
+                    esac
+                    shift
+                done
+                continue
                 ;;
             --envanter)
                 ENVANTER_MODE=1
@@ -421,13 +468,38 @@ if (( TRASH_CLEAN_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPL
     echo "--cop-kutusu-temizle diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
-if (( KESIF_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $ENVANTER_MODE -eq 1 ]]; then
+if (( KESIF_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $ENVANTER_MODE -eq 1 || $PAKET_MODE -eq 1 || $PAKET_KALDIR_MODE -eq 1 || $UYGULAMA_KALDIR_MODE -eq 1 ]]; then
     echo "--kesif diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
-if (( ENVANTER_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $KESIF_MODE -eq 1 || $EVET -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER ]]; then
+if (( ENVANTER_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $KESIF_MODE -eq 1 || $PAKET_MODE -eq 1 || $PAKET_KALDIR_MODE -eq 1 || $UYGULAMA_KALDIR_MODE -eq 1 || $EVET -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER ]]; then
     echo "--envanter diğer modlarla birlikte kullanılamaz; --json kullanılabilir." >&2
     exit 1
+fi
+if (( PAKET_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $KESIF_MODE -eq 1 || $ENVANTER_MODE -eq 1 || $EVET -eq 1 || $PAKET_KALDIR_MODE -eq 1 || $UYGULAMA_KALDIR_MODE -eq 1 || $SIMULASYON -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER ]]; then
+    echo "--paketler diğer modlarla birlikte kullanılamaz; --json kullanılabilir." >&2
+    exit 1
+fi
+if (( SIMULASYON == 1 )) && [[ $PAKET_KALDIR_MODE -ne 1 && $UYGULAMA_KALDIR_MODE -ne 1 ]]; then
+    echo "--simulasyon yalnızca --paket-kaldir ya da --uygulama-kaldir ile kullanılır." >&2
+    exit 1
+fi
+# Kaldırma yıkıcıdır: yalnızca arayüzün kullanıcı onayıyla, GUVENLI_TEMIZLIK_UI=1
+# ile kabul edilir (--evet kapısıyla aynı ilke). Komut satırından doğrudan
+# apt-get/snap/flatpak kullanın.
+if (( PAKET_KALDIR_MODE == 1 || UYGULAMA_KALDIR_MODE == 1 )); then
+    if [[ ${GUVENLI_TEMIZLIK_UI:-} != 1 ]]; then
+        echo "Paket kaldırma yalnızca arayüzden yapılabilir; komut satırında apt-get/snap/flatpak kullanın." >&2
+        exit 1
+    fi
+    if (( PAKET_KALDIR_MODE == 1 && ${#PAKET_KALDIR_LIST[@]} == 0 )); then
+        echo "--paket-kaldir için kaldırılacak paket verilmedi." >&2
+        exit 1
+    fi
+    if (( UYGULAMA_KALDIR_MODE == 1 && ${#UYGULAMA_KALDIR_LIST[@]} == 0 )); then
+        echo "--uygulama-kaldir için kaldırılacak uygulama verilmedi." >&2
+        exit 1
+    fi
 fi
 if (( EVET == 1 )); then
     if [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $KESIF_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 ]]; then
@@ -485,7 +557,7 @@ fi
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
 # verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez. --evet de onay
 # sormaz ama yalnızca arayüzün ayarladığı GUVENLI_TEMIZLIK_UI=1 ile kabul edilir.
-if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && ! -t 0 ]]; then
+if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && $PAKET_MODE -eq 0 && $PAKET_KALDIR_MODE -eq 0 && $UYGULAMA_KALDIR_MODE -eq 0 && ! -t 0 ]]; then
     echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
     echo "Etkileşimsiz kullanım için --dry-run, --plan, --apply, --kesif ya da --envanter kullan." >&2
     exit 1
@@ -3115,6 +3187,281 @@ json_escape() {
     printf '%s' "$s"
 }
 
+# --- Elle/harici yüklenmiş paket ve uygulamalar --------------------------
+# --paketler yalnızca okur: dpkg durumu ve apt politika tablosundan paketin
+# kaynağı tahmin edilir. Kaldırma ayrı modlarla ve yalnızca arayüzden yapılır;
+# kayıt biçimi: "ad|sürüm|mimari|bayt|elle|kaynak" (elle: 1/0).
+
+# paket_kaynaklari_hesapla: kurulu tüm paketlerin kaynağını tek apt-cache
+# koşusuyla hesaplar, PAKET_KAYNAK[<ad>] = yerel | resmi | harici:<konak>
+# biçiminde doldurur. Sınıflandırma awk içinde yapılır; paket başına süreç
+# çalıştırmak binlerce pakette dakikalar sürerdi. Çıktı LC_ALL=C ile İngilizce
+# alınır (yerel ayarı "Aday:" gibi etiketleri çevirir, ayrıştırmayı bozar).
+# Kural: adayın deposu yoksa ya da kurulu sürüm hiçbir depoda yoksa "yerel";
+# yoksa adayın deposunun konağına göre resmi/harici.
+paket_kaynaklari_hesapla() {
+    declare -gA PAKET_KAYNAK=()
+    local -a tum=()
+    local ad0 ad sinif
+    while IFS= read -r ad0; do
+        [[ -n $ad0 ]] && tum+=("$ad0")
+    done < <(dpkg-query -W -f='${Package}\n' 2>/dev/null)
+    (( ${#tum[@]} > 0 )) || return 0
+    while IFS=$'\t' read -r ad sinif; do
+        [[ -n $ad ]] && PAKET_KAYNAK[$ad]=$sinif
+    done < <(LC_ALL=C apt-cache policy "${tum[@]}" 2>/dev/null | awk '
+        function flush() {
+            if (pkg == "") return
+            if (cand == "" || cand == "(none)") print pkg "\t" "yerel"
+            else if (cand_repo == "") print pkg "\t" "yerel"
+            else if (installed != "" && installed != cand && !installed_repo) print pkg "\t" "yerel"
+            else {
+                host = cand_repo
+                sub(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "", host)
+                sub(/[/ ].*$/, "", host)
+                if (host ~ /(ubuntu|debian|kali|raspbian)/) print pkg "\t" "resmi"
+                else print pkg "\t" "harici:" host
+            }
+        }
+        /^[^ \t]/ {
+            flush()
+            pkg = $0
+            sub(/:$/, "", pkg)
+            cand = ""; installed = ""; cand_repo = ""; curver = ""
+            installed_repo = 0; cur_installed = 0
+            next
+        }
+        /^  Candidate:/ { cand = $2; next }
+        $1 == "***" { curver = $2; installed = $2; cur_installed = 1; next }
+        NF == 2 && $1 !~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { curver = $1; cur_installed = 0; next }
+        $1 ~ /^[0-9]+$/ {
+            if ($2 == "/var/lib/dpkg/status") next
+            if (curver == cand && cand_repo == "") cand_repo = $2
+            if (cur_installed) installed_repo = 1
+            next
+        }
+        END { flush() }
+    ')
+}
+
+# flatpak boyutunu (örn. "45.2 MB") bayta çevirir; anlaşılmayan biçimde 0.
+flatpak_boyut_bayt() {
+    local metin=${1//[[:space:]]/} sayi birim
+    [[ $metin =~ ^[0-9] ]] || { echo 0; return; }
+    sayi=$(printf '%s' "$metin" | sed -E 's/^([0-9]+([.][0-9]+)?).*/\1/')
+    birim=${metin#"$sayi"}
+    case $birim in
+        KB) awk -v n="$sayi" 'BEGIN { printf "%d", n * 1024 }' ;;
+        MB) awk -v n="$sayi" 'BEGIN { printf "%d", n * 1048576 }' ;;
+        GB) awk -v n="$sayi" 'BEGIN { printf "%d", n * 1073741824 }' ;;
+        *) printf '%s' "${sayi%%.*}" ;;
+    esac
+}
+
+# Kayıt listesini boyutuna (4. alan) göre azalan sıralar, ilk N kaydını yazar.
+paket_liste_sirala() {
+    local sinir=$1
+    shift
+    (( $# > 0 )) || return 0
+    printf '%s\n' "$@" | LC_ALL=C sort -t'|' -k4,4rn | head -n "$sinir"
+}
+
+paketleri_topla() {
+    YEREL_LISTE=()
+    UCUNCU_LISTE=()
+    RC_LISTE=()
+    SNAP_LISTE=()
+    FLATPAK_LISTE=()
+    APPIMAGE_LISTE=()
+    local -A elle=()
+    local ad surum mimari boyutkb kaynak bayt el
+    while IFS= read -r ad; do
+        [[ -n $ad ]] && elle[$ad]=1
+    done < <(apt-mark showmanual 2>/dev/null)
+    paket_kaynaklari_hesapla
+    while IFS=$'\t' read -r ad surum mimari boyutkb durum; do
+        [[ -n $ad && $durum == installed ]] || continue
+        kaynak=${PAKET_KAYNAK[$ad]:-bilinmiyor}
+        [[ $kaynak == resmi || $kaynak == bilinmiyor ]] && continue
+        el=0
+        [[ -n ${elle[$ad]:-} ]] && el=1
+        bayt=$(( ${boyutkb:-0} * 1024 ))
+        if [[ $kaynak == yerel ]]; then
+            YEREL_LISTE+=("${ad}|${surum}|${mimari}|${bayt}|${el}|yerel")
+        else
+            UCUNCU_LISTE+=("${ad}|${surum}|${mimari}|${bayt}|${el}|${kaynak}")
+        fi
+    done < <(dpkg-query -W -f='${Package}\t${Version}\t${Architecture}\t${Installed-Size}\t${db:Status-Status}\n' 2>/dev/null)
+    local rc_ad rc_surum rc_mimari rc_boyut
+    while read -r rc_ad rc_surum; do
+        [[ -n $rc_ad ]] || continue
+        rc_mimari=$(dpkg-query -W -f='${Architecture}' "$rc_ad" 2>/dev/null)
+        rc_boyut=$(dpkg-query -W -f='${Installed-Size}' "$rc_ad" 2>/dev/null)
+        RC_LISTE+=("${rc_ad}|${rc_surum}|${rc_mimari:-?}|$(( ${rc_boyut:-0} * 1024 ))|0|rc")
+    done < <(dpkg -l 2>/dev/null | awk '$1 == "rc" && NF >= 3 {print $2, $3}')
+    if command -v snap >/dev/null 2>&1; then
+        local snap_ad snap_surum _snap_rest
+        while read -r snap_ad snap_surum _snap_rest; do
+            [[ -n $snap_ad && $snap_ad != Name ]] || continue
+            SNAP_LISTE+=("${snap_ad}|${snap_surum}|-|0|0|snap")
+        done < <(snap list 2>/dev/null)
+    fi
+    if command -v flatpak >/dev/null 2>&1; then
+        local fp_id fp_ad fp_surum fp_boyut fp_bayt
+        while IFS=$'\t' read -r fp_id fp_ad fp_surum fp_boyut; do
+            [[ -n $fp_id ]] || continue
+            fp_bayt=$(flatpak_boyut_bayt "$fp_boyut")
+            FLATPAK_LISTE+=("${fp_id}|${fp_surum}|-|${fp_bayt}|0|Flatpak: ${fp_ad}")
+        done < <(flatpak list --app --columns=application,name,version,size 2>/dev/null)
+    fi
+    local yol boyut2
+    while IFS= read -r -d '' yol; do
+        boyut2=$(stat -c %s -- "$yol" 2>/dev/null || echo 0)
+        APPIMAGE_LISTE+=("${yol}|-|-|${boyut2}|0|AppImage")
+    done < <(find "$HOME" -maxdepth 4 -type f \( -iname '*.AppImage' -o -iname '*.appimage' \) -print0 2>/dev/null)
+}
+
+paket_grup_yaz() {
+    local baslik=$1
+    shift
+    echo
+    printf '%s: %s kayıt\n' "$baslik" "$#"
+    local kayit ad surum mimari bayt el kaynak
+    for kayit in "$@"; do
+        IFS='|' read -r ad surum mimari bayt el kaynak <<<"$kayit"
+        printf '  %-28s %-24s %10s  %s\n' "$ad" "$surum" "$(human_bytes "$bayt")" "$kaynak"
+    done
+}
+
+paket_json_grup() {
+    local ilk=1 kayit ad surum mimari bayt el kaynak manuel
+    for kayit in "$@"; do
+        IFS='|' read -r ad surum mimari bayt el kaynak <<<"$kayit"
+        manuel=false
+        [[ $el == 1 ]] && manuel=true
+        (( ilk )) || printf ','
+        ilk=0
+        printf '\n    {"name": "%s", "version": "%s", "arch": "%s", "sizeBytes": %s, "manual": %s, "origin": "%s"}' \
+            "$(json_escape "$ad")" "$(json_escape "$surum")" "$(json_escape "$mimari")" "$bayt" "$manuel" "$(json_escape "$kaynak")"
+    done
+}
+
+paket_raporu() {
+    if ! command -v dpkg-query >/dev/null 2>&1 || ! command -v apt-cache >/dev/null 2>&1; then
+        echo "dpkg-query/apt-cache bulunamadı; paketler listelenemiyor." >&2
+        return 1
+    fi
+    paketleri_topla
+    mapfile -t YEREL_LISTE < <(paket_liste_sirala 100 "${YEREL_LISTE[@]}")
+    mapfile -t UCUNCU_LISTE < <(paket_liste_sirala 100 "${UCUNCU_LISTE[@]}")
+    mapfile -t RC_LISTE < <(paket_liste_sirala 200 "${RC_LISTE[@]}")
+    mapfile -t SNAP_LISTE < <(paket_liste_sirala 100 "${SNAP_LISTE[@]}")
+    mapfile -t FLATPAK_LISTE < <(paket_liste_sirala 100 "${FLATPAK_LISTE[@]}")
+    mapfile -t APPIMAGE_LISTE < <(paket_liste_sirala 50 "${APPIMAGE_LISTE[@]}")
+    echo "Harici uygulamalar (yalnızca listeleme; hiçbir şey silinmedi):"
+    echo "Kaynak, apt politika tablosundan tahmin edilir; kaldırma arayüzden seçimle yapılır."
+    paket_grup_yaz "Yerel .deb (depoda karşılığı yok)" "${YEREL_LISTE[@]}"
+    paket_grup_yaz "Üçüncü taraf depoları" "${UCUNCU_LISTE[@]}"
+    paket_grup_yaz "Artık yapılandırmalar (rc)" "${RC_LISTE[@]}"
+    paket_grup_yaz "Snap uygulamaları" "${SNAP_LISTE[@]}"
+    paket_grup_yaz "Flatpak uygulamaları" "${FLATPAK_LISTE[@]}"
+    paket_grup_yaz "AppImage dosyaları" "${APPIMAGE_LISTE[@]}"
+    if [[ -n $JSON_FILE ]]; then
+        {
+            printf '{\n  "schema_version": 1,\n'
+            printf '  "local": ['
+            paket_json_grup "${YEREL_LISTE[@]}"
+            printf '\n  ],\n  "thirdParty": ['
+            paket_json_grup "${UCUNCU_LISTE[@]}"
+            printf '\n  ],\n  "residual": ['
+            paket_json_grup "${RC_LISTE[@]}"
+            printf '\n  ],\n  "snap": ['
+            paket_json_grup "${SNAP_LISTE[@]}"
+            printf '\n  ],\n  "flatpak": ['
+            paket_json_grup "${FLATPAK_LISTE[@]}"
+            printf '\n  ],\n  "appImage": ['
+            paket_json_grup "${APPIMAGE_LISTE[@]}"
+            printf '\n  ]\n}\n'
+        } > "$JSON_FILE" || {
+            echo "JSON raporu yazılamadı: $JSON_FILE" >&2
+            return 1
+        }
+        echo "JSON raporu yazıldı: $JSON_FILE"
+    fi
+    return 0
+}
+
+paket_kaldir_calistir() {
+    local -a gecerli=()
+    local ad rc
+    # Karakter aralıkları açıkça yazılır: tr_TR collation'ında [a-z], 'i' harfini içermez.
+    for ad in "${PAKET_KALDIR_LIST[@]}"; do
+        if [[ $ad =~ ^[abcdefghijklmnopqrstuvwxyz0123456789][abcdefghijklmnopqrstuvwxyz0123456789+.-]*$ ]]; then
+            gecerli+=("$ad")
+        else
+            echo "Geçersiz paket adı atlandı: $ad" >&2
+        fi
+    done
+    if (( ${#gecerli[@]} == 0 )); then
+        echo "Kaldırılacak geçerli paket yok." >&2
+        return 1
+    fi
+    if (( SIMULASYON )); then
+        echo "Simülasyon: apt-get -s purge ${gecerli[*]}"
+        DEBIAN_FRONTEND=noninteractive apt-get -s purge -y -- "${gecerli[@]}"
+        return $?
+    fi
+    echo "Kaldırılıyor: apt-get purge ${gecerli[*]}"
+    DEBIAN_FRONTEND=noninteractive sudo apt-get purge -y -- "${gecerli[@]}"
+    rc=$?
+    if (( rc != 0 )); then
+        echo "apt-get purge başarısız (rc=$rc). Arayüzden kaldırma parolasız sudo ister; uçbirimden elle çalıştırmayı deneyin." >&2
+    fi
+    return $rc
+}
+
+uygulama_kaldir_calistir() {
+    local -a gecerli=()
+    local ad rc
+    case $UYGULAMA_TUR in
+        snap | flatpak) ;;
+        *)
+            echo "Bilinmeyen uygulama türü: $UYGULAMA_TUR (snap|flatpak)" >&2
+            return 1
+            ;;
+    esac
+    for ad in "${UYGULAMA_KALDIR_LIST[@]}"; do
+        if [[ $UYGULAMA_TUR == snap && $ad =~ ^[abcdefghijklmnopqrstuvwxyz0123456789][abcdefghijklmnopqrstuvwxyz0123456789-]*$ ]]; then
+            gecerli+=("$ad")
+        elif [[ $UYGULAMA_TUR == flatpak && $ad =~ ^[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*$ ]]; then
+            gecerli+=("$ad")
+        else
+            echo "Geçersiz uygulama adı atlandı: $ad" >&2
+        fi
+    done
+    if (( ${#gecerli[@]} == 0 )); then
+        echo "Kaldırılacak geçerli uygulama yok." >&2
+        return 1
+    fi
+    if (( SIMULASYON )); then
+        echo "Simülasyon bu tür için yok; kaldırılacaklar: ${gecerli[*]}"
+        return 0
+    fi
+    if [[ $UYGULAMA_TUR == snap ]]; then
+        echo "Kaldırılıyor: snap remove ${gecerli[*]}"
+        sudo snap remove "${gecerli[@]}"
+        rc=$?
+    else
+        echo "Kaldırılıyor: flatpak uninstall ${gecerli[*]}"
+        flatpak uninstall -y "${gecerli[@]}"
+        rc=$?
+    fi
+    if (( rc != 0 )); then
+        echo "Kaldırma başarısız (rc=$rc): $UYGULAMA_TUR" >&2
+    fi
+    return $rc
+}
+
 kesif_report() {
     section "SİSTEM ŞİŞMESİ KEŞFİ (salt okunur)"
     echo "  Bilinen şişme noktaları ve bunların dışında kalan büyük dizinler ölçülür; büyükten küçüğe sıralanır."
@@ -3265,6 +3612,21 @@ fi
 if (( KESIF_MODE == 1 )); then
     kesif_report || exit 1
     exit 0
+fi
+
+# --paketler yalnızca listeler. Kaldırma --paket-kaldir/--uygulama-kaldir ile
+# ve yalnızca arayüzden yapılır (yukarıdaki GUVENLI_TEMIZLIK_UI kapısı).
+if (( PAKET_MODE == 1 )); then
+    paket_raporu || exit 1
+    exit 0
+fi
+if (( PAKET_KALDIR_MODE == 1 )); then
+    paket_kaldir_calistir
+    exit $?
+fi
+if (( UYGULAMA_KALDIR_MODE == 1 )); then
+    uygulama_kaldir_calistir
+    exit $?
 fi
 
 # --envanter ev dizinindeki eşik üstü dosyaları kalıcı durum dosyasıyla

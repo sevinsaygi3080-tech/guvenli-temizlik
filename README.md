@@ -40,7 +40,13 @@ eden test betikleri.
 - `--envanter` — ev dizininde eşik üstü dosyaları kalıcı durum dosyasıyla izler:
   dizin toplamları, yaş, önceki görüntüye göre büyüme. Hiçbir dosya silinmez;
   yalnızca kendi durum dosyası yazılır (ayrıntı: "Akıllı takip" bölümü).
-- `--json DOSYA` — `--dry-run`, `--kesif` ve `--envanter` için makinece okunabilir JSON raporu yazar.
+- `--paketler` — elle ya da harici kaynaktan yüklenmiş paket ve uygulamaları
+  gruplar hâlinde listeler (yerel `.deb`, üçüncü taraf depoları, artık `rc`
+  yapılandırmaları, snap, flatpak, AppImage); hiçbir şey silmez. Kaynak,
+  `apt-cache policy` tablosundan tahmin edilir. Kaldırma ayrıdır:
+  `--paket-kaldir --simulasyon` ile apt simülasyonu, gerçek kaldırma yalnızca
+  arayüzden seçim ve onayla yapılır (`apt-get purge`; sudo ister).
+- `--json DOSYA` — `--dry-run`, `--kesif`, `--envanter` ve `--paketler` için makinece okunabilir JSON raporu yazar.
 - `--ayarlar` — ayarlar ekranını açar: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar.
 - `--dogrula`, `--validate` — yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz.
 - `--devam` — kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası).

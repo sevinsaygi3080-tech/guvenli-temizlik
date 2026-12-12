@@ -54,12 +54,24 @@ export function PendingPlan() {
   return window['go']['main']['App']['PendingPlan']();
 }
 
+export function RemoveApps(arg1, arg2) {
+  return window['go']['main']['App']['RemoveApps'](arg1, arg2);
+}
+
+export function RemovePackages(arg1, arg2) {
+  return window['go']['main']['App']['RemovePackages'](arg1, arg2);
+}
+
 export function ScanBloat() {
   return window['go']['main']['App']['ScanBloat']();
 }
 
 export function ScanInventory() {
   return window['go']['main']['App']['ScanInventory']();
+}
+
+export function ScanPackages() {
+  return window['go']['main']['App']['ScanPackages']();
 }
 
 export function SystemProfile() {
