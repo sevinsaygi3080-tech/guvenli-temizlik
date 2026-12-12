@@ -2983,6 +2983,10 @@ KESIF_SPOTS=(
     "$HOME/.cache|Kullanıcı önbellekleri|uygulama bazında elle incele|du|"
     "$HOME/.npm|NPM indirme önbelleği|betik adımı: npm|du|npm"
     "$HOME/.local/share/Trash|Masaüstü çöp kutusu|elle boşalt|du|"
+    "/var/crash|Çökme raporları|eski raporları elle incele ve sil|du|"
+    "/var/lib/snapd/snaps|Snap paket revizyonları|snap list --all ile eski revizyonları gör|du|"
+    "$HOME/.local/share/containers/storage|Podman depolama (kök kullanıcısız)|podman system prune|du|"
+    "/var/lib/libvirt/images|Sanal makine diskleri (libvirt)|kullanılmayanları virt-manager ya da virsh üzerinden sil|du|"
 )
 
 # Sabit listede olmayan büyük dizinler de rapora eklenir: /var derinlik 2'de
@@ -2990,8 +2994,10 @@ KESIF_SPOTS=(
 # iken sıralı du 15 sn sürüyordu; paralel ölçüm ~2,4 sn. Bir sabit noktanın
 # atası olan dizin (ör. ~/.local) tümüyle atlanmaz: sabit noktayla çakışmayan
 # alt dizinleri de görülsün diye o kolda bir seviye daha inilir.
-KESIF_EXTRA_MIN_BYTES=200000000
-KESIF_EXTRA_LIMIT=5
+KESIF_EXTRA_MIN_BYTES=${KESIF_EXTRA_MIN_BYTES:-200000000}
+KESIF_EXTRA_LIMIT=${KESIF_EXTRA_LIMIT:-5}
+KESIF_EXTRA_TIMEOUT=${KESIF_EXTRA_TIMEOUT:-120}
+KESIF_SPOT_TIMEOUT=${KESIF_SPOT_TIMEOUT:-180}
 KESIF_PARALLEL=4
 
 # Yalnızca gerçek yollarla ölçülen sabit noktalar. Günlük satırı bir dizin
@@ -3048,7 +3054,7 @@ kesif_extra_dirs() {
         (( bytes >= KESIF_EXTRA_MIN_BYTES )) || continue
         kesif_covered "$path" && continue
         printf '%s\t%s\n' "$bytes" "$path"
-    done < <(du -b -x -d 2 /var 2>/dev/null || true)
+    done < <(timeout "$KESIF_EXTRA_TIMEOUT" du -b -x -d 2 /var 2>/dev/null || true)
 
     # Ev: her üst düzey dizin ayrı ölçülür, KESIF_PARALLEL kadar paralel;
     # -print0/-0 boşluklu adları korur. -d KESIF_HOME_DU_DEPTH, sabit noktaların
@@ -3059,7 +3065,7 @@ kesif_extra_dirs() {
         kesif_covered "$path" && continue
         rows+=("$bytes"$'\t'"$path")
     done < <(find "$HOME" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null \
-        | xargs -0 -r -n1 -P"$KESIF_PARALLEL" du -b -x -d "$KESIF_HOME_DU_DEPTH" 2>/dev/null || true)
+        | timeout "$KESIF_EXTRA_TIMEOUT" xargs -0 -r -n1 -P"$KESIF_PARALLEL" du -b -x -d "$KESIF_HOME_DU_DEPTH" 2>/dev/null || true)
 
     # Yol sırasına göre ata, çocuğundan önce gelir; çocuk atlanır.
     while IFS= read -r candidate; do
@@ -3076,7 +3082,7 @@ kesif_extra_dirs() {
         kept+=("$candidate")
     done < <(printf '%s\n' "${rows[@]}" | LC_ALL=C sort -t$'\t' -k2)
 
-    printf '%s\n' "${kept[@]}" | LC_ALL=C sort -rn
+    printf '%s\n' "${kept[@]}" | LC_ALL=C sort -t$'\t' -k1,1rn -k2,2
 }
 
 # docker system df boyutları "18.51GB" gibi SI birimleriyle verir; toplam bayt.
@@ -3130,57 +3136,62 @@ kesif_permission_failure() {
     return 1
 }
 
-# kesif_measure_spot <yol> <kaynak>: "durum bayt" yazar.
-# Durumlar: ok | missing | denied (izin/erişim) | error (yetki dışı ölçüm hatası).
-# İkisi ayrı tutulur çünkü önerileri farklıdır: denied'de yükseltilmiş yetki
+# kesif_measure_spot <yol> <kaynak>: "durum bayt not" yazar; not: "-" | "sudo".
+# Durumlar: ok | partial (kısmi: bazı alt girdiler okunamadı) | missing
+# (yol ya da komut yok) | denied (izin/erişim) | error (yetki dışı ölçüm
+# hatası). denied/error ayrımı öneriyi belirler: denied'de yükseltilmiş yetki
 # işe yarayabilir, error'da yaramaz. Kaynağı journal/docker olan satırlarda
-# "yol" gerçek bir dosya yolu değil, ölçüm kaynağının adıdır (ör. journalctl
-# --disk-usage); varlık kontrolü yalnızca du ile ölçülen gerçek yollar için
-# yapılır.
+# "yol" gerçek bir dosya yolu değil, ölçüm kaynağının adıdır; komut yoksa
+# durum missing olur (hata değil: kurulmamış aracı kullanıcı düzeltemez).
+# Varlık kontrolü yalnızca du ile ölçülen gerçek yollar için yapılır.
 kesif_measure_spot() {
-    local path=$1 source=$2 bytes="" errfile="" errtext=""
+    local path=$1 source=$2 bytes="" errfile="" errtext="" sudo_bytes=""
     local -a du_args=(-sbx)
     case $source in
-        journal) bytes=$(journal_disk_usage_bytes 2>/dev/null) || bytes="" ;;
-        docker) bytes=$(docker_disk_usage_bytes 2>/dev/null) || bytes="" ;;
+        journal)
+            command -v journalctl >/dev/null 2>&1 || { printf 'missing 0 -'; return 0; }
+            bytes=$(journal_disk_usage_bytes 2>/dev/null) || bytes=""
+            [[ $bytes =~ ^[0-9]+$ ]] || { printf 'error 0 -'; return 0; }
+            printf 'ok %s -' "$bytes"; return 0 ;;
+        docker)
+            command -v docker >/dev/null 2>&1 || { printf 'missing 0 -'; return 0; }
+            bytes=$(docker_disk_usage_bytes 2>/dev/null) || bytes=""
+            [[ $bytes =~ ^[0-9]+$ ]] || { printf 'error 0 -'; return 0; }
+            printf 'ok %s -' "$bytes"; return 0 ;;
         # journald dizini journalctl satırında sayıldığı için buradan çıkarılır.
         logs) du_args+=(--exclude=journal) ;;
     esac
-    if [[ ! $bytes =~ ^[0-9]+$ ]]; then
-        if [[ $source != "du" && $source != "logs" ]]; then
-            printf 'error 0'
-            return 0
-        fi
-        if [[ ! -e $path ]]; then
-            printf 'missing 0'
-            return 0
-        fi
-        # du'nun stderr'i izin hatasını ayırt eder (stdout'ta boyut, stderr'de hata).
-        errfile=$(mktemp 2>/dev/null) || { printf 'error 0'; return 0; }
-        bytes=$(du "${du_args[@]}" -- "$path" 2>"$errfile" | cut -f1) || true
-        errtext=$(cat -- "$errfile" 2>/dev/null || true)
-        rm -f -- "$errfile"
-        if [[ ! $bytes =~ ^[0-9]+$ ]]; then
-            if kesif_permission_failure "$errtext"; then
-                # Ev dışı (kök) alan kullanıcı du'suna kapalı olabilir;
-                # parolasız sudo varsa aynı ölçümü sudo ile yineler. Parola
-                # sorulmaz; sudo yoksa ya da yineleme de ölçemezse denied kalır.
-                if [[ $path != "$HOME" && $path != "$HOME"/* ]] \
-                    && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-                    bytes=$(sudo -n du "${du_args[@]}" -- "$path" 2>/dev/null | cut -f1) || bytes=""
-                fi
-                if [[ $bytes =~ ^[0-9]+$ ]]; then
-                    printf 'ok %s' "$bytes"
-                else
-                    printf 'denied 0'
-                fi
-            else
-                printf 'error 0'
-            fi
-            return 0
+    [[ -e $path ]] || { printf 'missing 0 -'; return 0; }
+    # du'nun stderr'i izin hatasını ayırt eder (stdout'ta boyut, stderr'de hata).
+    # du hatada da kısmi toplam yazabilir: stderr boş değilse sonuç tam değil,
+    # "partial" işaretlenir; kısmi boyut "ok" gibi sunulmaz.
+    errfile=$(mktemp 2>/dev/null) || { printf 'error 0 -'; return 0; }
+    bytes=$(timeout "$KESIF_SPOT_TIMEOUT" du "${du_args[@]}" -- "$path" 2>"$errfile" | cut -f1) || true
+    errtext=$(cat -- "$errfile" 2>/dev/null || true)
+    rm -f -- "$errfile"
+    if [[ -z $errtext && $bytes =~ ^[0-9]+$ ]]; then
+        printf 'ok %s -' "$bytes"; return 0
+    fi
+    if kesif_permission_failure "$errtext" \
+        && [[ $path != "$HOME" && $path != "$HOME"/* ]] \
+        && [[ ${GUVENLI_TEMIZLIK_KESIF_SUDO:-1} != 0 ]] \
+        && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+        # Ev dışı (kök) alan kullanıcı du'suna kapalı olabilir; parolasız sudo
+        # varsa aynı ölçüm yinelenir ve raporda "sudo" notuyla açıkça
+        # işaretlenir (salt okunur tarama sessizce kök yetkisi kazanmaz).
+        # Parola sorulmaz. Kapatmak için: GUVENLI_TEMIZLIK_KESIF_SUDO=0.
+        sudo_bytes=$(sudo -n du "${du_args[@]}" -- "$path" 2>/dev/null | cut -f1) || sudo_bytes=""
+        if [[ $sudo_bytes =~ ^[0-9]+$ ]]; then
+            printf 'ok %s sudo' "$sudo_bytes"; return 0
         fi
     fi
-    printf 'ok %s' "$bytes"
+    if [[ $bytes =~ ^[0-9]+$ ]]; then
+        printf 'partial %s -' "$bytes"
+    elif kesif_permission_failure "$errtext"; then
+        printf 'denied 0 -'
+    else
+        printf 'error 0 -'
+    fi
 }
 
 # JSON dizelerinde tırnak ve ters bölü kaçışı; yollar buradan geçer.
@@ -3521,12 +3532,39 @@ kesif_report() {
     echo "  Hiçbir dosya silinmez; her satır ne olduğunu ve güvenli sonraki adımı söyler."
     echo
 
-    local entry path label hint source step status bytes sep=$'\x1f'
+    local entry path label hint source step status bytes note sep=$'\x1f'
     local -a measured=()
-    local denied=0 failed=0 missing_count=0 total=0
+    local denied=0 failed=0 missing_count=0 total=0 partial_count=0 sudo_count=0
+    # Sabit noktalar paralel ölçülür (çoğu du koşusudur; KESIF_PARALLEL'lı
+    # gruplar hâlinde). Ölçüm sonucu dosya başına yazılır, sıra korunur.
+    local spot_tmpdir="" spot_idx=0 _bg=0
+    spot_tmpdir=$(mktemp -d) || spot_tmpdir=""
+    if [[ -n $spot_tmpdir ]]; then
+        for entry in "${KESIF_SPOTS[@]}"; do
+            (
+                IFS='|' read -r _sp _sl _sh _ss _st <<<"$entry"
+                kesif_measure_spot "$_sp" "$_ss" > "$spot_tmpdir/$spot_idx"
+            ) &
+            spot_idx=$((spot_idx + 1)); _bg=$((_bg + 1))
+            if (( _bg >= KESIF_PARALLEL )); then
+                wait || true
+                _bg=0
+            fi
+        done
+        wait || true
+    fi
+    spot_idx=0
     for entry in "${KESIF_SPOTS[@]}"; do
         IFS='|' read -r path label hint source step <<<"$entry"
-        IFS=' ' read -r status bytes < <(kesif_measure_spot "$path" "$source")
+        if [[ -n $spot_tmpdir ]]; then
+            IFS=' ' read -r status bytes note < "$spot_tmpdir/$spot_idx"
+        else
+            IFS=' ' read -r status bytes note < <(kesif_measure_spot "$path" "$source")
+        fi
+        spot_idx=$((spot_idx + 1))
+        note=${note:-}
+        [[ -n $status ]] || status=error
+        [[ $bytes =~ ^[0-9]+$ ]] || bytes=0
         if [[ $status == "missing" ]]; then
             missing_count=$((missing_count + 1))
             continue
@@ -3537,27 +3575,31 @@ kesif_report() {
             failed=$((failed + 1))
         else
             total=$((total + bytes))
+            [[ $status == "partial" ]] && partial_count=$((partial_count + 1))
+            [[ $note == "sudo" ]] && sudo_count=$((sudo_count + 1))
         fi
-        measured+=("$(printf '%020d%s%s%s%s%s%s%s%s%s%s' "$bytes" "$sep" "$path" "$sep" "$label" "$sep" "$hint" "$sep" "$step" "$sep" "$status")")
+        measured+=("$(printf '%020d%s%s%s%s%s%s%s%s%s%s%s%s' "$bytes" "$sep" "$path" "$sep" "$label" "$sep" "$hint" "$sep" "$step" "$sep" "$status" "$sep" "$note")")
     done
+    [[ -n $spot_tmpdir ]] && rm -rf "$spot_tmpdir"
 
     # Sabit listede olmayan büyük dizinler: en büyük KESIF_EXTRA_LIMIT tanesi.
     local extra_bytes extra_path
     while IFS=$'\t' read -r extra_bytes extra_path; do
         [[ -z ${extra_path:-} ]] && continue
         total=$((total + extra_bytes))
-        measured+=("$(printf '%020d%s%s%s%s%s%s%s%s%s%s' "$extra_bytes" "$sep" "$extra_path" "$sep" "Listede olmayan büyük dizin" "$sep" "listede yok; silmeden önce içeriğe bak" "$sep" "" "$sep" "ok")")
-    done < <(kesif_extra_dirs | LC_ALL=C sort -rn | head -n "$KESIF_EXTRA_LIMIT")
+        measured+=("$(printf '%020d%s%s%s%s%s%s%s%s%s%s%s%s' "$extra_bytes" "$sep" "$extra_path" "$sep" "Listede olmayan büyük dizin" "$sep" "listede yok; silmeden önce içeriğe bak" "$sep" "" "$sep" "ok" "$sep" "-")")
+    done < <(kesif_extra_dirs | LC_ALL=C sort -t$'\t' -k1,1rn -k2,2 | head -n "$KESIF_EXTRA_LIMIT")
 
     printf '%-10s %-40s %s\n' "BOYUT" "KONUM" "NE YAPMALI"
     printf '%-10s %-40s %s\n' "----------" "----------------------------------------" "---------------------------------------"
     local -a json_spots=()
     local human count=0
-    while IFS=$'\x1f' read -r bytes path label hint step status; do
+    while IFS=$'\x1f' read -r bytes path label hint step status note; do
         [[ -z ${path:-} ]] && continue
         bytes=$((10#$bytes))
         count=$((count + 1))
-        if [[ $status == "ok" ]]; then
+        [[ $note == "-" ]] && note=""
+        if [[ $status == "ok" || $status == "partial" ]]; then
             human=$(human_bytes "$bytes")
         else
             human="ölçülemedi"
@@ -3567,18 +3609,29 @@ kesif_report() {
             printf '%-10s %-40s %s\n' "" "" "yetki yok: bu konum okunamıyor; yükseltilmiş yetkiyle ölçülebilir"
         elif [[ $status == "error" ]]; then
             printf '%-10s %-40s %s\n' "" "" "ölçüm başarısız: boyut alınamadı (izin hatası değil); komutu elle çalıştırıp kontrol edin"
+        elif [[ $status == "partial" ]]; then
+            printf '%-10s %-40s %s\n' "" "" "kısmi ölçüm: bazı alt dizinler okunamadı; boyut eksik olabilir"
         fi
-        json_spots+=("$(printf '    {"path": "%s", "label": "%s", "hint": "%s", "step": "%s", "bytes": %s, "status": "%s"}' \
+        if [[ $note == "sudo" ]]; then
+            printf '%-10s %-40s %s\n' "" "" "kök yetkisiyle ölçüldü (parolasız sudo)"
+        fi
+        json_spots+=("$(printf '    {"path": "%s", "label": "%s", "hint": "%s", "step": "%s", "bytes": %s, "status": "%s", "note": "%s"}' \
             "$(json_escape "$path")" "$(json_escape "$label")" "$(json_escape "$hint")" \
-            "$(json_escape "$step")" "$bytes" "$status")")
-    done < <(printf '%s\n' "${measured[@]}" | LC_ALL=C sort -rn)
+            "$(json_escape "$step")" "$bytes" "$status" "$(json_escape "$note")")")
+    done < <(printf '%s\n' "${measured[@]}" | LC_ALL=C sort -t$'\x1f' -k1,1rn -k2,2)
 
     echo
     printf '  Ek tarama: /var (derinlik 2) ve ev dizini (sabit noktalarla çakışmayan en sığ dizinler); eşik %s, en fazla %s satır.\n' \
         "$(human_bytes "$KESIF_EXTRA_MIN_BYTES")" "$KESIF_EXTRA_LIMIT"
     printf '  Ölçülen toplam: %s (%s konum)\n' "$(human_bytes "$total")" "$count"
+    if (( partial_count > 0 )); then
+        printf '  Kısmen ölçülen: %s konum (bazı alt girdiler okunamadı; boyut eksik olabilir)\n' "$partial_count"
+    fi
+    if (( sudo_count > 0 )); then
+        printf '  Kök yetkisiyle (sudo) ölçülen: %s konum\n' "$sudo_count"
+    fi
     if (( denied > 0 )); then
-        printf '  Yetki nedeniyle ölçülemeyen: %s konum\n' "$denied"
+        printf '  Yetki nedeniyle ölçülemeyen: %s konum (kök alanlar için parolasız sudo: sudo -n true)\n' "$denied"
     fi
     if (( failed > 0 )); then
         printf '  Ölçüm hatası nedeniyle ölçülemeyen: %s konum\n' "$failed"
@@ -3589,7 +3642,10 @@ kesif_report() {
     echo "  Bu mod hiçbir dosya silmez; temizlik için ilgili betik adımını kullanın."
 
     if [[ -n $JSON_FILE ]]; then
-        {
+        # Atomik yazım: yarım kalan rapor yerine önceki bütün rapor kalır;
+        # arayüz dosyayı hemen okur, kısmi JSON çözümleme hatasına dönmemeli.
+        local json_tmp="${JSON_FILE}.tmp.$$"
+        if ! {
             printf '{\n  "schema_version": 1,\n  "total_bytes": %s,\n  "spots": [\n' "$total"
             local first=1 spot
             for spot in "${json_spots[@]}"; do
@@ -3597,10 +3653,16 @@ kesif_report() {
                 printf '%s' "$spot"
             done
             printf '\n  ]\n}\n'
-        } > "$JSON_FILE" || {
+        } > "$json_tmp"; then
             echo "JSON raporu yazılamadı: $JSON_FILE" >&2
+            rm -f -- "$json_tmp"
             return 1
-        }
+        fi
+        if ! mv -f -- "$json_tmp" "$JSON_FILE"; then
+            echo "JSON raporu yazılamadı: $JSON_FILE" >&2
+            rm -f -- "$json_tmp"
+            return 1
+        fi
         echo "  JSON raporu yazıldı: $JSON_FILE"
     fi
     return 0

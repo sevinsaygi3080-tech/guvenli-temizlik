@@ -21,6 +21,11 @@ Yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler.
 Ev dizininde eşik üstü dosyaları kalıcı durum dosyasıyla izler (dizin
 toplamları, yaş, önceki görüntüye göre büyüme). Hiçbir dosya silinmez.
 .TP
+.B \-\-kesif
+Salt okunur sistem şişmesi taraması: bilinen noktaları (du, journalctl,
+docker system df) ve listede olmayan eşik üstü dizinleri ölçüp sıralar.
+Durumlar ok/partial/denied/error/missing; ayrıntı README'dedir.
+.TP
 .B \-\-paketler
 Elle ya da harici kaynaktan yüklenmiş paket ve uygulamaları listeler
 (yerel .deb, üçüncü taraf depoları, artık rc yapılandırmaları, snap,

@@ -17,8 +17,12 @@ export function formatBytes(bytes) {
 
 // Ölçülemeyen konum boyut yerine "ölçülemedi" gösterir; betik bu satırları
 // status=denied (izin/okunamama), status=error (yetki dışı ölçüm hatası) ya da
-// status=missing olarak işaretler. Ayrım raporda öneriyi belirler, etiketi değil.
+// status=missing olarak işaretler. status=partial kısmi okumadır: boyut
+// gösterilir ama "(kısmi)" etiketiyle eksik olabileceği belirtilir.
 export function spotSizeText(spot) {
+  if (spot?.status === "partial") {
+    return `${formatBytes(spot.bytes)} (kısmi)`;
+  }
   if (spot?.status !== "ok") {
     return "ölçülemedi";
   }

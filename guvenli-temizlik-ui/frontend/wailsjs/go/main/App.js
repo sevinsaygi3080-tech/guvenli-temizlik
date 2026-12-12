@@ -50,6 +50,10 @@ export function LastInventory() {
   return window['go']['main']['App']['LastInventory']();
 }
 
+export function OpenFolder(arg1) {
+  return window['go']['main']['App']['OpenFolder'](arg1);
+}
+
 export function PendingPlan() {
   return window['go']['main']['App']['PendingPlan']();
 }

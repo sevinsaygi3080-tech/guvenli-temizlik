@@ -16,6 +16,7 @@ test("ölçülemeyen konum 'ölçülemedi' yazar", () => {
 });
 
 test("bilinmeyen ya da eksik durum boyut uydurmaz", () => {
+  assert.equal(spotSizeText({ bytes: 4096, status: "partial" }), "4.0 KB (kısmi)");
   assert.equal(spotSizeText({ bytes: 4096, status: "missing" }), "ölçülemedi");
   assert.equal(spotSizeText({ bytes: 4096, status: "error" }), "ölçülemedi");
   assert.equal(spotSizeText({ bytes: 4096 }), "ölçülemedi");

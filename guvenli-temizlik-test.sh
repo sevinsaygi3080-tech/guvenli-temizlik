@@ -896,7 +896,13 @@ case $path in
     */lib/flatpak) size=900000000 ;;
     */apt/lists) size=128000000 ;;
     */apt/archives) size=12345678 ;;
-    */.cache) size=600000000 ;;
+    */.cache)
+        # İzin hatasına rağmen kısmi toplam yazılıyor: durum "partial" olmalı,
+        # kısmi boyut tam "ok" gibi sunulmamalı (toplama girer ama işaretli).
+        echo "du: cannot read directory '$path/alt': Permission denied" >&2
+        printf '600000000\t%s\n' "$path"
+        exit 1
+        ;;
     # İzin dışı ölçüm hatası: du çıktı vermeden düşüyor, stderr'de izin mesajı
     # yok. Betik bunu "denied" değil "error" saymalı; yoksa kullanıcıyı
     # gereksiz yere root ile çalıştırmaya yönlendirir.
@@ -949,6 +955,8 @@ require_text "$KESIF_OUT" "Yetki nedeniyle ölçülemeyen:" || exit 1
 require_text "$KESIF_OUT" "Ölçüm hatası nedeniyle ölçülemeyen:" || exit 1
 require_text "$KESIF_OUT" "yetki yok: bu konum okunamıyor" || exit 1
 require_text "$KESIF_OUT" "ölçüm başarısız: boyut alınamadı" || exit 1
+require_text "$KESIF_OUT" "Kısmen ölçülen:" || exit 1
+require_text "$KESIF_OUT" "kısmi ölçüm:" || exit 1
 # "root ile çalıştır" yalnızca izin hatası olan satırda geçmeli; genel ölçüm
 # hatasında bu öneri yanlış yönlendirme olur.
 python3 - "$KESIF_OUT" "$KESIF_HOME" <<'PY'
@@ -979,8 +987,8 @@ fi
 echo "PASS: --kesif salt okunur (ev dizini ve XDG_STATE_HOME değişmedi)" >&2
 
 # JSON: geçerli, beklenen alanlarla, büyükten küçüğe sıralı; toplam yalnızca
-# ölçülebilen (status=ok) konumları kapsamalı. Ev önbelleği satırı, $HOME'un
-# KESIF_SPOTS içinde doğru genişlediğini kanıtlar.
+# ölçülebilen (status=ok ya da partial) konumları kapsamalı. Ev önbelleği
+# satırı, $HOME'un KESIF_SPOTS içinde doğru genişlediğini kanıtlar.
 python3 - "$KESIF_JSON" "$KESIF_HOME" <<'PY'
 import json, sys
 path, home = sys.argv[1], sys.argv[2]
@@ -990,23 +998,25 @@ assert report["schema_version"] == 1, report.get("schema_version")
 assert isinstance(report["total_bytes"], int) and report["total_bytes"] > 0
 spots = report["spots"]
 assert isinstance(spots, list) and spots, "rapor boş"
-required = {"path", "label", "hint", "step", "bytes", "status"}
+required = {"path", "label", "hint", "step", "bytes", "status", "note"}
 for spot in spots:
     assert required <= set(spot), spot
     assert isinstance(spot["path"], str) and spot["path"], spot
     assert isinstance(spot["bytes"], int) and spot["bytes"] >= 0
-    assert spot["status"] in ("ok", "denied", "error"), spot
+    assert spot["status"] in ("ok", "partial", "denied", "error", "missing"), spot
+    assert isinstance(spot["note"], str), spot
     assert spot["hint"], spot
 sizes = [spot["bytes"] for spot in spots]
 assert sizes == sorted(sizes, reverse=True), sizes
 assert report["total_bytes"] == sum(
-    spot["bytes"] for spot in spots if spot["status"] == "ok"
+    spot["bytes"] for spot in spots if spot["status"] in ("ok", "partial")
 )
 cache = [spot for spot in spots if spot["path"] == home + "/.cache"]
 assert cache, "geçici ev dizininin .cache satırı raporda yok"
 # Stub 4 MB diyor: satır $HOME/.cache'i ölçmeli, ev dizinini ya da başka bir
 # yolu değil (yanlış genişleme 1000 bayta düşer ve burada yakalanır).
 assert cache[0]["bytes"] == 600000000, cache[0]
+assert cache[0]["status"] == "partial", cache[0]
 # Listede olmayan büyük dizinler: eşik üstü ikisi de raporda olmalı.
 extra = [spot for spot in spots if spot["path"] in (home + "/buyuk-klasor", "/var/lib/buyukdizin")]
 assert {spot["path"] for spot in extra} == {home + "/buyuk-klasor", "/var/lib/buyukdizin"}, extra
@@ -1087,10 +1097,66 @@ vartmp = [s for s in spots if s["path"] == "/var/tmp"]
 assert len(vartmp) == 1, vartmp
 assert vartmp[0]["status"] == "ok", vartmp[0]
 assert vartmp[0]["bytes"] == 42424242, vartmp[0]
+assert vartmp[0]["note"] == "sudo", vartmp[0]
 trash = [s for s in spots if s["path"] == home + "/.local/share/Trash"]
 assert len(trash) == 1 and trash[0]["status"] == "denied", trash
 PY
 echo "PASS: --kesif kök alanda parolasız sudo ölçüm yinelemesi yapar, ev alanında yapmaz" >&2
+
+# Komutu olmayan ölçüm kaynakları (docker/journalctl kurulu değilse) "error"
+# değil "missing" sayılır ve rapora listelenmez. PATH çiftliği gerçek araçların
+# yurtlarından docker/journalctl'i dışlar; du stub'ı çiftliğe ayrıca konur.
+KESIF_FARM="$TEST_HOME/kesif-farm"
+mkdir -p "$KESIF_FARM"
+for _kesif_tool in /usr/bin/* /bin/*; do
+    _kesif_name=${_kesif_tool##*/}
+    [[ $_kesif_name == docker || $_kesif_name == journalctl ]] && continue
+    [[ -e $KESIF_FARM/$_kesif_name ]] || ln -s "$_kesif_tool" "$KESIF_FARM/$_kesif_name" 2>/dev/null || true
+done
+rm -f "$KESIF_FARM/du"
+cp "$KESIF_BIN/du" "$KESIF_FARM/du"
+chmod +x "$KESIF_FARM/du"
+KESIF3_JSON="$TEST_HOME/kesif3-report.json"
+if ! PATH="$KESIF_FARM" env HOME="$KESIF_HOME" XDG_STATE_HOME="$KESIF_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif --json "$KESIF3_JSON" >"$TEST_HOME/kesif3.out" 2>&1; then
+    echo "FAIL: --kesif (komutsuz çiftlik) sıfır olmayan kodla çıktı" >&2
+    cat "$TEST_HOME/kesif3.out" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/kesif3.out" "Bu sistemde bulunmayan:" || exit 1
+python3 - "$KESIF3_JSON" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+paths = {s["path"] for s in report["spots"]}
+assert "journalctl --disk-usage" not in paths, paths
+assert "/var/lib/docker" not in paths, paths
+PY
+echo "PASS: --kesif komutu eksik kaynakları missing sayar ve listelemez" >&2
+
+# Taslak koruma: KESIF_SPOTS satırları tam 5 alanlı (ipuçlarında alan ayırıcı
+# | geçemez) ve adım kimlikleri STEP_TABLE'da var olmalı; Go tarafındaki
+# planSteps listesi de betiğin adım tablosuyla tutarlı kalmalı.
+if ! python3 - "$SRC" <<'PY'
+import os, re, sys
+script = open(sys.argv[1], encoding="utf-8").read()
+step_block = re.search(r"STEP_TABLE=\((.*?)\)", script, re.S).group(1)
+step_ids = set(re.findall(r'"([a-z]+):', step_block))
+spot_block = re.search(r"KESIF_SPOTS=\((.*?)\)", script, re.S).group(1)
+for row in re.findall(r'"([^"]*)"', spot_block):
+    fields = row.split("|")
+    assert len(fields) == 5, row
+    assert not fields[4] or fields[4] in step_ids, row
+assert os.path.exists("guvenli-temizlik-ui/app.go"), "app.go bulunamadı (repo kökünden çalıştırılmalı)"
+appgo = open("guvenli-temizlik-ui/app.go", encoding="utf-8").read()
+plan_ids = set(re.findall(r'"([a-z]+)"', re.search(r"var planSteps = \[\]string\{([^}]*)\}", appgo).group(1)))
+assert plan_ids <= step_ids, plan_ids
+assert plan_ids == {"dup", "big"}, plan_ids
+PY
+then
+    echo "FAIL: KESIF_SPOTS/STEP_TABLE/planSteps tutarlılığı bozuldu" >&2
+    exit 1
+fi
+echo "PASS: kesif adım kimlikleri ve planSteps betikle tutarlı" >&2
 
 # Diğer modlarla birleşim reddedilmeli; hata stderr'e, stdout boş kalmalı.
 KESIF_CONFLICT_OUT="$TEST_HOME/kesif-conflict.out"

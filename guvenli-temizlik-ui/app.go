@@ -150,12 +150,19 @@ func (a *App) GetAvailableSteps() []StepInfo {
 // GUVENLI_TEMIZLIK_UI marks the caller as the app, which the script requires
 // before it honours its auto-confirm flag (--evet).
 func (a *App) runScript(args ...string) (string, error) {
-	cmd := exec.Command("bash", append([]string{a.scriptPath}, args...)...)
+	return a.runScriptContext(context.Background(), args...)
+}
+
+func (a *App) runScriptContext(ctx context.Context, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "bash", append([]string{a.scriptPath}, args...)...)
 	cmd.Env = append(append([]string{}, os.Environ()...), "LANG=C.UTF-8", "GUVENLI_TEMIZLIK_UI=1")
 
 	output, err := cmd.CombinedOutput()
 	outStr := strings.TrimSpace(string(output))
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return outStr, fmt.Errorf("betik zaman aşımına uğradı\n\n%s", outStr)
+		}
 		return outStr, fmt.Errorf("betik hata ile bitti: %v\n\n%s", err, outStr)
 	}
 	return outStr, nil
@@ -244,6 +251,10 @@ type BloatSpot struct {
 	Step   string `json:"step"`
 	Bytes  int64  `json:"bytes"`
 	Status string `json:"status"`
+	// Note marks how the size was obtained: "sudo" when measured with
+	// passwordless sudo, empty otherwise. Status "partial" means some
+	// subdirectories could not be read, so Bytes understates the spot.
+	Note string `json:"note"`
 }
 
 // ScanInfo is the bloat report: what takes space, how much, and the safe next
@@ -252,6 +263,10 @@ type ScanInfo struct {
 	Spots      []BloatSpot `json:"spots"`
 	TotalBytes int64       `json:"totalBytes"`
 	Output     string      `json:"output"`
+	// PrevSpots/PrevAt are the previous scan from the state cache, so the
+	// UI can show per-spot deltas. Empty/zero on the first scan.
+	PrevSpots []BloatSpot `json:"prevSpots"`
+	PrevAt    int64       `json:"prevAt"`
 }
 
 // InventoryDir is one level-1 directory total from the persistent inventory:
@@ -607,7 +622,9 @@ func (a *App) ScanBloat() (ScanInfo, error) {
 	tmp.Close()
 	defer os.Remove(reportPath)
 
-	out, err := a.runScript("--kesif", "--json", reportPath)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	out, err := a.runScriptContext(ctx, "--kesif", "--json", reportPath)
 	if err != nil {
 		return ScanInfo{Output: out}, err
 	}
@@ -623,7 +640,71 @@ func (a *App) ScanBloat() (ScanInfo, error) {
 	if err := json.Unmarshal(data, &report); err != nil {
 		return ScanInfo{Output: out}, fmt.Errorf("tarama raporu çözümlenemedi: %v", err)
 	}
-	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out}, nil
+	prev, _ := loadKesifCache()
+	saveKesifCache(report.Spots)
+	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out, PrevSpots: prev.Spots, PrevAt: prev.AtUnix}, nil
+}
+
+// kesifCacheFile stores the previous scan in the state directory so the UI
+// can show how much each spot grew or shrank since the last scan.
+const kesifCacheFile = "kesif-son.json"
+
+type kesifCache struct {
+	AtUnix int64       `json:"at"`
+	Spots  []BloatSpot `json:"spots"`
+}
+
+func loadKesifCache() (kesifCache, bool) {
+	dir, err := planDir()
+	if err != nil {
+		return kesifCache{}, false
+	}
+	data, err := os.ReadFile(filepath.Join(dir, kesifCacheFile))
+	if err != nil {
+		return kesifCache{}, false
+	}
+	var c kesifCache
+	if err := json.Unmarshal(data, &c); err != nil {
+		return kesifCache{}, false
+	}
+	return c, true
+}
+
+func saveKesifCache(spots []BloatSpot) {
+	dir, err := planDir()
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	data, err := json.Marshal(kesifCache{AtUnix: time.Now().Unix(), Spots: spots})
+	if err != nil {
+		return
+	}
+	tmp := filepath.Join(dir, kesifCacheFile+".tmp")
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, filepath.Join(dir, kesifCacheFile))
+}
+
+// OpenFolder opens a directory (or the parent directory of a file) in the
+// system file manager. Only existing absolute paths are accepted and no
+// shell is involved, so a crafted path cannot execute anything.
+func (a *App) OpenFolder(path string) error {
+	clean := filepath.Clean(path)
+	if !filepath.IsAbs(clean) {
+		return fmt.Errorf("mutlak yol gerekli: %s", path)
+	}
+	info, err := os.Stat(clean)
+	if err != nil {
+		return fmt.Errorf("yol açılamadı: %v", err)
+	}
+	if !info.IsDir() {
+		clean = filepath.Dir(clean)
+	}
+	return exec.Command("xdg-open", clean).Start()
 }
 
 // ScanInventory runs the persistent inventory (--envanter) and returns the

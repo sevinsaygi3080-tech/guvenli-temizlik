@@ -682,7 +682,7 @@
 /* Tarama satırları */
 .scan-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 84px 52px;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 10px;
   font-size: 0.78rem;
@@ -696,6 +696,24 @@
 
 .scan-row.dim {
   opacity: 0.55;
+}
+
+.scan-actions {
+  display: flex;
+  gap: 2px;
+  justify-content: flex-end;
+}
+
+.scan-note {
+  color: #fbbf24;
+}
+
+.v .delta.up {
+  color: #fca5a5;
+}
+
+.v .delta.down {
+  color: #86efac;
 }
 
 .scan-main {

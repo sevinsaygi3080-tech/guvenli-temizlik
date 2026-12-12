@@ -26,6 +26,8 @@ export function GetCategories():Promise<Array<main.CategoryInfo>>;
 
 export function LastInventory():Promise<main.RememberedInventory>;
 
+export function OpenFolder(arg1:string):Promise<void>;
+
 export function PendingPlan():Promise<main.PlanInfo>;
 
 export function RemoveApps(arg1:string,arg2:Array<string>):Promise<string>;

@@ -1,7 +1,7 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
+import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, DiscardPlan, DryRunCleanup, ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
 import {barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText} from './scan-format.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
@@ -21,7 +21,7 @@ document.querySelector('#app').innerHTML = `
         <div id="fs-text">Ev · ölçüm bekleniyor</div>
         <div class="fs-bar"><i id="fs-fill"></i></div>
       </div>
-      <div class="status-pill" id="statusPill" title="Hazır. Hiçbir dosya silinmez."><span class="dot"></span><span id="statusText">Hazır</span></div>
+      <div class="status-pill" id="statusPill" role="status" aria-live="polite" title="Hazır. Hiçbir dosya silinmez."><span class="dot"></span><span id="statusText">Hazır</span></div>
     </header>
 
     <nav class="tabbar" role="tablist" aria-label="Bölümler">
@@ -681,7 +681,14 @@ btnConfirmApply.onclick = async () => {
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !modalEl.hidden && !busy) {
-    closeConfirm();
+    if (pendingModalResolve) {
+      const resolve = pendingModalResolve;
+      if (modalRestore) modalRestore();
+      modalEl.hidden = true;
+      resolve(false);
+    } else {
+      closeConfirm();
+    }
   }
 });
 
@@ -708,29 +715,52 @@ btnDryRun.onclick = async () => {
   }
 };
 
-// The scan ranks known space hogs and names the safe next step. Rows whose step
-// is a system step get a "Temizle" button (dry-run first, then confirmed run).
+// The scan ranks known space hogs and names the safe next step. Measurable
+// rows (ok/partial) with a system step get a "Temizle" button (dry-run first,
+// then confirmed run); denied/error rows show their reason instead. Every
+// row can copy its path; real paths can also be opened in the file manager.
 function renderScan(scan) {
   const spots = scan.spots || [];
   if (spots.length === 0) {
     removeCard('scanCard');
     return;
   }
-  const maxBytes = Math.max(1, ...spots.filter((s) => s.status === 'ok').map((s) => s.bytes || 0));
-  const rows = spots.map((spot, i) => `
-    <div class="scan-row${spot.status !== 'ok' ? ' dim' : ''}">
+  const measured = (s) => s.status === 'ok' || s.status === 'partial';
+  const prevByPath = new Map((scan.prevSpots || []).map((s) => [s.path, s]));
+  const maxBytes = Math.max(1, ...spots.filter(measured).map((s) => s.bytes || 0));
+  const rows = spots.map((spot, i) => {
+    const prev = prevByPath.get(spot.path);
+    const delta = prev && measured(spot) && measured(prev)
+      ? signedDelta((spot.bytes || 0) - (prev.bytes || 0)) : null;
+    const reason = spot.note === 'sudo'
+      ? 'kök yetkisiyle ölçüldü'
+      : spot.status === 'denied' ? 'yetki yok: okunamıyor'
+      : spot.status === 'error' ? 'ölçüm başarısız'
+      : spot.status === 'partial' ? 'kısmi ölçüm' : '';
+    const acts = [];
+    if (spot.step && measured(spot)) {
+      acts.push(`<button class="btn-link scan-clean-btn" data-index="${i}">Temizle</button>`);
+    }
+    if (String(spot.path || '').startsWith('/')) {
+      acts.push(`<button class="btn-link scan-open-btn" data-index="${i}">Klasör</button>`);
+    }
+    acts.push(`<button class="btn-link scan-copy-btn" data-index="${i}">Kopyala</button>`);
+    return `
+    <div class="scan-row${measured(spot) ? '' : ' dim'}">
       <span class="scan-main">
         <span class="p" title="${escapeHTML(spot.path)}">${escapeHTML(spot.path)}</span>
-        <span class="scan-desc">${escapeHTML(spot.label)}${spot.hint ? ` · ${escapeHTML(spot.hint)}` : ''}</span>
+        <span class="scan-desc">${escapeHTML(spot.label)}${spot.hint ? ` · ${escapeHTML(spot.hint)}` : ''}${reason ? ` · <span class="scan-note">${escapeHTML(reason)}</span>` : ''}</span>
       </span>
-      <div class="bar-track"><i style="width:${spot.status === 'ok' ? barPercent(spot.bytes, maxBytes) : 0}%"></i></div>
-      <span class="v">${spotSizeText(spot)}</span>
-      ${spot.step ? `<button class="btn-link scan-clean-btn" data-index="${i}">Temizle</button>` : '<span></span>'}
-    </div>
-  `).join("");
+      <div class="bar-track"><i style="width:${measured(spot) ? barPercent(spot.bytes, maxBytes) : 0}%"></i></div>
+      <span class="v">${spotSizeText(spot)}${delta && delta.kind !== 'flat' ? ` <span class="delta ${delta.kind}">${delta.text}</span>` : ''}</span>
+      <span class="scan-actions">${acts.join('')}</span>
+    </div>`;
+  }).join("");
+  const prevNote = scan.prevAt > 0
+    ? ` · farklar önceki taramaya göre (${new Date(scan.prevAt * 1000).toLocaleDateString('tr-TR')})` : '';
   const card = showCard('scanCard', `
     <div class="result-head">
-      <h3>🔍 Sistem taraması</h3><span class="when">ölçüm silmez; "Temizle" önce dry-run gösterir</span>
+      <h3>🔍 Sistem taraması</h3><span class="when">ölçüm silmez; "Temizle" önce dry-run gösterir${prevNote}</span>
       <div class="stat-chips">
         <span class="stat"><b>${spots.length}</b> konum</span>
         <span class="stat"><b>${formatBytes(scan.totalBytes)}</b></span>
@@ -742,6 +772,66 @@ function renderScan(scan) {
   // Each row's button cleans that spot: dry-run first, then a confirmed run.
   card.querySelectorAll('.scan-clean-btn').forEach((btn) => {
     btn.onclick = () => runSpotClean(spots[Number(btn.dataset.index)]);
+  });
+  card.querySelectorAll('.scan-open-btn').forEach((btn) => {
+    btn.onclick = async () => {
+      const spot = spots[Number(btn.dataset.index)];
+      try {
+        await OpenFolder(spot.path);
+      } catch (err) {
+        showStatus(`Klasör açılamadı: ${err}`, "error");
+      }
+    };
+  });
+  card.querySelectorAll('.scan-copy-btn').forEach((btn) => {
+    btn.onclick = async () => {
+      const spot = spots[Number(btn.dataset.index)];
+      try {
+        await navigator.clipboard.writeText(spot.path);
+        showStatus("Yol kopyalandı.", "success");
+      } catch {
+        showStatus("Yol kopyalanamadı.", "error");
+      }
+    };
+  });
+}
+
+// Generic one-shot confirmation on the shared #modal (plan apply uses the
+// same dialog with its own handlers; originals are restored afterwards).
+let pendingModalResolve = null;
+let modalRestore = null;
+function confirmWithModal({title, description, warning, lines, confirmText}) {
+  return new Promise((resolve) => {
+    const titleEl = document.getElementById('modal-title');
+    const descEl = modalEl.querySelector('.modal-card > p');
+    const warnEl = modalEl.querySelector('.modal-warning');
+    const saved = {
+      title: titleEl.textContent, desc: descEl.textContent, warn: warnEl.textContent,
+      list: modalListEl.innerHTML, confirm: btnConfirmApply.textContent,
+      onConfirm: btnConfirmApply.onclick, onCancel: btnCancelApply.onclick,
+    };
+    const restore = () => {
+      titleEl.textContent = saved.title;
+      descEl.textContent = saved.desc;
+      warnEl.textContent = saved.warn;
+      modalListEl.innerHTML = saved.list;
+      btnConfirmApply.textContent = saved.confirm;
+      btnConfirmApply.onclick = saved.onConfirm;
+      btnCancelApply.onclick = saved.onCancel;
+      modalRestore = null;
+      pendingModalResolve = null;
+    };
+    modalRestore = restore;
+    pendingModalResolve = resolve;
+    titleEl.textContent = title;
+    descEl.textContent = description;
+    warnEl.textContent = warning;
+    modalListEl.innerHTML = lines.map((l) => `<li>${escapeHTML(l)}</li>`).join("");
+    btnConfirmApply.textContent = confirmText;
+    btnConfirmApply.onclick = () => { restore(); modalEl.hidden = true; resolve(true); };
+    btnCancelApply.onclick = () => { restore(); modalEl.hidden = true; resolve(false); };
+    modalEl.hidden = false;
+    btnConfirmApply.focus();
   });
 }
 
@@ -768,12 +858,13 @@ async function runSpotClean(spot) {
   if (!dryRunOk) return;
 
   // Ask before doing anything destructive. The dry-run above is the preview.
-  const ok = window.confirm(
-    `"${spot.step}" adımı gerçekten çalıştırılsın mı?\n\n` +
-    `Konum: ${spot.path}\n` +
-    `Ölçülen: ${spotSizeText(spot)}\n\n` +
-    `Bu işlem geri alınamaz.`
-  );
+  const ok = await confirmWithModal({
+    title: "Temizlik adımını çalıştır?",
+    description: `"${spot.step}" adımı gerçekten çalıştırılsın mı? Bu işlem geri alınamaz.`,
+    warning: "Önce dry-run çıktısı gösterildi; gerçek çalıştırmada adım kendi güvenlik kontrollerini yapar.",
+    lines: [`Konum: ${spot.path}`, `Ölçülen: ${spotSizeText(spot)}`],
+    confirmText: "Çalıştır",
+  });
   if (!ok) {
     showStatus("İptal edildi. Hiçbir dosya silinmedi.", "");
     return;

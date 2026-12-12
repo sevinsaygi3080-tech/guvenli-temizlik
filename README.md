@@ -46,6 +46,21 @@ eden test betikleri.
   `apt-cache policy` tablosundan tahmin edilir. Kaldırma ayrıdır:
   `--paket-kaldir --simulasyon` ile apt simülasyonu, gerçek kaldırma yalnızca
   arayüzden seçim ve onayla yapılır (`apt-get purge`; sudo ister).
+- `--kesif` — salt okunur sistem şişmesi taraması: bilinen noktalar
+  (coredump, Docker (`docker system df`), systemd günlükleri
+  (`journalctl --disk-usage`), apt önbelleği ve listeleri, flatpak,
+  `/var/tmp`, `/var/log` (journald hariç), `~/.cache`, `~/.npm`, masaüstü
+  çöp kutusu, çekirdek raporları, snap revizyonları, podman/libvirt
+  depolama) `du` ile ölçülür; ayrıca `/var` (derinlik 2) ve ev dizininde
+  listede olmayan eşik üstü dizinler de eklenir (`KESIF_EXTRA_MIN_BYTES`,
+  varsayılan 200 MB; en fazla `KESIF_EXTRA_LIMIT`, varsayılan 5). Satır
+  durumları: `ok` (tam ölçüm), `partial` (bazı alt dizinler okunamadı;
+  boyut eksik olabilir), `denied` (izin yok), `error` (yetki dışı ölçüm
+  hatası), `missing` (yol ya da komut yok; raporda listelenmez). `note`
+  alanı `sudo` ise boyut parolasız sudo ile ölçülmüştür (kapatmak için
+  `GUVENLI_TEMIZLIK_KESIF_SUDO=0`). Ölçümler süre sınırlarıyla çalışır
+  (`KESIF_SPOT_TIMEOUT` varsayılan 180 sn, `KESIF_EXTRA_TIMEOUT` 120 sn).
+  Hiçbir dosya silinmez.
 - `--json DOSYA` — `--dry-run`, `--kesif`, `--envanter` ve `--paketler` için makinece okunabilir JSON raporu yazar.
 - `--ayarlar` — ayarlar ekranını açar: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar.
 - `--dogrula`, `--validate` — yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz.

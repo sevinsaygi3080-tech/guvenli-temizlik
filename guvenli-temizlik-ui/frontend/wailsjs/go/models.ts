@@ -7,6 +7,7 @@ export namespace main {
 	    step: string;
 	    bytes: number;
 	    status: string;
+	    note: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new BloatSpot(source);
@@ -20,6 +21,7 @@ export namespace main {
 	        this.step = source["step"];
 	        this.bytes = source["bytes"];
 	        this.status = source["status"];
+	        this.note = source["note"];
 	    }
 	}
 	export class CategoryInfo {
@@ -420,6 +422,8 @@ export namespace main {
 	    spots: BloatSpot[];
 	    totalBytes: number;
 	    output: string;
+	    prevSpots: BloatSpot[];
+	    prevAt: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ScanInfo(source);
@@ -430,6 +434,8 @@ export namespace main {
 	        this.spots = this.convertValues(source["spots"], BloatSpot);
 	        this.totalBytes = source["totalBytes"];
 	        this.output = source["output"];
+	        this.prevSpots = this.convertValues(source["prevSpots"], BloatSpot);
+	        this.prevAt = source["prevAt"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
