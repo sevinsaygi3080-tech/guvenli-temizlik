@@ -8,32 +8,65 @@ import (
 	"time"
 )
 
-func TestKesifCacheRoundtrip(t *testing.T) {
+func TestKesifHistoryRoundtrip(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", base)
-	spots := []BloatSpot{{Path: "/var/log", Bytes: 4096, Status: "partial", Note: "sudo"}}
-	saveKesifCache(spots)
-	got, ok := loadKesifCache()
-	if !ok {
-		t.Fatal("önbellek okunamadı")
-	}
-	if got.AtUnix <= 0 || len(got.Spots) != 1 || got.Spots[0].Path != "/var/log" ||
-		got.Spots[0].Status != "partial" || got.Spots[0].Note != "sudo" {
-		t.Fatalf("önbellek içeriği yanlış: %+v", got)
+	entry := kesifCacheEntry{AtUnix: 1700000000, Spots: []BloatSpot{{Path: "/var/log", Bytes: 4096, Status: "partial", Note: "sudo"}}}
+	saveKesifHistory([]kesifCacheEntry{entry})
+	got := loadKesifHistory()
+	if len(got) != 1 || got[0].AtUnix != entry.AtUnix || len(got[0].Spots) != 1 ||
+		got[0].Spots[0].Path != "/var/log" || got[0].Spots[0].Status != "partial" ||
+		got[0].Spots[0].Note != "sudo" {
+		t.Fatalf("geçmiş içeriği yanlış: %+v", got)
 	}
 	info, err := os.Stat(filepath.Join(base, "guvenli-temizlik-ui", kesifCacheFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Errorf("önbellek 0600 olmalı, gelen: %o", perm)
+		t.Errorf("geçmiş 0600 olmalı, gelen: %o", perm)
 	}
 }
 
-func TestKesifCacheMissing(t *testing.T) {
+func TestKesifHistoryLoadsV1(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	dir := filepath.Join(base, "guvenli-temizlik-ui")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	v1 := `{"at":1700000000,"spots":[{"path":"/var/log","label":"l","hint":"","step":"","bytes":10,"status":"ok","note":""}]}`
+	if err := os.WriteFile(filepath.Join(dir, kesifCacheFile), []byte(v1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := loadKesifHistory()
+	if len(got) != 1 || got[0].AtUnix != 1700000000 || len(got[0].Spots) != 1 || got[0].Spots[0].Bytes != 10 {
+		t.Fatalf("v1 geçmiş yanlış okundu: %+v", got)
+	}
+}
+
+func TestKesifHistoryMissing(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	if _, ok := loadKesifCache(); ok {
-		t.Fatal("yokken önbellek bulunmamalı")
+	if got := loadKesifHistory(); len(got) != 0 {
+		t.Fatalf("yokken geçmiş boş olmalı, gelen: %+v", got)
+	}
+}
+
+func TestKesifTrend(t *testing.T) {
+	history := []kesifCacheEntry{
+		{AtUnix: 1, Spots: []BloatSpot{{Path: "/var/log", Bytes: 100, Status: "ok"}, {Path: "/tmp", Bytes: 5, Status: "ok"}}},
+		{AtUnix: 2, Spots: []BloatSpot{{Path: "/var/log", Bytes: 0, Status: "denied"}, {Path: "/tmp", Bytes: 6, Status: "ok"}}},
+		{AtUnix: 3, Spots: []BloatSpot{{Path: "/tmp", Bytes: 7, Status: "ok"}}},
+	}
+	got := kesifTrend(history, BloatSpot{Path: "/var/log", Bytes: 150, Status: "ok"})
+	if len(got) != 2 || got[0] != 100 || got[1] != 150 {
+		t.Fatalf("ölçülemeyen taramalar atlanmalı, gelen: %v", got)
+	}
+	if got := kesifTrend(history, BloatSpot{Path: "/yeni", Bytes: 1, Status: "ok"}); got != nil {
+		t.Fatalf("geçmişsiz konum eğilim üretmemeli, gelen: %v", got)
+	}
+	if got := kesifTrend(history, BloatSpot{Path: "/var/log", Bytes: 0, Status: "denied"}); got != nil {
+		t.Fatalf("ölçülemeyen güncel konum eğilim üretmemeli, gelen: %v", got)
 	}
 }
 

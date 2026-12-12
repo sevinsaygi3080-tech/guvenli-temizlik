@@ -263,6 +263,9 @@ type BloatSpot struct {
 	// passwordless sudo, empty otherwise. Status "partial" means some
 	// subdirectories could not be read, so Bytes understates the spot.
 	Note string `json:"note"`
+	// Trend is this spot's measured bytes across recent scans, oldest
+	// first, current scan last. Empty when there is no usable history.
+	Trend []int64 `json:"trend,omitempty"`
 }
 
 // ScanInfo is the bloat report: what takes space, how much, and the safe next
@@ -650,9 +653,29 @@ func (a *App) ScanBloat() (ScanInfo, error) {
 	if err := json.Unmarshal(data, &report); err != nil {
 		return ScanInfo{Output: out}, fmt.Errorf("tarama raporu çözümlenemedi: %v", err)
 	}
-	prev, _ := loadKesifCache()
-	saveKesifCache(report.Spots)
-	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out, PrevSpots: prev.Spots, PrevAt: prev.AtUnix}, nil
+	history := loadKesifHistory()
+	var prevSpots []BloatSpot
+	var prevAt int64
+	if len(history) > 0 {
+		prevSpots = history[len(history)-1].Spots
+		prevAt = history[len(history)-1].AtUnix
+	}
+	for i := range report.Spots {
+		report.Spots[i].Trend = kesifTrend(history, report.Spots[i])
+	}
+	// Cache the current scan (without nested trend series) and keep only
+	// the most recent kesifHistoryMax scans for per-spot trends.
+	cached := make([]BloatSpot, len(report.Spots))
+	copy(cached, report.Spots)
+	for i := range cached {
+		cached[i].Trend = nil
+	}
+	history = append(history, kesifCacheEntry{AtUnix: time.Now().Unix(), Spots: cached})
+	if len(history) > kesifHistoryMax {
+		history = history[len(history)-kesifHistoryMax:]
+	}
+	saveKesifHistory(history)
+	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out, PrevSpots: prevSpots, PrevAt: prevAt}, nil
 }
 
 func (a *App) setScanCancel(fn context.CancelFunc) {
@@ -688,32 +711,74 @@ func (a *App) CancelScanInventory() {
 	}
 }
 
-// kesifCacheFile stores the previous scan in the state directory so the UI
-// can show how much each spot grew or shrank since the last scan.
+// kesifCacheFile stores recent scans in the state directory so the UI can
+// show per-spot deltas since the last scan and trends across scans.
+// v2 format: {"version":2,"scans":[{"at":…,"spots":[…]}]} (newest last,
+// capped at kesifHistoryMax). The v1 format ({"at":…,"spots":[…]}, a
+// single scan) is still readable.
 const kesifCacheFile = "kesif-son.json"
 
-type kesifCache struct {
+const kesifHistoryMax = 12
+
+type kesifCacheEntry struct {
 	AtUnix int64       `json:"at"`
 	Spots  []BloatSpot `json:"spots"`
 }
 
-func loadKesifCache() (kesifCache, bool) {
+type kesifCacheV2 struct {
+	Version int               `json:"version"`
+	Scans   []kesifCacheEntry `json:"scans"`
+}
+
+func spotMeasured(s BloatSpot) bool {
+	return s.Status == "ok" || s.Status == "partial"
+}
+
+// kesifTrend returns the spot's measured byte values across the stored
+// scans (oldest first) plus the current scan, skipping scans where the
+// spot was missing or unmeasured. Nil when the current scan itself is
+// not measured or there is no earlier comparable value.
+func kesifTrend(history []kesifCacheEntry, current BloatSpot) []int64 {
+	if !spotMeasured(current) {
+		return nil
+	}
+	var values []int64
+	for _, entry := range history {
+		for _, s := range entry.Spots {
+			if s.Path == current.Path && spotMeasured(s) {
+				values = append(values, s.Bytes)
+				break
+			}
+		}
+	}
+	values = append(values, current.Bytes)
+	if len(values) < 2 {
+		return nil
+	}
+	return values
+}
+
+func loadKesifHistory() []kesifCacheEntry {
 	dir, err := planDir()
 	if err != nil {
-		return kesifCache{}, false
+		return nil
 	}
 	data, err := os.ReadFile(filepath.Join(dir, kesifCacheFile))
 	if err != nil {
-		return kesifCache{}, false
+		return nil
 	}
-	var c kesifCache
-	if err := json.Unmarshal(data, &c); err != nil {
-		return kesifCache{}, false
+	var v2 kesifCacheV2
+	if err := json.Unmarshal(data, &v2); err == nil && v2.Version == 2 && len(v2.Scans) > 0 {
+		return v2.Scans
 	}
-	return c, true
+	var v1 kesifCacheEntry
+	if err := json.Unmarshal(data, &v1); err != nil || v1.AtUnix <= 0 {
+		return nil
+	}
+	return []kesifCacheEntry{v1}
 }
 
-func saveKesifCache(spots []BloatSpot) {
+func saveKesifHistory(history []kesifCacheEntry) {
 	dir, err := planDir()
 	if err != nil {
 		return
@@ -721,7 +786,7 @@ func saveKesifCache(spots []BloatSpot) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
-	data, err := json.Marshal(kesifCache{AtUnix: time.Now().Unix(), Spots: spots})
+	data, err := json.Marshal(kesifCacheV2{Version: 2, Scans: history})
 	if err != nil {
 		return
 	}

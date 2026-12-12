@@ -41,6 +41,17 @@ export function signedDelta(deltaBytes) {
   return { text: `▼ -${formatBytes(-deltaBytes)}`, kind: "down" };
 }
 
+// Eğilim özeti: serinin ilk ve son değeri arasındaki farkı döndürür.
+// En az iki nokta ve sıfırdan farklı değişim gerekir; yoksa null.
+export function trendDelta(values) {
+  const nums = (Array.isArray(values) ? values : []).filter((v) => Number.isFinite(v));
+  if (nums.length < 2) return null;
+  const first = nums[0];
+  const last = nums[nums.length - 1];
+  if (last === first) return null;
+  return { first, last, delta: last - first, points: nums.length };
+}
+
 // Çubuk genişliği yüzdesi: değere göre ölçekler, 0–100 aralığında tutar;
 // görünürlük için pozitif en küçük değer %3 çizilir.
 export function barPercent(value, max) {

@@ -3,7 +3,7 @@ import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DryRunCleanup,
   ExcludePlanPaths, GetAvailableSteps, GetCategories, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, SystemProfile} from '../wailsjs/go/main/App';
-import {barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText} from './scan-format.mjs';
+import {barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {TAB_NAMES, isTabName, tabForCard} from './tabs.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
@@ -737,6 +737,8 @@ function renderScan(scan) {
     const prev = prevByPath.get(spot.path);
     const delta = prev && measured(spot) && measured(prev)
       ? signedDelta((spot.bytes || 0) - (prev.bytes || 0)) : null;
+    const trend = measured(spot) ? trendDelta(spot.trend) : null;
+    const trendHtml = trend ? ` <span class="trend delta ${trend.delta > 0 ? 'up' : 'down'}" title="Son ${trend.points} taramanın eğilimi"><svg class="spark" viewBox="0 0 48 14" width="48" height="14" aria-hidden="true"><polyline points="${sparklinePoints(spot.trend, 48, 14)}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg> ${signedDelta(trend.delta).text} eğilim</span>` : '';
     const reason = spot.note === 'sudo'
       ? 'kök yetkisiyle ölçüldü'
       : spot.status === 'denied' ? 'yetki yok: okunamıyor'
@@ -757,7 +759,7 @@ function renderScan(scan) {
         <span class="scan-desc">${escapeHTML(spot.label)}${spot.hint ? ` · ${escapeHTML(spot.hint)}` : ''}${reason ? ` · <span class="scan-note">${escapeHTML(reason)}</span>` : ''}</span>
       </span>
       <div class="bar-track"><i style="width:${measured(spot) ? barPercent(spot.bytes, maxBytes) : 0}%"></i></div>
-      <span class="v">${spotSizeText(spot)}${delta && delta.kind !== 'flat' ? ` <span class="delta ${delta.kind}">${delta.text}</span>` : ''}</span>
+      <span class="v">${spotSizeText(spot)}${delta && delta.kind !== 'flat' ? ` <span class="delta ${delta.kind}">${delta.text}</span>` : ''}${trendHtml}</span>
       <span class="scan-actions">${acts.join('')}</span>
     </div>`;
   }).join("");

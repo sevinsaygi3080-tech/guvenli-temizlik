@@ -712,6 +712,8 @@
   color: #fca5a5;
 }
 
+.trend { white-space: nowrap; font-size: .85em; opacity: .85; }
+.trend svg { vertical-align: -3px; }
 .v .delta.down {
   color: #86efac;
 }

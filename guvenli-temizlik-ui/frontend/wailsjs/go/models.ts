@@ -8,6 +8,7 @@ export namespace main {
 	    bytes: number;
 	    status: string;
 	    note: string;
+	    trend?: number[];
 	
 	    static createFrom(source: any = {}) {
 	        return new BloatSpot(source);
@@ -22,6 +23,7 @@ export namespace main {
 	        this.bytes = source["bytes"];
 	        this.status = source["status"];
 	        this.note = source["note"];
+	        this.trend = source["trend"];
 	    }
 	}
 	export class CategoryInfo {

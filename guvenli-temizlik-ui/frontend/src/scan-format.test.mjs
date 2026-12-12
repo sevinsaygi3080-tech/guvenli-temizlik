@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText } from "./scan-format.mjs";
+import { barPercent, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta } from "./scan-format.mjs";
 
 test("ölçülemeyen konum 'ölçülemedi' yazar", () => {
   const denied = {
@@ -101,4 +101,16 @@ test("kıvılcım çizgisi uçları içeride tutar", () => {
 
 test("düz seride kıvılcım çizgisi ortada yatay durur", () => {
   assert.equal(sparklinePoints([7, 7, 7], 100, 32), "0.0,16.0 50.0,16.0 100.0,16.0");
+});
+
+test("eğilim: ilk-son farkı ve nokta sayısı", () => {
+  assert.deepEqual(trendDelta([100, 120, 150]), { first: 100, last: 150, delta: 50, points: 3 });
+  assert.deepEqual(trendDelta([150, 100]), { first: 150, last: 100, delta: -50, points: 2 });
+});
+
+test("eğilim: yetersiz ya da değişimsiz seride null", () => {
+  assert.equal(trendDelta([100]), null);
+  assert.equal(trendDelta([100, 100]), null);
+  assert.equal(trendDelta(null), null);
+  assert.equal(trendDelta("x"), null);
 });
