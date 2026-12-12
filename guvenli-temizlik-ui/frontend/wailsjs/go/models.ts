@@ -501,6 +501,7 @@ export namespace main {
 	    startTimestamp: string;
 	    exitTimestamp: string;
 	    nextElapseTimestamp: string;
+	    failureDetail: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ScheduledTask(source);
@@ -520,6 +521,7 @@ export namespace main {
 	        this.startTimestamp = source["startTimestamp"];
 	        this.exitTimestamp = source["exitTimestamp"];
 	        this.nextElapseTimestamp = source["nextElapseTimestamp"];
+	        this.failureDetail = source["failureDetail"];
 	    }
 	}
 	export class ScheduledTasks {

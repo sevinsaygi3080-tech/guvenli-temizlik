@@ -1027,3 +1027,4 @@
 .scheduled-failed { color: #fca5a5; border-color: #991b1b; }
 .scheduled-running { color: #93c5fd; border-color: #1d4ed8; }
 .scheduled-muted { color: #94a3b8; }
+.scheduled-detail { margin-top: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.68rem; line-height: 1.5; color: #fca5a5; background: rgba(69, 26, 3, 0.35); border: 1px solid #7f1d1d; border-radius: 7px; padding: 7px 10px; white-space: pre-wrap; word-break: break-word; }

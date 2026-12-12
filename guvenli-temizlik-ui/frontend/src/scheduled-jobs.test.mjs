@@ -46,6 +46,18 @@ test('son başarı, hata, devam eden çalışma ve eksik zaman damgası ayrışt
   });
 });
 
+test('başarısız görevin günlük ayrıntısı escaped olarak gösterilir', () => {
+  const html = renderScheduledTasks({available: true, tasks: [{
+    ...task,
+    result: 'exit-code', exitStatus: 1,
+    startTimestamp: 'Mon 2026-12-14 00:10:00 +03',
+    failureDetail: 'hata: disk dolu <x>\nson satır',
+  }]});
+  assert.match(html, /scheduled-detail/);
+  assert.match(html, /disk dolu &lt;x&gt;/);
+  assert.match(html, /Son çalışma başarısız/);
+});
+
 test('görev listesi sonraki tetiklemeyi, son durumu ve escaped etiketleri gösterir', () => {
   const html = renderScheduledTasks({available: true, tasks: [{
     ...task,

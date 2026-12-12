@@ -83,6 +83,59 @@ UnitFileState=
 	}
 }
 
+func TestScheduledTasksFetchesFailureDetail(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd user units are Linux-specific")
+	}
+	binDir := t.TempDir()
+	fixture := `Result=exit-code
+ExecMainStatus=1
+ExecMainStartTimestamp=Mon 2026-12-14 00:10:00 +03
+ExecMainExitTimestamp=Mon 2026-12-14 00:10:01 +03
+Id=guvenli-temizlik-envanter.service
+LoadState=loaded
+ActiveState=inactive
+UnitFileState=static
+
+Result=success
+ExecMainStatus=0
+ExecMainStartTimestamp=Mon 2026-12-14 00:11:00 +03
+ExecMainExitTimestamp=Mon 2026-12-14 00:11:01 +03
+Id=guvenli-temizlik-kesif.service
+LoadState=loaded
+ActiveState=inactive
+UnitFileState=static
+`
+	writeFake := func(name, body string) {
+		path := filepath.Join(binDir, name)
+		if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFake("systemctl", "#!/bin/sh\nprintf '%s' '"+fixture+"'\n")
+	writeFake("journalctl", "#!/bin/sh\nprintf 'eski satır\n2026-12-14 hatalı: disk dolu <x>\nson satır\n'\n")
+	t.Setenv("PATH", binDir)
+
+	got := (&App{}).ScheduledTasks()
+	if !got.Available {
+		t.Fatalf("fake systemctl okunamadı: %+v", got)
+	}
+	byID := make(map[string]ScheduledTask, len(got.Tasks))
+	for _, task := range got.Tasks {
+		byID[task.ID] = task
+	}
+	inv := byID["envanter"]
+	if !strings.Contains(inv.FailureDetail, "disk dolu") || !strings.Contains(inv.FailureDetail, "son satır") {
+		t.Fatalf("başarısız görevin günlüğü alınmadı: %+v", inv)
+	}
+	if byID["kesif"].FailureDetail != "" {
+		t.Fatalf("başarılı görevin günlüğü alınmamalı: %+v", byID["kesif"])
+	}
+	if byID["cop-kutusu"].FailureDetail != "" {
+		t.Fatalf("kurulu olmayanın günlüğü alınmamalı: %+v", byID["cop-kutusu"])
+	}
+}
+
 func TestScheduledTasksReportsSystemdUnavailable(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("systemd user units are Linux-specific")

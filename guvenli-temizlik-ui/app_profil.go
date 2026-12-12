@@ -51,6 +51,9 @@ type ScheduledTask struct {
 	StartTimestamp      string `json:"startTimestamp"`
 	ExitTimestamp       string `json:"exitTimestamp"`
 	NextElapseTimestamp string `json:"nextElapseTimestamp"`
+	// FailureDetail holds the last journal lines for a failed run (empty
+	// otherwise), so the UI can show why without a terminal.
+	FailureDetail string `json:"failureDetail"`
 }
 
 type ScheduledTasks struct {
@@ -169,7 +172,47 @@ func (a *App) ScheduledTasks() ScheduledTasks {
 		}
 		return ScheduledTasks{Message: "systemd --user erişilemiyor: " + message}
 	}
-	return ScheduledTasks{Available: true, Tasks: scheduledTasksFromShow(string(output))}
+	tasks := scheduledTasksFromShow(string(output))
+	for i := range tasks {
+		if scheduledTaskFailed(tasks[i]) {
+			tasks[i].FailureDetail = fetchFailureDetail(tasks[i].ID)
+		}
+	}
+	return ScheduledTasks{Available: true, Tasks: tasks}
+}
+
+// scheduledTaskFailed mirrors the UI's failure rule: an installed service
+// that is not currently running and whose last run did not succeed.
+func scheduledTaskFailed(t ScheduledTask) bool {
+	return t.ServiceInstalled && !t.ServiceActive &&
+		(t.ExitStatus != 0 || (t.Result != "" && t.Result != "success"))
+}
+
+// fetchFailureDetail returns the last few journal lines of a unit's most
+// recent run, bounded in time and size. Any failure leaves it empty.
+func fetchFailureDetail(id string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "journalctl", "--user", "-u", "guvenli-temizlik-"+id+".service", "-n", "8", "--no-pager", "--no-hostname").Output()
+	if err != nil {
+		return ""
+	}
+	lines := []string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		runes := []rune(line)
+		if len(runes) > 200 {
+			line = string(runes[:200]) + "…"
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) > 5 {
+		lines = lines[len(lines)-5:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // parseOSRelease extracts PRETTY_NAME from /etc/os-release content.

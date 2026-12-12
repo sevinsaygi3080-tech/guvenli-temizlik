@@ -47,6 +47,7 @@ export function renderScheduledTasks(data) {
         ${lastTimestamp ? `<span>${lastLabel}: <b>${escapeHTML(lastTimestamp)}</b></span>` : ''}
         ${nextTimestamp ? `<span>Sonraki: <b>${escapeHTML(nextTimestamp)}</b></span>` : ''}
       </div>
+      ${task.failureDetail ? `<div class="scheduled-detail">${escapeHTML(task.failureDetail)}</div>` : ''}
     </div>`;
   }).join('');
 
