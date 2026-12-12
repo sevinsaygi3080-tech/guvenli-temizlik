@@ -255,12 +255,18 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
   adımlar (`apt`, `journal`, `tmpfiles`, `pip`, `pycache`) zamanlayıcıyla
   koşar; `docker`, `dup` ve `big` bilerek otomatik değildir. Adımlar
   `sudo` ister — parolasız sudo yoksa bu üçü başarısız yazılıp diğerleri
-  sürer. İsterseniz komut komut parolasız sudo kuralını root ile ekleyin:
+  sürer. Aynı parolasız sudo, arayüzden paket kaldırmayı ve `--kesif`
+  kök alan ölçümünü de açar. Hazır kural dosyası repoda; bir kez kurmak
+  için (kendi parolanızla):
 
-  ```text
-  # /etc/sudoers.d/guvenli-temizlik (visudo ile düzenleyin)
-  elma ALL=(root) NOPASSWD: /usr/bin/apt clean, /usr/bin/apt autoclean, /usr/bin/journalctl --vacuum-time=14d, /usr/bin/systemd-tmpfiles --clean
+  ```bash
+  sudo install -m 0440 systemd/guvenli-temizlik.sudoers /etc/sudoers.d/guvenli-temizlik
+  sudo visudo -c
   ```
+
+  Kural, betiğin çağırdığı yönetici komutlarını tek tek listeler
+  (`apt clean`, `journalctl`, `tmpfiles`, ölçüm için `du`, kaldırma için
+  `apt-get purge`/`snap remove`); gerekçe dosya içindeki açıklamalarda.
 
   ```bash
   cp systemd/guvenli-temizlik-haftalik-temizlik.{service,timer} ~/.config/systemd/user/

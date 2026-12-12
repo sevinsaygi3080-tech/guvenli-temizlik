@@ -1,0 +1,19 @@
+# guvenli-temizlik parolasız sudo kuralı
+#
+# Kurulum (kendi parolanızla, bir kez):
+#   sudo install -m 0440 systemd/guvenli-temizlik.sudoers /etc/sudoers.d/guvenli-temizlik
+# İzin 0440 olmalı; aksi halde sudo hiç çalışmaz. Kuralı kaldırma:
+#   sudo rm /etc/sudoers.d/guvenli-temizlik
+#
+# Kural, betiğin çağırdığı yönetici komutlarını tek tek listeler:
+#   apt clean / apt autoclean      haftalık temizlik adımı
+#   journalctl --vacuum-time=14d   haftalık temizlik adımı
+#   systemd-tmpfiles --clean       haftalık temizlik adımı
+#   true                           parolasız sudo probu (sudo -n true)
+#   du                             kök alan ölçümü (--kesif, salt-okunur)
+#   apt-get purge *                arayüzden paket kaldırma (argümanlar değişken)
+#   snap remove *                  arayüzden snap kaldırma (argümanlar değişken)
+# SETENV: betik DEBIAN_FRONTEND=noninteractive ile çağırır; sudo ortamı
+# sıfırladığı için purge komutuna ortam aktarımı açık bırakıldı.
+# Not: snap kurulu değilse satırdaki /usr/bin/snap hiç eşleşmez, zararsızdır.
+elma ALL=(root) NOPASSWD: /usr/bin/true, /usr/bin/du, /usr/bin/apt clean, /usr/bin/apt autoclean, /usr/bin/journalctl --vacuum-time=14d, /usr/bin/systemd-tmpfiles --clean, SETENV: /usr/bin/apt-get purge *, /usr/bin/snap remove *
