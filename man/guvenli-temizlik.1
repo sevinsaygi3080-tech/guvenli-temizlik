@@ -47,6 +47,26 @@ masaüstü başlatıcısını kurar; betiğin yanındaki install.sh'e devreder v
 kalan argümanları ona iletir (\-\-zamanlayicilar zamanlayıcıları da
 etkinleştirir, \-\-kaldır her şeyi kaldırır). Temizlik yapmaz.
 .TP
+.B \-\-sadece ADIMLAR, \-\-atla ADIMLAR
+Çalıştırılacak adımları seçer ya da atlar (virgül ya da boşluk ayrılmış
+ad listesi). Yapılandırma ATLA anahtarı kalıcı atlamaları ekler.
+.TP
+.B \-\-kategori AD
+Yalnızca belirtilen kategorideki (bellek, çekirdek gibi) önerileri listeler.
+.TP
+.B \-\-min-bayt N, \-\-min N
+Büyük dosya listesi için alt boyut sınırı (bayt).
+.TP
+.B \-\-cop-kutusu [DİZİN], \-\-cop-kutusu-temizle [DİZİN], \-\-geri-al [DİZİN]
+Çöp kutusu oturumlarını listeler, temizler ya da son oturumu geri alır.
+.TP
+.B \-\-devam, \-\-devam-sifirla
+Kesintiye uğrayan planı kaldığı yerden sürdürür ya da devam durumunu sıfırlar.
+.TP
+.B \-\-paket-kaldir \-\- PAKET\&..., \-\-uygulama-kaldir TÜR UYGULAMA\&...
+Yalnızca arayüzden (GUVENLI_TEMIZLIK_UI=1) kullanılabilen yıkıcı modlar;
+\-\-simulasyon bayrağıyla prova edilebilir.
+.TP
 .B \-\-paketler
 Elle ya da harici kaynaktan yüklenmiş paket ve uygulamaları listeler
 (yerel .deb, üçüncü taraf depoları, artık rc yapılandırmaları, snap,
