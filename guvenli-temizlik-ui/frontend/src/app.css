@@ -767,6 +767,7 @@
 
 .drawer-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 9px;
   padding: 8px 13px;

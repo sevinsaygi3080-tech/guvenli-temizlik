@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -81,6 +83,56 @@ func TestParseInventoryState(t *testing.T) {
 	}
 	if rem.Dirs[0].Count != 2 || rem.Dirs[1].Bytes != 90 {
 		t.Fatalf("Dir alanları yanlış: %+v", rem.Dirs)
+	}
+}
+
+func TestSystemProfileSmoke(t *testing.T) {
+	p, err := (&App{}).SystemProfile()
+	if err != nil {
+		t.Fatalf("SystemProfile hata verdi: %v", err)
+	}
+	if p.OS == "" {
+		t.Fatal("OS boş olmamalı")
+	}
+	if len(p.Disks) == 0 {
+		t.Fatal("en az bir disk beklenir")
+	}
+	for _, d := range p.Disks {
+		if d.TotalBytes <= 0 {
+			t.Fatalf("disk toplamı pozitif olmalı: %+v", d)
+		}
+	}
+}
+
+func TestLastInventoryFromStateFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	stateDir := filepath.Join(dir, "guvenli-temizlik")
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fixture := "# envanter v1\n# created\t1700000000\n# complete\t1\n" +
+		"/a.bin\t1000\t512\t1700000000\t1700000000\t1\t2\t1\tfoo\t1\n"
+	if err := os.WriteFile(filepath.Join(stateDir, "envanter.tsv"), []byte(fixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rem, err := (&App{}).LastInventory()
+	if err != nil {
+		t.Fatalf("LastInventory hata verdi: %v", err)
+	}
+	if !rem.HasPrevious || rem.TrackedFiles != 1 || rem.TotalDiskBytes != 512 {
+		t.Fatalf("hatırlanan envanter yanlış: %+v", rem)
+	}
+}
+
+func TestLastInventoryMissingStateFile(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	rem, err := (&App{}).LastInventory()
+	if err != nil {
+		t.Fatalf("eksik durum dosyası hata olmamalı: %v", err)
+	}
+	if rem.HasPrevious {
+		t.Fatal("durum dosyası yokken HasPrevious true olmamalı")
 	}
 }
 

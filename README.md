@@ -368,6 +368,16 @@ Başlatıcı kaydı `~/.local/share/applications/guvenli-temizlik.desktop`;
 kurulumda `guvenli-temizlik`, `guvenli-temizlik-envanter.py`,
 `guvenli-temizlik-safe-delete.py` ve `guvenli-temizlik-ui` birlikte durur.
 
+Arayüz tek pencerede sekmelidir: **Temizlik** (adımlar, kategoriler, plan),
+**Envanter** ve **Tarama** bölümleri üst barın altındaki sekme çubuğundan
+geçilir. Tarama sekmesi çalışan sistemin profilini (OS, çekirdek, CPU,
+RAM, diskler) anlık ölçümle gösterir. Envanter sekmesi, betiğin sakladığı
+son ölçümün özetini (`envanter.tsv`) tarama yapmadan hatırlatır; yeni ölçüm
+bu özeti günceller. Sonuç kartlarının ilgili bölümleri kart içinde alt
+sekmelidir (plan dosyaları; dizinler, büyük dosyalar, büyüyenler,
+silinmiş-açık). Çıktı günlüğü de sekmelidir: her işlemin çıktısı kendi
+sekmesinde saklanır.
+
 ## Testler
 
 ```bash
@@ -375,7 +385,7 @@ bash -n guvenli-temizlik.sh guvenli-temizlik-test.sh guvenli-temizlik-docker-tes
 bash ./guvenli-temizlik-test.sh
 bash ./guvenli-temizlik-docker-test.sh
 (cd guvenli-temizlik-ui && go test ./...)
-(cd guvenli-temizlik-ui/frontend && node --test src/scan-format.test.mjs)
+(cd guvenli-temizlik-ui/frontend && node --test src/scan-format.test.mjs src/tabs.test.mjs)
 python3 tests/test_envanter.py
 python3 tests/test_category_and_safety.py
 ```
