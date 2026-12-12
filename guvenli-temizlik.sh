@@ -1247,7 +1247,6 @@ home_files() {
         done
     fi
     out=$(timeout "$SCAN_TIMEOUT" find "$HOME" -xdev -maxdepth "$SCAN_DEPTH" -type f \
-        -not -path "*/.*" \
         -not -path "*/node_modules/*" \
         -not -path "*/__pycache__/*" \
         -not -path "*/.venv/*" \
@@ -1264,11 +1263,14 @@ home_files() {
     if (( rc == 124 )); then
         return 2
     fi
+    # Gizli yol dışlaması HOME'a göreli yapılır: mutlak yoldaki "*/.*" kalıbı,
+    # HOME'un kendisinin gizli bir bileşeni varsa (örn. ~/.cache/fakehome)
+    # tüm sonuçları sessizce elerdi.
     if (( rc != 0 )); then
-        printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" 'NF == 3 && $1 >= min { print }'
+        printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" -v home="$HOME" 'NF == 3 && $1 >= min { rel = substr($3, length(home) + 2); if (rel ~ /(^|\/)\.[^\/]/) next; print }'
         return 3
     fi
-    printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" 'NF == 3 && $1 >= min { print }'
+    printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" -v home="$HOME" 'NF == 3 && $1 >= min { rel = substr($3, length(home) + 2); if (rel ~ /(^|\/)\.[^\/]/) next; print }'
 }
 
 snapshot_home_file() {

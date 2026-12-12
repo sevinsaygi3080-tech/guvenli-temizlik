@@ -693,6 +693,28 @@ env HOME="$TH" MIN_FILE_BYTES=4096 "$SRC" --dry-run --sadece big >"$MIN_OUT" 2>&
 require_text "$MIN_OUT" "ve üzeri dosya bulunamadı" || exit 1
 echo "PASS: eşikler (MIN_FILE_BYTES/BIG_LIST_LIMIT) ortamdan ayarlanıyor" >&2
 
+# Kontrol: HOME gizli bir dizin altındaysa tarama boş dönmemeli; gizli yol
+# dışlaması HOME'a göredir, mutlak yol kalıbı tüm dosyaları elerdi.
+HH="$TEST_HOME/.hidden-home"
+mkdir -p "$HH/sub/.gizli" "$HH/.gizli2"
+for i in 1 2 3; do head -c 2048 /dev/zero > "$HH/sub/h$i.bin"; done
+head -c 2048 /dev/zero > "$HH/sub/.gizli/sakli.bin"
+head -c 2048 /dev/zero > "$HH/.gizli2/sakli2.bin"
+head -c 2048 /dev/zero > "$HH/.sakli.bin"
+HID_OUT="$TEST_HOME/big-hidden.out"
+env HOME="$HH" MIN_FILE_BYTES=1024 BIG_LIST_LIMIT=15 \
+    "$SRC" --dry-run --sadece big >"$HID_OUT" 2>&1 || true
+listed=$(grep -c '^ *[0-9][0-9]*)' "$HID_OUT" 2>/dev/null || true)
+if [[ $listed -ne 3 ]]; then
+    echo "FAIL: gizli HOME altında $listed satır listelendi (3 bekleniyor)" >&2
+    exit 1
+fi
+if grep -q 'sakli' "$HID_OUT"; then
+    echo "FAIL: gizli yol dosyası listeye girdi" >&2
+    exit 1
+fi
+echo "PASS: gizli HOME altında tarama çalışıyor, gizli yollar dışlanıyor" >&2
+
 # Kontrol: LOG_MAX_BYTES ortamdan ayarlanabilmeli (2048 bayt eşiği).
 : > "$LOG_PATH"
 printf 'ESKI-LOG-%s\n' "$(head -c 2100 /dev/zero | tr '\0' 'x')" >> "$LOG_PATH"
