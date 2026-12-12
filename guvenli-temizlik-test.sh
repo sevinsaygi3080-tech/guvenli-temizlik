@@ -525,7 +525,7 @@ echo "PASS: gerçek mod TTY olmadan çalışmayı reddediyor" >&2
 
 # Kontrol: HOME boş ya da kök dizin ("\"/\") ise betik hiçbir ölçüm/silme
 # yapmadan durmalı (HOME=/ iken ev dizini adımları /usr altına uzanırdı).
-for bad_home in "" "/"; do
+for bad_home in "" "/" "//" "///"; do
     if env HOME="$bad_home" "$TEST_HOME/guvenli-temizlik.sh" </dev/null \
         >"$NOTTY_OUT" 2>"$NOTTY_ERR"; then
         echo "FAIL: HOME='$bad_home' iken betik çalıştı" >&2
@@ -714,6 +714,18 @@ if grep -q 'sakli' "$HID_OUT"; then
     exit 1
 fi
 echo "PASS: gizli HOME altında tarama çalışıyor, gizli yollar dışlanıyor" >&2
+
+# Kontrol: HOME sondaki eğik çizgi(ler)le verilirse kırpılır ve tarama
+# (HOME önek karşılaştırmaları) bozulmadan çalışır.
+SUB_OUT="$TEST_HOME/big-trailslash.out"
+env HOME="$TH//" MIN_FILE_BYTES=1024 BIG_LIST_LIMIT=15 \
+    "$SRC" --dry-run --sadece big >"$SUB_OUT" 2>&1 || true
+listed=$(grep -c '^ *[0-9][0-9]*)' "$SUB_OUT" 2>/dev/null || true)
+if [[ $listed -ne 5 ]]; then
+    echo "FAIL: sondaki eğik çizgili HOME ile $listed satır listelendi (5 bekleniyor)" >&2
+    exit 1
+fi
+echo "PASS: sondaki eğik çizgili HOME kırpılıyor, tarama çalışıyor" >&2
 
 # Kontrol: HOME'un kendi yolunda node_modules bileşeni varsa tarama boş
 # dönmemeli; HOME altındaki node_modules ise yine dışlanmalı.

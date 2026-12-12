@@ -559,6 +559,11 @@ home_gate() {
         echo "HOME mutlak bir yol olmalı (şu an: $HOME). Betik çalıştırılmadı." >&2
         return 1
     fi
+    # Sondaki "/"(ler) "$HOME"/* önek karşılaştırmalarını bozar; kök
+    # denetiminden önce kırpılır ("//" köke indirgenip reddedilir).
+    while [[ $HOME == */ && $HOME != "/" ]]; do
+        HOME=${HOME%/}
+    done
     if [[ $HOME == "/" ]]; then
         echo "HOME kök dizinini (\"/\") gösteriyor; ev dizinine bağlı adımlar güvenli değil. Betik çalıştırılmadı." >&2
         return 1
@@ -570,12 +575,6 @@ home_gate() {
 }
 
 home_gate || exit 1
-
-# Sondaki "/" "$HOME"/* önek karşılaştırmalarını bozar ve silme sessizce
-# tamamen dururdu.
-if [[ $HOME == */ ]]; then
-    HOME=${HOME%/}
-fi
 
 # Etkileşimli moddaki onaylar stdin'den okunur. stdin bir uçbirim değilse (ör.
 # cron, </dev/null) hiçbir onay okunamaz ve tüm adımlar sessizce "Atlandı."
