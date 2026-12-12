@@ -54,8 +54,9 @@ ad listesi). Yapılandırma ATLA anahtarı kalıcı atlamaları ekler.
 .B \-\-kategori AD
 Yalnızca belirtilen kategorideki (bellek, çekirdek gibi) önerileri listeler.
 .TP
-.B \-\-min-bayt N, \-\-min N
-Büyük dosya listesi için alt boyut sınırı (bayt).
+.B \-\-min BOYUT
+Yalnızca bu boyut ve üzerindeki temizlik adımları sorulur (ör. 100M, 512k,
+1048576). Envanterin dosya alt sınırı ayrıdır (MIN_FILE_BYTES).
 .TP
 .B \-\-cop-kutusu [DİZİN], \-\-cop-kutusu-temizle [DİZİN], \-\-geri-al [DİZİN]
 Çöp kutusu oturumlarını listeler, temizler ya da son oturumu geri alır.
@@ -75,6 +76,9 @@ seçim ve onayla yapılır.
 .TP
 .B \-\-json DOSYA
 \-\-dry\-run, \-\-kesif, \-\-envanter ve \-\-paketler için makinece okunabilir JSON raporu yazar.
+.TP
+.B \-\-help, \-\-yardim
+Kullanım metnini stdout'a yazar ve çıkar.
 .SH ENVIRONMENT
 .TP
 .B XDG_CONFIG_HOME, XDG_STATE_HOME, XDG_CACHE_HOME

@@ -239,6 +239,7 @@ usage() {
         echo "  --kesif-zamanla   keşif ölçümünü durum dosyasına yazar ve önceki ölçümden eşik üstü büyümeleri bildirir (zamanlayıcı için)"
         echo "  --paketler        elle ya da harici kaynaktan yüklenmiş paket/uygulamaları listeler; hiçbir şey silmez"
         echo "  --paket-kaldir -- PAKET...  seçili apt paketlerini kaldırır (yalnızca arayüzden; --simulasyon ile deneme çalışır)"
+        echo "  --uygulama-kaldir TÜR -- UYGULAMA...  seçili snap/flatpak uygulamalarını kaldırır (yalnızca arayüzden; --simulasyon ile deneme çalışır)"
         echo "  --envanter        ev dizininde eşik üstü dosyaları kalıcı olarak izler: dizin/kategori toplamları, yaş, önceki görüntüye göre büyüme; yalnızca kendi durum dosyasını yazar"
         echo "  --min BOYUT       yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. 100M, 512k, 1048576)"
         echo "  --sadece ADIMLAR  yalnızca bu adımlar çalışır (virgül ya da boşlukla)"

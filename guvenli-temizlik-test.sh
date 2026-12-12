@@ -485,6 +485,38 @@ for opt in --help --yardim; do
 done
 echo "PASS: --help/--yardim stdout'a yazıp 0 ile çıkıyor (--dry-run ve --min dahil)" >&2
 
+# Kontrol: yardım metni ile man sayfasının seçenek listeleri senkron kalır.
+# İki yön de denetlenir: yardımda olup man'da olmayan seçenek kullanıcının
+# keşfedemediği, man'da olup gerçekte olmayan seçenek hayalet seçenektir.
+# --zamanlayicilar/--kaldır install.sh seçenekleridir; man'da --kurulum
+# açıklamasında geçtikleri için ters yönde izin listesindedir.
+MAN_PAGE="$(cd -- "$(dirname -- "$0")" && pwd)/man/guvenli-temizlik.1"
+if [[ ! -f $MAN_PAGE ]]; then
+    echo "FAIL: man sayfası bulunamadı: $MAN_PAGE" >&2
+    exit 1
+fi
+# Man tarafı `\-` kaçışlarıyla normalize edilir; iki yön de düz
+# seçenek belirteçleriyle karşılaştırılır (yerel ayardan bağımsız:
+# belirteçler UTF-8 sınıfıyla çıkarılır).
+MAN_NORM="$(sed 's/\\-/-/g' "$MAN_PAGE")"
+OPT_RE='--[A-Za-z0-9_çğıöşüÇĞİÖŞÜ-]+'
+for opt in $(LC_ALL=C.UTF-8 grep -oE -- "$OPT_RE" "$HELP_OUT" | sort -u); do
+    if ! printf '%s' "$MAN_NORM" | grep -qF -- "$opt"; then
+        echo "FAIL: yardım seçeneği man sayfasında yok: $opt" >&2
+        exit 1
+    fi
+done
+for opt in $(printf '%s' "$MAN_NORM" | LC_ALL=C.UTF-8 grep -oE -- "$OPT_RE" | sort -u); do
+    case $opt in
+        --zamanlayicilar | --kaldır) continue ;;
+    esac
+    if ! grep -qF -- "$opt" "$HELP_OUT"; then
+        echo "FAIL: man sayfasındaki seçenek yardımda yok (hayalet olabilir): $opt" >&2
+        exit 1
+    fi
+done
+echo "PASS: yardım metni ile man seçenek listeleri senkron" >&2
+
 # Kontrol: root uyarısı da stderr'e gitmeli, stdout boş kalmalı.
 # EUID bash'te salt-okunur olduğu için gerçek root, kullanıcı ad alanıyla
 # (unshare --map-root-user) taklit edilir; betik bu uyarıdan sonra hiçbir ölçüm
