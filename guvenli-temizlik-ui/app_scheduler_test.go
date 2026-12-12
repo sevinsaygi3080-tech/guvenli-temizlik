@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -133,6 +134,33 @@ UnitFileState=static
 	}
 	if byID["cop-kutusu"].FailureDetail != "" {
 		t.Fatalf("kurulu olmayanın günlüğü alınmamalı: %+v", byID["cop-kutusu"])
+	}
+}
+
+// TestScheduledTasksRealSystemctl exercises the real systemctl when one is
+// reachable; machines without a user manager skip instead of failing.
+func TestScheduledTasksRealSystemctl(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd user units are Linux-specific")
+	}
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		t.Skip("systemctl yok")
+	}
+	probe := exec.Command("systemctl", "--user", "show", "-p", "LoadState", "--value", "default.target")
+	if out, err := probe.CombinedOutput(); err != nil || !strings.Contains(string(out), "loaded") {
+		t.Skipf("systemd --user erişilemiyor: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	got := (&App{}).ScheduledTasks()
+	if !got.Available {
+		t.Fatalf("gerçek systemctl okunamadı: %+v", got)
+	}
+	if len(got.Tasks) != len(scheduledTaskDefinitions) {
+		t.Fatalf("görev sayısı = %d, want %d", len(got.Tasks), len(scheduledTaskDefinitions))
+	}
+	for _, task := range got.Tasks {
+		if task.ID == "" || task.Label == "" {
+			t.Fatalf("eksik kimlikli görev: %+v", task)
+		}
 	}
 }
 
