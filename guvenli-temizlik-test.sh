@@ -1523,6 +1523,15 @@ if [[ $(stat -c %a "$PLAN_A") != 600 ]]; then
     exit 1
 fi
 require_text "$PLAN_A" "# guvenli-temizlik plan v1" || exit 1
+PLAN_NESTED="$TEST_HOME/yeni/derin/plan.tsv"
+if ! plan_run "$TEST_HOME/plan-nested.out" --plan "$PLAN_NESTED" --sadece dup; then
+    echo "FAIL: --plan olmayan üst dizine yazamadı" >&2
+    cat "$TEST_HOME/plan-nested.out" >&2
+    exit 1
+fi
+[[ -f $PLAN_NESTED ]] || { echo "FAIL: iç içe plan dosyası oluşmadı" >&2; exit 1; }
+require_text "$PLAN_NESTED" "# guvenli-temizlik plan v1" || exit 1
+echo "PASS: --plan eksik üst dizini oluşturur" >&2
 require_text "$PLAN_A" $'home\t'"$PLAN_HOME" || exit 1
 if ! awk -F'\t' '
     $1 == "dup" || $1 == "big" {

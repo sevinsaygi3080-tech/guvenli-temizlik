@@ -280,12 +280,16 @@ func TestCreatePlanFilteredFlow(t *testing.T) {
 	}
 
 	planDirPath := filepath.Dir(app.planPath)
+	planFile := app.planPath
 	app.DiscardPlan()
 	if app.planPath != "" {
 		t.Error("DiscardPlan sonrası planPath boş olmalıydı")
 	}
-	if _, err := os.Stat(planDirPath); !os.IsNotExist(err) {
-		t.Errorf("DiscardPlan plan dizinini kaldırmalıydı, stat err=%v", err)
+	if _, err := os.Stat(planFile); !os.IsNotExist(err) {
+		t.Errorf("DiscardPlan plan dosyasını kaldırmalıydı, stat err=%v", err)
+	}
+	if _, err := os.Stat(planDirPath); err != nil {
+		t.Errorf("DiscardPlan durum dizinini bırakmalıydı (sonraki plan yazılabilmeli), stat err=%v", err)
 	}
 }
 
@@ -390,5 +394,36 @@ func TestStepsAndCategoriesSanity(t *testing.T) {
 	}
 	if isPlanStep("apt") || isPlanStep("") {
 		t.Error("yalnızca dup/big plan adımıdır")
+	}
+}
+
+// discardPlan yalnızca plan dosyalarını siler; durum dizini kalır. Aksi
+// hâlde MkdirAll sonrası discardPlan dizini kaldırır ve betik planı yazamaz.
+func TestDiscardPlanKeepsStateDir(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	stateDir := filepath.Join(base, "guvenli-temizlik-ui")
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	planPath := filepath.Join(stateDir, planFileName)
+	tempPath := filepath.Join(stateDir, planTempName)
+	for _, p := range []string{planPath, tempPath} {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &App{planPath: planPath}
+	a.discardPlan()
+	if a.planPath != "" {
+		t.Fatal("planPath temizlenmeli")
+	}
+	if _, err := os.Stat(stateDir); err != nil {
+		t.Fatalf("durum dizini kalmalı: %v", err)
+	}
+	for _, p := range []string{planPath, tempPath} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("plan dosyası silinmeli: %s", p)
+		}
 	}
 }

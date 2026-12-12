@@ -862,7 +862,11 @@ func (a *App) discardPlan() {
 	if a.planPath == "" {
 		return
 	}
-	os.RemoveAll(filepath.Dir(a.planPath))
+	// Yalnızca plan dosyaları silinir; dizinin kendisi kalır. CreatePlan
+	// MkdirAll sonrası discardPlan çağırıp betiğe yazar: dizin silinirse
+	// betik plan-yeni.tsv dosyasını açamaz.
+	os.Remove(a.planPath)
+	os.Remove(filepath.Join(filepath.Dir(a.planPath), planTempName))
 	a.planPath = ""
 }
 

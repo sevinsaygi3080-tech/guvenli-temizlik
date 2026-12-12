@@ -1353,6 +1353,7 @@ require_safe_delete_runtime() {
 # değişmemiş mi?" kontrolünü yapar; eskimiş ya da elle düzenlenmiş satırlar
 # eşleşmez ve o yol silinmez.
 plan_begin() {
+    mkdir -p -- "$(dirname -- "$PLAN_FILE")" || return 1
     (
         umask 077
         {
