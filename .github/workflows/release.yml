@@ -79,6 +79,8 @@ jobs:
         run: |
           scripts/build-deb.sh "bin/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}" "${{ matrix.arch }}" "$GITHUB_REF_NAME" "guvenli-temizlik_${GITHUB_REF_NAME#v}_${{ matrix.arch }}.deb"
           dpkg-deb -I "guvenli-temizlik_${GITHUB_REF_NAME#v}_${{ matrix.arch }}.deb"
+      - name: Deb roundtrip (native kur/kaldır + kurulu betik)
+        run: sudo bash scripts/ci-deb-roundtrip.sh "guvenli-temizlik_${GITHUB_REF_NAME#v}_${{ matrix.arch }}.deb" "${{ matrix.arch }}"
       - uses: actions/upload-artifact@v4
         with:
           name: guvenli-temizlik-deb-${{ github.ref_name }}-${{ matrix.arch }}

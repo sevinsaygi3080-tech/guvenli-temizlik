@@ -19,7 +19,7 @@ jobs:
       - name: Shellcheck (main script)
         run: shellcheck -s bash -S warning guvenli-temizlik.sh install.sh
       - name: Shellcheck (packaging scripts)
-        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh
+        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh scripts/ci-deb-roundtrip.sh scripts/ci-arm64-smoke.sh
       - name: Run unit tests
         env:
           GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU: "1"
@@ -49,6 +49,11 @@ jobs:
           if grep -qi panic /tmp/ui-smoke.log; then echo 'arayüz panikle düştü'; exit 1; fi
           if [ "$rc" -ne 124 ]; then echo "arayüz erken sonlandı (rc=$rc)"; exit 1; fi
           echo 'smoke OK: arayüz 25 sn ayakta kaldı'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-amd64
+          path: guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui
+          if-no-files-found: error
       - name: Run docker fixture tests
         run: bash guvenli-temizlik-docker-test.sh
       - name: Python tests
@@ -56,3 +61,72 @@ jobs:
           python3 tests/fuzz_safe_delete.py 2000
           python3 tests/test_category_and_safety.py
           python3 tests/test_envanter.py
+
+  # arm64 ikilisi native ARM koşucusunda derlenir; emülasyon dumanı ve
+  # .deb turları ayrı işlerde koşulur (donanım beklemeden mimari/paket
+  # kırılmalarını yakalar). Fiziksel Pi testi manuel kabul olarak kalır.
+  arm64-binary:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: sudo apt-get update && sudo apt-get install -y python3 libwebkit2gtk-4.1-dev libgtk-3-dev pkg-config
+      - name: Build frontend (for Go embed)
+        working-directory: guvenli-temizlik-ui/frontend
+        run: |
+          npm install
+          npm run build
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.0
+      - name: Wails build (UI, arm64)
+        run: |
+          cd guvenli-temizlik-ui
+          export PATH=$PATH:$(go env GOPATH)/bin
+          wails build -tags webkit2_41
+          cp build/bin/guvenli-temizlik-ui guvenli-temizlik-ui-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-arm64
+          path: guvenli-temizlik-ui/guvenli-temizlik-ui-arm64
+          if-no-files-found: error
+
+  arm64-emulation:
+    needs: arm64-binary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-arm64
+          path: bin-arm64
+      - name: Set up QEMU (arm64 emülasyon)
+        uses: docker/setup-qemu-action@v3
+      - name: arm64 emülasyon duman testi (QEMU + konteyner)
+        run: |
+          chmod +x bin-arm64/guvenli-temizlik-ui-arm64
+          docker run --platform linux/arm64 --rm -v "$PWD":/work -w /work debian:bookworm bash scripts/ci-arm64-smoke.sh /work/bin-arm64/guvenli-temizlik-ui-arm64
+
+  deb-roundtrip:
+    needs: [tests, arm64-binary]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-amd64
+          path: bin-amd64
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-arm64
+          path: bin-arm64
+      - name: Build .deb packages
+        run: |
+          chmod +x bin-amd64/guvenli-temizlik-ui bin-arm64/guvenli-temizlik-ui-arm64
+          scripts/build-deb.sh bin-amd64/guvenli-temizlik-ui amd64 0.0.0 /tmp/guvenli-temizlik_0.0.0_amd64.deb
+          scripts/build-deb.sh bin-arm64/guvenli-temizlik-ui-arm64 arm64 0.0.0 /tmp/guvenli-temizlik_0.0.0_arm64.deb
+      - name: amd64 deb kur/kaldır turu (native)
+        run: sudo bash scripts/ci-deb-roundtrip.sh /tmp/guvenli-temizlik_0.0.0_amd64.deb amd64
+      - name: Set up QEMU (arm64 emülasyon)
+        uses: docker/setup-qemu-action@v3
+      - name: arm64 deb kur/kaldır turu (emülasyon)
+        run: docker run --platform linux/arm64 --rm -v "$PWD":/work -v /tmp:/tmp -w /work debian:bookworm bash scripts/ci-deb-roundtrip.sh /tmp/guvenli-temizlik_0.0.0_arm64.deb arm64
