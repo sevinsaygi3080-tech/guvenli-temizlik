@@ -31,6 +31,45 @@ func TestXdgDirIgnoresRelativeValue(t *testing.T) {
 	}
 }
 
+// Yinelenen anahtarlarda betik okuyucusuyla aynı kural: ortam değişkeni
+// yokken ilk değer kazanır; yazma ilk eşleşmeyi değiştirip sonrakileri
+// düşürdüğünden yeni değer bir sonraki okumada etkili olur.
+func TestKesifAyarlariDuplicateKeys(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	os.Unsetenv("KESIF_ALERT_BYTES")
+	os.Unsetenv("KESIF_ALERT_PCT")
+
+	conf := filepath.Join(dir, "guvenli-temizlik.conf")
+	body := "KESIF_ALERT_BYTES=100\nKESIF_ALERT_PCT=10\nKESIF_ALERT_BYTES=300\nKESIF_ALERT_PCT=30\n"
+	if err := os.WriteFile(conf, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{}
+	got := a.KesifAyarlari()
+	if got.AlertBytes != 100 || got.AlertPct != 10 {
+		t.Fatalf("ilk değer kazanmalıydı: %+v", got)
+	}
+	if err := a.KesifAyarlariKaydet(200, 25); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if strings.Count(text, "KESIF_ALERT_BYTES=") != 1 || !strings.Contains(text, "KESIF_ALERT_BYTES=200") {
+		t.Fatalf("anahtar tekilleşmedi ya da yeni değer yazılmadı:\n%s", text)
+	}
+	if strings.Count(text, "KESIF_ALERT_PCT=") != 1 || !strings.Contains(text, "KESIF_ALERT_PCT=25") {
+		t.Fatalf("anahtar tekilleşmedi ya da yeni değer yazılmadı:\n%s", text)
+	}
+	got = a.KesifAyarlari()
+	if got.AlertBytes != 200 || got.AlertPct != 25 {
+		t.Fatalf("kayıt sonrası değerler yanlış: %+v", got)
+	}
+}
+
 func TestKesifAyarlariDefaultsAndSave(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)

@@ -34,7 +34,9 @@ func kesifConfigPath() string {
 }
 
 // readConfigValue, conf dosyasındaki ilk anahtar=değer satırını döndürür;
-// betik okuyucusuyla aynı esneklik: boşluklar ve # sonrası yorum kırpılır.
+// betik okuyucusu da ortam değişkeni yokken ilk eşleşmeyi uygular ve
+// sonrakileri yok sayar. Esneklik betikle aynı: boşluklar ve # sonrası
+// yorum kırpılır.
 func readConfigValue(path, key string) (string, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -112,15 +114,26 @@ func (a *App) KesifAyarlariKaydet(alertBytes int64, alertPct int) error {
 			lines = strings.Split(trimmed, "\n")
 		}
 	}
+	// İlk eşleşme yeni değerle değiştirilir, sonrakiler düşürülür; dosya
+	// tekilleşir (betiğin write_config_setting davranışıyla aynı).
 	setLine := func(key, value string) {
-		for i, line := range lines {
+		replaced := false
+		var kept []string
+		for _, line := range lines {
 			k, _, ok := strings.Cut(line, "=")
 			if ok && strings.TrimSpace(k) == key {
-				lines[i] = key + "=" + value
-				return
+				if !replaced {
+					kept = append(kept, key+"="+value)
+					replaced = true
+				}
+				continue
 			}
+			kept = append(kept, line)
 		}
-		lines = append(lines, key+"="+value)
+		if !replaced {
+			kept = append(kept, key+"="+value)
+		}
+		lines = kept
 	}
 	setLine("KESIF_ALERT_BYTES", strconv.FormatInt(alertBytes, 10))
 	setLine("KESIF_ALERT_PCT", strconv.Itoa(alertPct))

@@ -2930,6 +2930,34 @@ require_text "$KESIF_AYAR_CONF/guvenli-temizlik.conf" "KESIF_ALERT_PCT=25" || ex
 echo "PASS: keşif eşikleri conf + ortam önceliği ve ayarlar menüsü" >&2
 rm -rf "$KESIF_AYAR_CONF"
 
+# Kontrol: yinelenen anahtarlarda okumada ilk değer kazanır (betik
+# okuyucusu ortam yokken ilk eşleşmeyi uygular); ayarlar menüsünden
+# yazma yinelenen satırları tekilleştirir.
+KESIF_DUP_CONF="$TEST_HOME/kesif-dup.conf"
+KESIF_DUP_OUT="$TEST_HOME/kesif-dup.out"
+mkdir -p "$KESIF_DUP_CONF"
+printf 'KESIF_ALERT_BYTES=100\nKESIF_ALERT_PCT=10\nKESIF_ALERT_BYTES=300\nKESIF_ALERT_PCT=30\n' > "$KESIF_DUP_CONF/guvenli-temizlik.conf"
+env HOME="$TEST_HOME" XDG_CONFIG_HOME="$KESIF_DUP_CONF" XDG_STATE_HOME="$TEST_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dogrula >"$KESIF_DUP_OUT" 2>&1 || true
+require_text "$KESIF_DUP_OUT" "KESIF_ALERT_BYTES=100" || exit 1
+require_text "$KESIF_DUP_OUT" "KESIF_ALERT_PCT=10" || exit 1
+run_real "$KESIF_DUP_OUT" $'8\n2G\n25\n9\n' \
+    env HOME="$TEST_HOME" XDG_CONFIG_HOME="$KESIF_DUP_CONF" XDG_STATE_HOME="$TEST_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --ayarlar || true
+require_text "$KESIF_DUP_CONF/guvenli-temizlik.conf" "KESIF_ALERT_BYTES=2000000000" || exit 1
+dup_count=$(grep -c '^KESIF_ALERT_BYTES=' "$KESIF_DUP_CONF/guvenli-temizlik.conf")
+if [[ $dup_count -ne 1 ]]; then
+    echo "FAIL: yinelenen KESIF_ALERT_BYTES tekilleşmedi ($dup_count satır)" >&2
+    exit 1
+fi
+dup_count=$(grep -c '^KESIF_ALERT_PCT=' "$KESIF_DUP_CONF/guvenli-temizlik.conf")
+if [[ $dup_count -ne 1 ]]; then
+    echo "FAIL: yinelenen KESIF_ALERT_PCT tekilleşmedi ($dup_count satır)" >&2
+    exit 1
+fi
+echo "PASS: yinelenen yapılandırma anahtarları ilk-değer + tekilleştirme" >&2
+rm -rf "$KESIF_DUP_CONF"
+
 # --- --paketler: elle/harici yüklenmiş paket ve uygulamalar ------------------
 # Gerçek dpkg/apt durumu salt okunur okunur; kaldırma simülasyon ve arayüz
 # koruması üzerinden sınanır, hiçbir paket gerçekten kaldırılmaz.

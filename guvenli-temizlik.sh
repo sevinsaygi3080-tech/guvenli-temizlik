@@ -2403,9 +2403,13 @@ write_config_setting() {
     if [[ -f $CONFIG_FILE ]]; then
         LC_ALL=C awk -v key="$key" -v value="$value" '
             {
-                if (!written && $0 ~ ("^[[:space:]]*" key "[[:space:]]*=")) {
-                    print key "=" value
-                    written = 1
+                if ($0 ~ ("^[[:space:]]*" key "[[:space:]]*=")) {
+                    # İlk eşleşmede yaz, sonrakileri düşür: okumada ilk eşleşme
+                    # kazanır; kopyalar dosyayı şişirip kafa karıştırırdı.
+                    if (!written) {
+                        print key "=" value
+                        written = 1
+                    }
                     next
                 }
                 print
