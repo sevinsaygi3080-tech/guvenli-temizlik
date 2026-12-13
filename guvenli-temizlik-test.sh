@@ -547,6 +547,18 @@ if grep -Fq "(bellek, çekirdek gibi)" "$MAN_PAGE"; then
     echo "FAIL: man --kategori açıklaması güncel olmayan bellek/çekirdek metnini içeriyor" >&2
     exit 1
 fi
+# Man ENVIRONMENT bölümü yapılandırma anahtarlarının tamamını listeler.
+for cfg_key in MIN_FILE_BYTES BIG_LIST_LIMIT LOG_MAX_BYTES SCAN_DEPTH SCAN_TIMEOUT \
+    ENVANTER_MIN_BYTES ENVANTER_LIMIT ENVANTER_HISTORY ENVANTER_ALERT_BYTES \
+    ENVANTER_BILDIRIM KESIF_ALERT_BYTES KESIF_ALERT_PCT KESIF_EXTRA_MIN_BYTES \
+    KESIF_EXTRA_LIMIT KESIF_EXTRA_TIMEOUT KESIF_SPOT_TIMEOUT \
+    TRASH_RETENTION_DAYS TRASH_MAX_BYTES TRASH_MAX_SESSIONS; do
+    if ! grep -Fq "$cfg_key" "$MAN_PAGE"; then
+        echo "FAIL: yapılandırma anahtarı man ENVIRONMENT bölümünde yok: $cfg_key" >&2
+        exit 1
+    fi
+done
+echo "PASS: man ENVIRONMENT yapılandırma anahtarları tam" >&2
 
 # Kontrol: betik sembolik bağlantı üzerinden (.deb düzeni:
 # /usr/bin/guvenli-temizlik -> ../lib/guvenli-temizlik/guvenli-temizlik.sh)

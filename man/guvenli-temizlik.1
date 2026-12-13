@@ -88,7 +88,20 @@ Göreli değerler yoksayılır ve varsayılanlar kullanılır (~/.config,
 .B TRASH_DIR
 Çöp kutusu kökü; mutlak yol olmalı, göreli değer açık hatayla reddedilir.
 .TP
-.B MIN_FILE_BYTES, BIG_LIST_LIMIT, SCAN_DEPTH, SCAN_TIMEOUT
-Tarama eşikleri ve sınırları; ayrıntı ve kalan değişkenler README'dedir.
+.B MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES, SCAN_DEPTH, SCAN_TIMEOUT
+Tarama eşikleri, listeleme sınırları ve günlük döndürme eşiği.
+.TP
+.B ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM
+Kalıcı envanterin dosya alt sınırı, rapor sınırı, arşiv kaydı sayısı,
+büyüme uyarı eşiği ve bildirim anahtarı; guvenli-temizlik.conf
+anahtarlarıyla aynıdır.
+.TP
+.B KESIF_ALERT_BYTES, KESIF_ALERT_PCT, KESIF_EXTRA_MIN_BYTES, KESIF_EXTRA_LIMIT, KESIF_EXTRA_TIMEOUT, KESIF_SPOT_TIMEOUT
+Keşif uyarı eşikleri ile listede olmayan büyük dizinlerin alt sınırı,
+sayısı ve ölçüm zaman aşımları.
+.TP
+.B TRASH_RETENTION_DAYS, TRASH_MAX_BYTES, TRASH_MAX_SESSIONS
+Çöp kutusu oturumlarının saklama süresi ve boyut/sayı sınırları
+(0: sınırsız).
 .SH SEE ALSO
 README.md
