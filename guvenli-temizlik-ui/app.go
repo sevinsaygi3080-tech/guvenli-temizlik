@@ -136,7 +136,22 @@ func (a *App) restorePlan() {
 type StepInfo struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	// Semantics is the step's deletion semantics (see semantics constants);
+	// README'deki silme semantiği matrisiyle aynı kaynak.
+	Semantics string `json:"semantics"`
 }
+
+// Deletion semantics for cleanup steps.
+const (
+	// SemanticsRedownloadable: cache that is really deleted and re-downloaded/regenerated.
+	SemanticsRedownloadable = "yeniden-indirilebilir"
+	// SemanticsRealDelete: really deleted and unrecoverable (old logs, expired temp files).
+	SemanticsRealDelete = "gerçek-silme"
+	// SemanticsCommandRemove: removed through docker/package-manager commands.
+	SemanticsCommandRemove = "komut-kaldırma"
+	// SemanticsUserFile: user files; recoverable only when the trash box is on.
+	SemanticsUserFile = "kullanıcı-dosya"
+)
 
 type CategoryInfo struct {
 	ID    string `json:"id"`
@@ -157,15 +172,15 @@ func (a *App) GetCategories() []CategoryInfo {
 // GetAvailableSteps returns the list of cleanup steps the script supports.
 func (a *App) GetAvailableSteps() []StepInfo {
 	return []StepInfo{
-		{ID: "apt", Label: "APT paket önbelleği"},
-		{ID: "journal", Label: "14 günden eski systemd günlükleri"},
-		{ID: "tmpfiles", Label: "Süresi dolmuş geçici dosyalar"},
-		{ID: "npm", Label: "NPM indirme önbelleği"},
-		{ID: "docker", Label: "Docker kullanılmayan imajlar ve build cache"},
-		{ID: "pip", Label: "pip ve uv paket önbellekleri"},
-		{ID: "pycache", Label: "Python __pycache__ dizinleri"},
-		{ID: "dup", Label: "Birebir aynı dosyalar"},
-		{ID: "big", Label: "Büyük dosyalar"},
+		{ID: "apt", Label: "APT paket önbelleği", Semantics: SemanticsRedownloadable},
+		{ID: "journal", Label: "14 günden eski systemd günlükleri", Semantics: SemanticsRealDelete},
+		{ID: "tmpfiles", Label: "Süresi dolmuş geçici dosyalar", Semantics: SemanticsRealDelete},
+		{ID: "npm", Label: "NPM indirme önbelleği", Semantics: SemanticsRedownloadable},
+		{ID: "docker", Label: "Docker kullanılmayan imajlar ve build cache", Semantics: SemanticsCommandRemove},
+		{ID: "pip", Label: "pip ve uv paket önbellekleri", Semantics: SemanticsRedownloadable},
+		{ID: "pycache", Label: "Python __pycache__ dizinleri", Semantics: SemanticsRedownloadable},
+		{ID: "dup", Label: "Birebir aynı dosyalar", Semantics: SemanticsUserFile},
+		{ID: "big", Label: "Büyük dosyalar", Semantics: SemanticsUserFile},
 	}
 }
 

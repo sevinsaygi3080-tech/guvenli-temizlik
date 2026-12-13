@@ -340,6 +340,16 @@ textarea:focus-visible,
   border: 1px solid #9a3412;
 }
 
+.tag + .tag {
+  margin-left: 6px;
+}
+
+.tag.sem {
+  background: rgba(13, 84, 84, 0.3);
+  color: #5eead4;
+  border: 1px solid #0f766e;
+}
+
 .hint {
   margin: 0.6rem 0 0 0;
   font-size: 0.72rem;

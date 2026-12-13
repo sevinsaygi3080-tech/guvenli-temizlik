@@ -4450,7 +4450,8 @@ if [[ -n $CATEGORY_FILTER ]]; then echo "Kategori filtresi (--kategori): $CATEGO
 if step_wanted apt; then
     section "1. APT ÖNBELLEĞİ"
     clean_step "APT paket önbelleği" measure_apt \
-        "APT indirilen paket önbelleğini temizleyelim mi?" "" \
+        "APT indirilen paket önbelleğini temizleyelim mi?" \
+        "İndirilen .deb paketleri kalıcı silinir; gerekirse yeniden indirilir." \
         "/var/cache/apt/archives boyutu" \
         do_apt
 else
@@ -4461,7 +4462,7 @@ if step_wanted journal; then
     section "2. ESKİ SİSTEM GÜNLÜKLERİ"
     clean_step "14 günden eski systemd günlükleri" measure_journal \
         "14 günden eski systemd günlüklerini temizleyelim mi?" \
-        "Üst sınır: tüm günlük dosyalarının boyutu; 14 günden yeni kayıtlar kalır." \
+        "Üst sınır: tüm günlük dosyalarının boyutu; 14 günden yeni kayıtlar kalır, eski kayıtlar geri getirilemez." \
         "/var/log/journal + /run/log/journal boyutu" \
         do_journal
 else
@@ -4472,7 +4473,7 @@ if step_wanted tmpfiles; then
     section "3. SİSTEM GEÇİCİ DOSYALARI"
     clean_step "Süresi dolmuş geçici dosyalar" measure_tmpfiles \
         "systemd tarafından süresi dolmuş geçici dosyaları temizleyelim mi?" \
-        "" \
+        "Süresi dolmuş geçici dosyalar kalıcı silinir; geri getirilemez." \
         "tmpfiles yaş hedefleri (yapılandırmadan okunan dizinler)" \
         do_tmpfiles
 else
@@ -4483,7 +4484,8 @@ if step_wanted npm; then
     section "4. NPM ÖNBELLEĞİ"
     if command -v npm >/dev/null 2>&1; then
         clean_step "NPM indirme önbelleği" measure_npm \
-            "NPM indirme önbelleğini temizleyelim mi?" "" \
+            "NPM indirme önbelleğini temizleyelim mi?" \
+            "İndirme önbelleği (_cacache) kalıcı silinir; gerekirse yeniden indirilir." \
             "npm önbelleğindeki _cacache boyutu" \
             do_npm
     else

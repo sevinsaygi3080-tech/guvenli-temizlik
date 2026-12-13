@@ -386,6 +386,14 @@ func TestStepsAndCategoriesSanity(t *testing.T) {
 			t.Errorf("adım bozuk/tekrarlı: %+v", s)
 		}
 		seen[s.ID] = true
+		switch s.Semantics {
+		case SemanticsRedownloadable, SemanticsRealDelete, SemanticsCommandRemove, SemanticsUserFile:
+		default:
+			t.Errorf("adımın semantiği tanımsız: %+v", s)
+		}
+		if (s.ID == "dup" || s.ID == "big") && s.Semantics != SemanticsUserFile {
+			t.Errorf("dup/big kullanıcı dosyası semantiğinde olmalı: %+v", s)
+		}
 	}
 	for _, id := range planSteps {
 		if !seen[id] || !isPlanStep(id) {

@@ -85,6 +85,30 @@ eden test betikleri.
 Adım adları: `apt`, `journal`, `tmpfiles`, `npm`, `docker`, `pip`, `pycache`,
 `dup`, `big`.
 
+### Silme semantiği matrisi
+
+Her adımın ne yaptığı ve geri kazanılabilirliği (arayüzdeki adım kartları da
+bu ayrımı gösterir):
+
+| Adım | Semantik | Geri kazanım |
+| --- | --- | --- |
+| `apt` | Gerçek silme (önbellek) | Yeniden indirilir |
+| `journal` | Gerçek silme | Geri getirilemez (eski sistem günlükleri) |
+| `tmpfiles` | Gerçek silme | Geri getirilemez (süresi dolmuş geçici dosyalar) |
+| `npm` | Gerçek silme (önbellek) | Yeniden indirilir/üretilir |
+| `docker` | Komutla kaldırma | İmajlar yeniden çekilir; yerel imajlar geri getirilemez |
+| `pip` | Gerçek silme (önbellek) | Yeniden indirilir |
+| `pycache` | Gerçek silme (derleme artığı) | Yeniden üretilir |
+| `dup`, `big` | Onaylı silme | Çöp kutusu açıksa geri alınabilir; kapalıysa geri getirilemez |
+| `--paket-kaldir` (arayüz) | Komutla kaldırma | Paket yeniden kurulabilir |
+| `--kesif`, `--envanter`, `--paketler` | Salt okunur | — |
+
+Sistem önbellek adımları çöp kutusunu kullanmaz: yeniden üretilebilir
+içerik kalıcı silinir. Çöp kutusu yalnızca ev dizini dosya silmelerinde
+(`dup`/`big` ve plan uygulama) geçerlidir; diğer adımlar (apt, journal,
+tmpfiles, npm, pip, pycache) kalıcı siler, docker/paket kaldırma ise
+ilgili komutlarla yapılır.
+
 Etkileşimli mod onayları stdin'den okunur ve bir uçbirim (TTY) ister; `--dry-run`,
 `--plan`, `--apply`, `--geri-al` ve `--envanter` TTY istemez.
 

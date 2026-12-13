@@ -236,6 +236,14 @@ function isPlanStepId(id) {
   return PLAN_STEPS.includes(id);
 }
 
+// Silme semantiği etiketi (Go Semantics alanıyla aynı anahtarlar; README matrisi).
+const SEMANTICS_LABELS = {
+  'yeniden-indirilebilir': 'YENİDEN İNDİRİLİR',
+  'gerçek-silme': 'GERÇEK SİLME',
+  'komut-kaldırma': 'KOMUTLA KALDIRMA',
+  'kullanıcı-dosya': 'KULLANICI DOSYASI',
+};
+
 function renderSteps() {
   stepsGrid.innerHTML = availableSteps.map((s) => `
     <label class="step-card${isPlanStepId(s.id) ? ' file-step' : ''}">
@@ -243,6 +251,7 @@ function renderSteps() {
         <input type="checkbox" class="step-cb" value="${escapeHTML(s.id)}" checked>
         <span class="step-name">${escapeHTML(s.id)}</span>
         <span class="tag ${isPlanStepId(s.id) ? 'file' : 'sys'}">${isPlanStepId(s.id) ? 'PLAN İLE' : 'SİSTEM'}</span>
+        ${SEMANTICS_LABELS[s.semantics] ? `<span class="tag sem">${SEMANTICS_LABELS[s.semantics]}</span>` : ''}
       </span>
       <span class="step-desc">${escapeHTML(s.label)}</span>
     </label>

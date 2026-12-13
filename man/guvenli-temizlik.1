@@ -6,6 +6,23 @@ guvenli-temizlik \- güvenli ve öngörülebilir Linux disk temizliği
 [\-\-dry\-run | \-\-plan DOSYA | \-\-apply DOSYA] [seçenekler]
 .SH DESCRIPTION
 Linux sistemlerinde gereksiz dosyaları güvenli biçimde temizler.
+.SS Silme semantiği
+Her adımın anlamı ve geri kazanılabilirliği:
+.TP
+.B apt, npm, pip, pycache
+Gerçek silme (önbellek ya da derleme artığı); yeniden indirilir ya da üretilir.
+.TP
+.B journal, tmpfiles
+Gerçek silme; geri getirilemez (eski sistem günlükleri, süresi dolmuş geçici dosyalar).
+.TP
+.B docker, \-\-paket\-kaldir (arayüz)
+Komutla kaldırma; imaj ve paket yeniden çekilebilir ya da kurulabilir, yerel imajlar geri getirilemez.
+.TP
+.B dup, big
+Onaylı silme; çöp kutusu açıksa geri alınabilir, kapalıysa geri getirilemez.
+.TP
+.B \-\-kesif, \-\-envanter, \-\-paketler
+Salt okunur; hiçbir şey silinmez.
 .SH OPTIONS
 .TP
 .B \-\-dry\-run

@@ -641,6 +641,19 @@ for cfg_key in MIN_FILE_BYTES BIG_LIST_LIMIT LOG_MAX_BYTES SCAN_DEPTH SCAN_TIMEO
 done
 echo "PASS: man ENVIRONMENT yapılandırma anahtarları tam" >&2
 
+# Kontrol: silme semantiği matrisi README ve man'de aynı adımları listeler
+# (Go StepInfo Semantics alanıyla aynı kaynak varsayımı testlerde kilitlidir).
+sed -n '/### Silme semantiği matrisi/,/^## /p' "$SRC_DIR/README.md" > "$TEST_HOME/semantics-readme.txt"
+for step_id in apt journal tmpfiles npm docker pip pycache dup big; do
+    if ! grep -Fq "\`$step_id\`" "$TEST_HOME/semantics-readme.txt"; then
+        echo "FAIL: adım README semantik matrisinde yok: $step_id" >&2
+        exit 1
+    fi
+done
+require_text "$MAN_PAGE" "Silme semantiği" || exit 1
+require_text "$MAN_PAGE" "Salt okunur; hiçbir şey silinmez" || exit 1
+echo "PASS: silme semantiği matrisi README/man senkronu" >&2
+
 # Kontrol: betik sembolik bağlantı üzerinden (.deb düzeni:
 # /usr/bin/guvenli-temizlik -> ../lib/guvenli-temizlik/guvenli-temizlik.sh)
 # çalışınca SCRIPT_DIR gerçek dizini bulmalı; bulunmazsa yardımcılar
