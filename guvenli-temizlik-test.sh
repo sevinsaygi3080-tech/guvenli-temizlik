@@ -628,18 +628,126 @@ if grep -Fq "(bellek, çekirdek gibi)" "$MAN_PAGE"; then
     echo "FAIL: man --kategori açıklaması güncel olmayan bellek/çekirdek metnini içeriyor" >&2
     exit 1
 fi
-# Man ENVIRONMENT bölümü yapılandırma anahtarlarının tamamını listeler.
-for cfg_key in MIN_FILE_BYTES BIG_LIST_LIMIT LOG_MAX_BYTES SCAN_DEPTH SCAN_TIMEOUT \
-    ENVANTER_MIN_BYTES ENVANTER_LIMIT ENVANTER_HISTORY ENVANTER_ALERT_BYTES \
-    ENVANTER_BILDIRIM KESIF_ALERT_BYTES KESIF_ALERT_PCT KESIF_EXTRA_MIN_BYTES \
-    KESIF_EXTRA_LIMIT KESIF_EXTRA_TIMEOUT KESIF_SPOT_TIMEOUT \
-    TRASH_RETENTION_DAYS TRASH_MAX_BYTES TRASH_MAX_SESSIONS; do
-    if ! grep -Fq "$cfg_key" "$MAN_PAGE"; then
-        echo "FAIL: yapılandırma anahtarı man ENVIRONMENT bölümünde yok: $cfg_key" >&2
-        exit 1
+# --- Yapılandırma şeması senkronu (config-schema.tsv tek kaynak) ---------
+# Her anahtar için: man ENVIRONMENT + --dogrula çıktısı + conf yükleme
+# (işlevsel) + şemadaki yüzeyler (readme/ayarlar/go) denetlenir; sayısal
+# anahtarlarda varsayılan ve aralık sınırları işlevsel olarak sınanır.
+SCHEMA_FILE="$SRC_DIR/config-schema.tsv"
+if [[ ! -f $SCHEMA_FILE ]]; then
+    echo "FAIL: config-schema.tsv yok" >&2; exit 1
+fi
+SCHEMA_HOME="$TEST_HOME/schema-home"
+SCHEMA_CFG="$TEST_HOME/schema-cfg"
+mkdir -p "$SCHEMA_HOME" "$SCHEMA_CFG"
+# Temiz ortamda varsayılan --dogrula ve --ayarlar çıktıları (birer kez).
+env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$SCHEMA_HOME" bash "$SRC" --dogrula \
+    >"$TEST_HOME/schema-dogrula-default.out" 2>&1 </dev/null || true
+# --ayarlar etkileşimli menüdür (TTY kapısı): PTY ile '9' (çıkış) gönderilir.
+python3 - "$SRC" "$SCHEMA_HOME" "$TEST_HOME/schema-ayarlar.out" <<'PY'
+import os, pty, select, subprocess, sys, time
+src, home, out_path = sys.argv[1:4]
+env = os.environ.copy()
+env['HOME'] = home
+env.pop('XDG_CONFIG_HOME', None)
+env.pop('XDG_STATE_HOME', None)
+master, slave = pty.openpty()
+p = subprocess.Popen([src, '--ayarlar'], stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True)
+os.close(slave)
+time.sleep(1.0)
+buf = b''
+try:
+    os.write(master, b'9\n')
+except OSError:
+    pass
+deadline = time.time() + 10
+while time.time() < deadline and p.poll() is None:
+    r, _, _ = select.select([master], [], [], 0.3)
+    if r:
+        try:
+            data = os.read(master, 4096)
+        except OSError:
+            break
+        if not data:
+            break
+        buf += data
+try:
+    while True:
+        r, _, _ = select.select([master], [], [], 0.3)
+        if not r:
+            break
+        data = os.read(master, 4096)
+        if not data:
+            break
+        buf += data
+except OSError:
+    pass
+p.wait(timeout=5)
+with open(out_path, 'wb') as f:
+    f.write(buf)
+PY
+while IFS=$'\t' read -r s_key s_def s_min s_max s_unit s_surfaces; do
+    [[ -z ${s_key:-} || $s_key == \#* ]] && continue
+    # Yüzey: man + dogrula (tüm anahtarlar)
+    grep -Fq "$s_key" "$MAN_PAGE" || { echo "FAIL: anahtar man ENVIRONMENT'ta yok: $s_key" >&2; exit 1; }
+    grep -Fq "$s_key=" "$TEST_HOME/schema-dogrula-default.out" || { echo "FAIL: anahtar --dogrula çıktısında yok: $s_key" >&2; exit 1; }
+    # Varsayılan değeri --dogrula ile karşılaştır (sayısal/metín sabitler)
+    if [[ $s_def != "-" ]]; then
+        grep -Fq "$s_key=$s_def" "$TEST_HOME/schema-dogrula-default.out" || { echo "FAIL: varsayılan sapması $s_key (şema: $s_def)" >&2; exit 1; }
     fi
-done
-echo "PASS: man ENVIRONMENT yapılandırma anahtarları tam" >&2
+    case ",$s_surfaces," in
+        *,readme,*) grep -Fq "$s_key" "$SRC_DIR/README.md" || { echo "FAIL: anahtar README'de yok: $s_key" >&2; exit 1; } ;;
+    esac
+    case ",$s_surfaces," in
+        *,ayarlar,*) grep -Fq "$s_key" "$TEST_HOME/schema-ayarlar.out" || { echo "FAIL: anahtar --ayarlar çıktısında yok: $s_key" >&2; exit 1; } ;;
+    esac
+    case ",$s_surfaces," in
+        *,go,*) grep -rq "\"$s_key\"" "$SRC_DIR/guvenli-temizlik-ui" --include='*.go' || { echo "FAIL: anahtar Go kaynaklarında yok: $s_key" >&2; exit 1; } ;;
+    esac
+    # conf yüklemesi işlevsel: conf değeri --dogrula'ya yansımalı.
+    # (Ortam bu anahtarı önceden tanımlıysa conf ezilmez; ortam temizlenir.)
+    case ",$s_surfaces," in
+        *,conf,*)
+            case "$s_key" in
+                ATLA) s_testval="dup" ;;
+                TRASH_DIR) s_testval="/tmp/semtest-cop" ;;
+                KORUNAN) s_testval="semtest-korunan" ;;
+                DOCKER_KORU_IMAJLAR) s_testval="semtest-img" ;;
+                HARIC) s_testval="semtest-haric" ;;
+                DUP_HASH) s_testval="full" ;;
+                *)
+                    s_testval=$((10#$s_def + 1))
+                    if [[ $s_max != "-" ]] && (( s_testval > s_max )); then s_testval=$s_def; fi
+                    ;;
+            esac
+            printf '%s=%s\n' "$s_key" "$s_testval" > "$SCHEMA_CFG/guvenli-temizlik.conf"
+            env -u XDG_STATE_HOME -u "$s_key" XDG_CONFIG_HOME="$SCHEMA_CFG" HOME="$SCHEMA_HOME" \
+                bash "$SRC" --dogrula >"$TEST_HOME/schema-dogrula-conf.out" 2>&1 </dev/null || true
+            grep -Fq "$s_key=$s_testval" "$TEST_HOME/schema-dogrula-conf.out" || { echo "FAIL: conf değeri yansımadı: $s_key=$s_testval" >&2; exit 1; }
+            ;;
+    esac
+    # Aralık sınırları işlevsel (env yoluyla): alt sınır altı ve üst sınır üstü reddedilir.
+    if [[ $s_min != "-" && $s_min -gt 0 ]]; then
+        rc=0
+        env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$SCHEMA_HOME" "$s_key=$((s_min - 1))" \
+            bash "$SRC" --dogrula >"$TEST_HOME/schema-range.out" 2>&1 </dev/null || rc=$?
+        if (( rc == 0 )); then echo "FAIL: $s_key alt sınır altı kabul edildi ($((s_min - 1)) < $s_min)" >&2; exit 1; fi
+        grep -Fq "arasında olmalı" "$TEST_HOME/schema-range.out" || { echo "FAIL: $s_key aralık hatası metni yok" >&2; exit 1; }
+    fi
+    if [[ $s_max != "-" ]]; then
+        rc=0
+        env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$SCHEMA_HOME" "$s_key=$((s_max + 1))" \
+            bash "$SRC" --dogrula >"$TEST_HOME/schema-range.out" 2>&1 </dev/null || rc=$?
+        if (( rc == 0 )); then echo "FAIL: $s_key üst sınır üstü kabul edildi ($((s_max + 1)) > $s_max)" >&2; exit 1; fi
+        grep -Fq "arasında olmalı" "$TEST_HOME/schema-range.out" || { echo "FAIL: $s_key aralık hatası metni yok" >&2; exit 1; }
+    elif [[ $s_min != "-" ]]; then
+        # Üst sınırsız anahtar: büyük değer kabul edilmeli (MIN-only denetimi regresyonu).
+        rc=0
+        env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$SCHEMA_HOME" "$s_key=12345" \
+            bash "$SRC" --dogrula >"$TEST_HOME/schema-range.out" 2>&1 </dev/null || rc=$?
+        if (( rc != 0 )); then echo "FAIL: $s_key üst sınırsız: 12345 reddedildi" >&2; exit 1; fi
+    fi
+done < "$SCHEMA_FILE"
+echo "PASS: yapılandırma şeması senkronu (config-schema.tsv)" >&2
 
 # Kontrol: silme semantiği matrisi README ve man'de aynı adımları listeler
 # (Go StepInfo Semantics alanıyla aynı kaynak varsayımı testlerde kilitlidir).

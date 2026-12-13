@@ -1,0 +1,40 @@
+# Yapılandırma şeması — tek kaynak (config-schema.tsv)
+# Sütunlar (TAB): ANAHTAR  VARSAYILAN  ALT  ÜST  BİRİM  YÜZEYLER
+#   VARSAYILAN: betiğin gömülü varsayılanı ('-' = boş/dinamik, --dogrula çıktısıyla doğrulanır)
+#   ALT/ÜST  : require_int_setting aralığı ('-' = aralık yok, yalnızca tam sayı denetimi)
+#   YÜZEYLER : virgülle ayrılmış görünürlük/yüzeyler:
+#     conf    guvenli-temizlik.conf anahtarı olarak okunur
+#     env     ortam değişkeni olarak okunur
+#     man     man ENVIRONMENT bölümünde listelenir
+#     dogrula --dogrula çıktısında ANAHTAR=değer basılır
+#     ayarlar --ayarlar menüsünde anahtar adıyla gösterilir
+#     readme  README'de adı geçer
+#     go      Go arayüzü okur/yazar (app_ayar.go; şema testi küme eşitliği denetler)
+# Şemada OLMAYANLAR: SAMPLE_BYTES, KESIF_PARALLEL (sabitler), KESIF_HOME_DU_DEPTH
+# (hesaplanır), KESIF_ZAMANLA (iç bayrak), XDG_CONFIG_HOME/XDG_STATE_HOME/XDG_CACHE_HOME
+# (ayrı yol çözümleme kuralları, man'de belgeli).
+MIN_FILE_BYTES	10485760	-	-	bayt	conf,env,man,dogrula,ayarlar,readme
+BIG_LIST_LIMIT	15	1	100000	adet	conf,env,man,dogrula,ayarlar,readme
+LOG_MAX_BYTES	1048576	-	-	bayt	conf,env,man,dogrula,ayarlar,readme
+SCAN_DEPTH	5	0	64	seviye	conf,env,man,dogrula,ayarlar,readme
+SCAN_TIMEOUT	60	1	86400	sn	conf,env,man,dogrula,ayarlar,readme
+ENVANTER_MIN_BYTES	1048576	-	-	bayt	conf,env,man,dogrula,ayarlar,readme
+ENVANTER_LIMIT	20	1	10000	adet	conf,env,man,dogrula,ayarlar,readme
+ENVANTER_HISTORY	30	0	365	adet	conf,env,man,dogrula,ayarlar,readme
+ENVANTER_ALERT_BYTES	0	-	-	bayt	conf,env,man,dogrula,ayarlar,readme
+ENVANTER_BILDIRIM	1	0	1	bayrak	conf,env,man,dogrula,ayarlar,readme
+KESIF_ALERT_BYTES	2147483648	-	-	bayt	conf,env,man,dogrula,ayarlar,readme,go
+KESIF_ALERT_PCT	50	-	-	%	conf,env,man,dogrula,ayarlar,readme,go
+KESIF_EXTRA_MIN_BYTES	200000000	-	-	bayt	conf,env,man,dogrula,readme
+KESIF_EXTRA_LIMIT	5	-	-	adet	conf,env,man,dogrula,readme
+KESIF_EXTRA_TIMEOUT	120	-	-	sn	conf,env,man,dogrula,readme
+KESIF_SPOT_TIMEOUT	180	-	-	sn	conf,env,man,dogrula,readme
+TRASH_RETENTION_DAYS	30	1	3650	gün	conf,env,man,dogrula,readme
+TRASH_MAX_BYTES	0	0	-	bayt	conf,env,man,dogrula,readme
+TRASH_MAX_SESSIONS	0	0	100000	adet	conf,env,man,dogrula,readme
+ATLA	-	-	-	metin	conf,env,man,dogrula,ayarlar,readme
+TRASH_DIR	-	-	-	yol	conf,env,man,dogrula,readme
+KORUNAN	-	-	-	metin	conf,env,man,dogrula,ayarlar,readme
+DOCKER_KORU_IMAJLAR	-	-	-	metin	conf,env,man,dogrula,readme
+HARIC	-	-	-	metin	conf,env,man,dogrula,readme
+DUP_HASH	sample	-	-	metin	conf,env,man,dogrula,readme

@@ -43,18 +43,19 @@ UYGULAMA_KALDIR_MODE=0
 SIMULASYON=0
 UYGULAMA_TUR=""
 declare -a PAKET_KALDIR_LIST=() UYGULAMA_KALDIR_LIST=()
-TRASH_DIR=""
+# TRASH_DIR ve TRASH_MAX_* burada BİLEREK başlatılmaz: yapılandırma yükleyici
+# (aşağıda) "ortamda tanımlıysa yapılandırmayı ez" kuralını ${VAR+x} ile
+# denetler; erken başlatma conf değerlerini sessizce yutardı (şema testi kilitler).
 TRASH_SESSION_DIR=""
 RESTORE_TARGET=""
 TRASH_CLEAN_TARGET=""
 TRASH_STATUS_TARGET=""
 TRASH_EMPTY_TARGET=""
-TRASH_MAX_BYTES=0
-TRASH_MAX_SESSIONS=0
 MIN_BYTES=0
 JSON_FILE=""
-HARIC="${HARIC:-${EXCLUDE:-}}"
-DUP_HASH="${DUP_HASH:-sample}"
+# HARIC yalnızca EXCLUDE ortam değişkeni verildiyse buradan gelir; aksi halde
+# conf yükleyiciye bırakılır (yoksa EXCLUDE > conf önceliği korunur).
+[[ -z ${HARIC+x} && -n ${EXCLUDE:-} ]] && HARIC=$EXCLUDE
 ONLY=""
 SKIP=""
 CATEGORY_FILTER=""
@@ -654,7 +655,7 @@ if [[ -r $CONFIG_FILE ]]; then
         cfg_value=${cfg_value%"${cfg_value##*[![:space:]]}"}
         [[ -z $cfg_key ]] && continue
         case $cfg_key in
-            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|SCAN_DEPTH|SCAN_TIMEOUT|ENVANTER_MIN_BYTES|ENVANTER_LIMIT|ENVANTER_HISTORY|ENVANTER_ALERT_BYTES|ENVANTER_BILDIRIM|KESIF_ALERT_BYTES|KESIF_ALERT_PCT)
+            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|SCAN_DEPTH|SCAN_TIMEOUT|ENVANTER_MIN_BYTES|ENVANTER_LIMIT|ENVANTER_HISTORY|ENVANTER_ALERT_BYTES|ENVANTER_BILDIRIM|KESIF_ALERT_BYTES|KESIF_ALERT_PCT|KESIF_EXTRA_MIN_BYTES|KESIF_EXTRA_LIMIT|KESIF_EXTRA_TIMEOUT|KESIF_SPOT_TIMEOUT)
                 if [[ -z ${!cfg_key+x} ]]; then
                     printf -v "$cfg_key" '%s' "$cfg_value"
                 fi
@@ -708,6 +709,10 @@ if [[ -r $CONFIG_FILE ]]; then
         esac
     done < "$CONFIG_FILE"
 fi
+
+# DUP_HASH varsayılanı conf yüklemesinden SONRA uygulanır (yukarıdaki
+# başlatmama gerekçesiyle aynı: conf/env değeri ezilmemeli).
+DUP_HASH="${DUP_HASH:-sample}"
 
 # Yapılandırmadaki kalıcı atlama listesi CLI'deki --atla ile birleşir; ikisi de
 # aynı doğrulamadan geçer, geçersiz ad yazım hatası sessizce yutulmaz.
@@ -1129,8 +1134,12 @@ require_int_setting() {
     fi
     [[ -n $min ]] || return 0
     number=$((10#$value))
-    if (( number < min || number > max )); then
-        printf '%s %s ile %s arasında olmalı (şu an: %s).\n' "$name" "$min" "$max" "$value" >&2
+    if (( number < min )) || { [[ -n $max ]] && (( number > max )); }; then
+        if [[ -n $max ]]; then
+            printf '%s %s ile %s arasında olmalı (şu an: %s).\n' "$name" "$min" "$max" "$value" >&2
+        else
+            printf '%s en az %s olmalı (şu an: %s).\n' "$name" "$min" "$value" >&2
+        fi
         return 1
     fi
 }
@@ -1300,11 +1309,19 @@ if (( VALIDATE_MODE == 1 )); then
     echo "  ENVANTER_BILDIRIM=$ENVANTER_BILDIRIM"
     echo "  KESIF_ALERT_BYTES=${KESIF_ALERT_BYTES:-2147483648}"
     echo "  KESIF_ALERT_PCT=${KESIF_ALERT_PCT:-50}"
+    echo "  KESIF_EXTRA_MIN_BYTES=${KESIF_EXTRA_MIN_BYTES:-200000000}"
+    echo "  KESIF_EXTRA_LIMIT=${KESIF_EXTRA_LIMIT:-5}"
+    echo "  KESIF_EXTRA_TIMEOUT=${KESIF_EXTRA_TIMEOUT:-120}"
+    echo "  KESIF_SPOT_TIMEOUT=${KESIF_SPOT_TIMEOUT:-180}"
     echo "  TRASH_RETENTION_DAYS=$TRASH_RETENTION_DAYS"
     echo "  TRASH_MAX_BYTES=$TRASH_MAX_BYTES"
     echo "  TRASH_MAX_SESSIONS=$TRASH_MAX_SESSIONS"
+    echo "  TRASH_DIR=${TRASH_DIR:-}"
     echo "  KORUNAN=${KORUNAN:-}"
     echo "  ATLA=${ATLA:-}"
+    echo "  DOCKER_KORU_IMAJLAR=${DOCKER_KORU_IMAJLAR:-}"
+    echo "  HARIC=${HARIC:-}"
+    echo "  DUP_HASH=${DUP_HASH:-sample}"
     validate_doctor
     exit 0
 fi

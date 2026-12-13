@@ -362,6 +362,10 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
   kullanılır; sondaki eğik çizgiler kırpılır. Arayüz de aynı kuralı uygular.
 - `TRASH_RETENTION_DAYS` — çöp kutusu oturumlarının saklama süresi, gün
   (varsayılan 30; 1–3650).
+- `TRASH_MAX_BYTES` — çöp kutusunun azami toplam boyutu, bayt (varsayılan
+  0 = sınırsız); aşılınca en eski oturumlar otomatik budanır.
+- `TRASH_MAX_SESSIONS` — çöp kutusunun azami oturum sayısı (varsayılan
+  0 = sınırsız; 0–100000).
 - `KORUNAN` — taramadan hariç tutulacak yollar (boşluk/virgülle ayrılmış);
   ev dizinine göreli ya da mutlak yol olabilir (`~` desteklenir).
 - `HARIC` (takma ad: `EXCLUDE`) — `dup`/`big` taramalarından hariç tutulacak
@@ -394,8 +398,12 @@ döndürülür. Seçenekler de günlüğe yazılır.
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
 anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES,
-SCAN_DEPTH, SCAN_TIMEOUT, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM, KESIF_ALERT_BYTES, KESIF_ALERT_PCT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, KORUNAN,
+SCAN_DEPTH, SCAN_TIMEOUT, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM, KESIF_ALERT_BYTES, KESIF_ALERT_PCT, KESIF_EXTRA_MIN_BYTES, KESIF_EXTRA_LIMIT, KESIF_EXTRA_TIMEOUT, KESIF_SPOT_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, TRASH_MAX_BYTES, TRASH_MAX_SESSIONS, KORUNAN,
 HARIC/EXCLUDE, DUP_HASH, DOCKER_KORU_IMAJLAR). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
+Anahtarların varsayılanları, aralıkları, birimleri ve hangi yüzeylerde
+(man, `--dogrula`, `--ayarlar`, README, arayüz) göründükleri
+`config-schema.tsv` dosyasında tek kaynaktan tanımlanır; senkron testleri
+bu şemaya göre sapmayı yakalar.
 `HARIC` ve `EXCLUDE` yapılandırma anahtarları eşdeğerdir (ikisi de `HARIC`
 değişkenine yazılır). `DUP_HASH` yalnızca `sample` ya da `full` değerini alır.
 `ATLA` virgül ya da boşlukla ayrılmış adım adlarıdır (`apt`, `dup`, `big`, …);
