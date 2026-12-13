@@ -687,6 +687,7 @@ with open(out_path, 'wb') as f:
 PY
 while IFS=$'\t' read -r s_key s_def s_min s_max s_unit s_surfaces; do
     [[ -z ${s_key:-} || $s_key == \#* ]] && continue
+    [[ -n ${s_unit:-} ]] || { echo "FAIL: şema birim sütunu boş: $s_key" >&2; exit 1; }
     # Yüzey: man + dogrula (tüm anahtarlar)
     grep -Fq "$s_key" "$MAN_PAGE" || { echo "FAIL: anahtar man ENVIRONMENT'ta yok: $s_key" >&2; exit 1; }
     grep -Fq "$s_key=" "$TEST_HOME/schema-dogrula-default.out" || { echo "FAIL: anahtar --dogrula çıktısında yok: $s_key" >&2; exit 1; }
