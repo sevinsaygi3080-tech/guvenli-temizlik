@@ -42,6 +42,10 @@ export function DryRunCleanupFiltered(arg1, arg2) {
   return window['go']['main']['App']['DryRunCleanupFiltered'](arg1, arg2);
 }
 
+export function EmptyTrash() {
+  return window['go']['main']['App']['EmptyTrash']();
+}
+
 export function ExcludePlanPaths(arg1) {
   return window['go']['main']['App']['ExcludePlanPaths'](arg1);
 }
@@ -100,4 +104,8 @@ export function ScheduledTasks() {
 
 export function SystemProfile() {
   return window['go']['main']['App']['SystemProfile']();
+}
+
+export function TrashStatus() {
+  return window['go']['main']['App']['TrashStatus']();
 }

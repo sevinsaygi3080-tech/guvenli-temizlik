@@ -1,8 +1,8 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DryRunCleanup,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile} from '../wailsjs/go/main/App';
+import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DryRunCleanup, EmptyTrash,
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus} from '../wailsjs/go/main/App';
 import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
@@ -93,6 +93,7 @@ document.querySelector('#app').innerHTML = `
         <div id="profile-card"><div class="result-empty">Sistem profili yükleniyor…</div></div>
         <div id="scheduled-tasks-card"><div class="result-empty">Zamanlanmış görevler yükleniyor…</div></div>
         <div id="kesif-ayar-card"><div class="result-empty">Keşif eşikleri yükleniyor…</div></div>
+        <div id="trash-card"><div class="result-empty">Çöp kutusu durumu yükleniyor…</div></div>
       </section>
       <section>
         <div class="step-title">
@@ -230,6 +231,7 @@ GetCategories()
 loadProfile();
 loadScheduledTasks();
 loadKesifAyarlar();
+loadTrashStatus();
 LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
 
 function isPlanStepId(id) {
@@ -749,6 +751,7 @@ btnConfirmApply.onclick = async () => {
     removeCard('planCard');
     syncApply();
     showStatus("Uygulama tamamlandı. Ayrıntılar çıktı günlüğünde.", "success");
+    loadTrashStatus();
   } catch (err) {
     setOutput(String(err), 'uygulama');
     // Plan hata ya da kesintide korunur; aynı planla yeniden denemek zaten
@@ -1234,6 +1237,75 @@ function saveKesifAyarlar() {
     durum.textContent = 'Kaydedildi; zamanlanan keşif bir sonraki çalışmada kullanır.';
     loadKesifAyarlar();
   }).catch((e) => { durum.textContent = `Kaydedilemedi: ${e}`; });
+}
+
+// Çöp kutusu görünürlüğü: --cop-kutusu-durum özeti; boşaltma çift tıklama
+// onaylı tek eylem (paket kaldırma deseni), makbuz çıktı kartına işlenir.
+let trashArmed = false;
+let trashArmTimer = null;
+
+function disarmTrashEmpty() {
+  trashArmed = false;
+  if (trashArmTimer) { clearTimeout(trashArmTimer); trashArmTimer = null; }
+  const btn = document.getElementById('trash-empty-btn');
+  if (btn) { btn.textContent = 'Çöp kutusunu tamamen boşalt'; btn.classList.remove('ready'); }
+}
+
+function renderTrashStatus(st) {
+  const el = document.getElementById('trash-card');
+  if (!el) return;
+  if (!st) {
+    el.innerHTML = '<div class="result-empty">Çöp kutusu durumu okunamadı.</div>';
+    return;
+  }
+  const oldest = st.oldestName
+    ? `<span class="mono">${escapeHTML(st.oldestName)}</span> (${st.oldestAgeDays} gün önce, ${escapeHTML(st.oldestDate)})`
+    : 'oturum yok';
+  el.innerHTML = `
+    <div class="result-card">
+      <div class="result-head">
+        <h3>🗑️ Çöp kutusu</h3><span class="when">geri alınabilir silmeler · boşaltma kalıcıdır</span>
+      </div>
+      <div class="scan-desc">Toplam: <strong>${escapeHTML(st.totalText)}</strong> (${Number(st.totalBytes).toLocaleString('tr-TR')} bayt) · ${st.sessions} oturum</div>
+      <div class="scan-desc">En eski oturum: ${oldest}</div>
+      <div class="scan-desc">Saklama: ${st.retentionDays} gün · azami boyut: ${escapeHTML(st.maxBytesText)} · azami oturum: ${escapeHTML(st.maxSessionsText)}</div>
+      <div class="scan-desc">${escapeHTML(st.nextPrune || '')}</div>
+      <button id="trash-empty-btn" class="btn" ${st.sessions > 0 ? '' : 'disabled'}>Çöp kutusunu tamamen boşalt</button>
+    </div>`;
+  document.getElementById('trash-empty-btn')?.addEventListener('click', emptyTrashNow);
+}
+
+function loadTrashStatus() {
+  TrashStatus().then(renderTrashStatus).catch(() => {
+    const el = document.getElementById('trash-card');
+    if (el) el.innerHTML = '<div class="result-empty">Çöp kutusu durumu okunamadı.</div>';
+  });
+}
+
+async function emptyTrashNow() {
+  const btn = document.getElementById('trash-empty-btn');
+  if (!btn || btn.disabled) return;
+  if (!trashArmed) {
+    trashArmed = true;
+    btn.textContent = 'Emin misiniz? Kalıcı silmek için tekrar basın';
+    btn.classList.add('ready');
+    trashArmTimer = setTimeout(disarmTrashEmpty, 4000);
+    return;
+  }
+  disarmTrashEmpty();
+  setBusy(true);
+  showStatus('Çöp kutusu boşaltılıyor...', 'running');
+  setOutput('Bekleyin...', 'temizlik', false);
+  try {
+    setOutput(await EmptyTrash(), 'temizlik');
+    showStatus('Çöp kutusu boşaltıldı. Makbuz çıktı günlüğünde.', 'success');
+  } catch (err) {
+    setOutput(String(err), 'temizlik');
+    showRunFailure(err, 'Çöp kutusu boşaltılamadı (günlüğe bakın).');
+  } finally {
+    setBusy(false);
+    loadTrashStatus();
+  }
 }
 
 // Hatırlanan envanter: betiğin sakladığı son ölçümün özeti. Taze tarama

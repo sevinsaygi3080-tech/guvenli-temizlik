@@ -22,6 +22,8 @@ export function DryRunCleanup(arg1:Array<string>):Promise<string>;
 
 export function DryRunCleanupFiltered(arg1:Array<string>,arg2:Array<string>):Promise<string>;
 
+export function EmptyTrash():Promise<string>;
+
 export function ExcludePlanPaths(arg1:Array<string>):Promise<main.PlanInfo>;
 
 export function GetAvailableSteps():Promise<Array<main.StepInfo>>;
@@ -51,3 +53,5 @@ export function ScanPackages():Promise<main.PackageGroups>;
 export function ScheduledTasks():Promise<main.ScheduledTasks>;
 
 export function SystemProfile():Promise<main.SystemProfile>;
+
+export function TrashStatus():Promise<main.TrashStatusInfo>;

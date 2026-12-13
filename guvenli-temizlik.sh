@@ -35,6 +35,8 @@ RESET_RESUME=0
 RESTORE_MODE=0
 TRASH_MODE=0
 TRASH_CLEAN_MODE=0
+TRASH_STATUS_MODE=0
+TRASH_EMPTY_MODE=0
 PAKET_MODE=0
 PAKET_KALDIR_MODE=0
 UYGULAMA_KALDIR_MODE=0
@@ -45,6 +47,8 @@ TRASH_DIR=""
 TRASH_SESSION_DIR=""
 RESTORE_TARGET=""
 TRASH_CLEAN_TARGET=""
+TRASH_STATUS_TARGET=""
+TRASH_EMPTY_TARGET=""
 TRASH_MAX_BYTES=0
 TRASH_MAX_SESSIONS=0
 MIN_BYTES=0
@@ -238,7 +242,7 @@ step_wanted() {
 usage() {
     local fd=${1:-2}
     {
-        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--kesif] [--envanter] [--ayarlar] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--kategori KATEGORİLER] [--json DOSYA] [--help]"
+        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--kesif] [--envanter] [--ayarlar] [--cop-kutusu [DİZİN]] [--cop-kutusu-durum [DİZİN]] [--cop-kutusu-bosalt [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--kategori KATEGORİLER] [--json DOSYA] [--help]"
         echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
         echo "  --kesif           bilinen konumları ve bunların dışında kalan büyük dizinleri ölçer, sıralar; hiçbir şey silmez"
         echo "  --kesif-zamanla   keşif ölçümünü durum dosyasına yazar ve önceki ölçümden eşik üstü büyümeleri bildirir (zamanlayıcı için)"
@@ -261,6 +265,8 @@ usage() {
         echo "  --cop-kutusu [D]  silinen ev dizini dosyalarını D dizinine (varsayılan: XDG state) taşıyıp manifest yazar; kalıcı silme yerine"
         echo "  --geri-al [D]     çöp kutusu oturumundaki dosyaları geri alır (varsayılan: en son oturum)"
         echo "  --cop-kutusu-temizle [D] [GÜN]  çöp kutusundaki GÜN'den (varsayılan: yapılandırma) eski oturumları temizler"
+        echo "  --cop-kutusu-durum [D]  çöp kutusu özeti: toplam boyut, oturum sayısı, en eski oturum, sonraki otomatik budama"
+        echo "  --cop-kutusu-bosalt [D]  çöp kutusundaki TÜM oturumları onayıyla kalıcı siler (makbuz basar)"
         echo "  --help, --yardim  bu metni gösterir"
         echo "  Etkileşimli mod onayları stdin'den okur; bir uçbirim (TTY) ister."
         echo "  --dry-run, --plan ve --apply etkileşimsizdir; TTY istemez."
@@ -360,6 +366,20 @@ parse_args() {
                 TRASH_MODE=1
                 if (( $# > 1 )) && [[ $2 != --* ]]; then
                     TRASH_DIR=$2
+                    shift
+                fi
+                ;;
+            --cop-kutusu-durum)
+                TRASH_STATUS_MODE=1
+                if (( $# > 1 )) && [[ $2 != --* ]]; then
+                    TRASH_STATUS_TARGET=$2
+                    shift
+                fi
+                ;;
+            --cop-kutusu-bosalt)
+                TRASH_EMPTY_MODE=1
+                if (( $# > 1 )) && [[ $2 != --* ]]; then
+                    TRASH_EMPTY_TARGET=$2
                     shift
                 fi
                 ;;
@@ -491,6 +511,14 @@ if (( TRASH_CLEAN_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPL
     echo "--cop-kutusu-temizle diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
+if (( TRASH_STATUS_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_EMPTY_MODE -eq 1 || $RESTORE_MODE -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER || $EVET -eq 1 ]]; then
+    echo "--cop-kutusu-durum diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
+if (( TRASH_EMPTY_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_STATUS_MODE -eq 1 || $RESTORE_MODE -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER ]]; then
+    echo "--cop-kutusu-bosalt diğer modlarla birlikte kullanılamaz (--evet kullanılabilir)." >&2
+    exit 1
+fi
 if (( KESIF_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $ENVANTER_MODE -eq 1 || $PAKET_MODE -eq 1 || $PAKET_KALDIR_MODE -eq 1 || $UYGULAMA_KALDIR_MODE -eq 1 ]]; then
     echo "--kesif diğer modlarla birlikte kullanılamaz." >&2
     exit 1
@@ -533,11 +561,11 @@ if (( PAKET_KALDIR_MODE == 1 || UYGULAMA_KALDIR_MODE == 1 )); then
     fi
 fi
 if (( EVET == 1 )); then
-    if [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $KESIF_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $KURULUM_MODE -eq 1 ]]; then
+    if [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_STATUS_MODE -eq 1 || $KESIF_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $KURULUM_MODE -eq 1 ]]; then
         echo "--evet diğer modlarla birlikte kullanılamaz." >&2
         exit 1
     fi
-    if [[ -z $ONLY ]]; then
+    if [[ -z $ONLY && $TRASH_EMPTY_MODE -ne 1 ]]; then
         echo "--evet için --sadece ile en az bir adım seçin." >&2
         exit 1
     fi
@@ -603,7 +631,7 @@ unset _xdg_var
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
 # verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez. --evet de onay
 # sormaz ama yalnızca arayüzün ayarladığı GUVENLI_TEMIZLIK_UI=1 ile kabul edilir.
-if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && $PAKET_MODE -eq 0 && $PAKET_KALDIR_MODE -eq 0 && $UYGULAMA_KALDIR_MODE -eq 0 && $KURULUM_MODE -eq 0 && ! -t 0 ]]; then
+if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $TRASH_STATUS_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && $PAKET_MODE -eq 0 && $PAKET_KALDIR_MODE -eq 0 && $UYGULAMA_KALDIR_MODE -eq 0 && $KURULUM_MODE -eq 0 && ! -t 0 ]]; then
     echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
     echo "Etkileşimsiz kullanım için --dry-run, --plan, --apply, --kesif ya da --envanter kullan." >&2
     exit 1
@@ -1493,6 +1521,135 @@ trash_cleanup() {
         fi
     done
     printf '  %s oturum temizlendi.\n' "${#to_delete[@]}"
+    return 0
+}
+
+# Çöp kutusu kökünü çözer ve doğrular. $1: açık dizin (boşsa varsayılan),
+# $2: hata metnindeki etiket ("dizini"/"kökü"). rm -rf kullanan tüm yollar
+# (temizlik, boşaltma, durum) bu kapıdan geçer: kök, HOME veya XDG durum
+# dizini altında özel bir alt dizin olmalı.
+trash_root_or_exit() {
+    local root=$1 label=${2:-kökü} allowed
+    [[ -n $root ]] || root="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu"
+    while [[ $root == */ && $root != "/" ]]; do
+        root=${root%/}
+    done
+    if [[ $root != /* ]]; then
+        echo "Çöp kutusu $label mutlak yol olmalı (şu an: $root). Betik çalıştırılmadı." >&2
+        exit 1
+    fi
+    allowed="${XDG_STATE_HOME:-$HOME/.local/state}"
+    [[ $allowed == /* ]] || allowed="$HOME/.local/state"
+    case "$root" in
+        "$HOME"/*|"$allowed"/*) ;;
+        *)
+            echo "Çöp kutusu $label HOME veya XDG durum dizini altında özel bir alt dizin olmalı: $root" >&2
+            exit 1
+            ;;
+    esac
+    printf '%s' "$root"
+}
+
+# Oturum listesi: yol<TAB>mtime<TAB>yaş(gün)<TAB>boyut(bayt) satırları.
+# Kök yoksa hiçbir şey basılmaz.
+trash_sessions_info() {
+    local root=$1 now dir mtime age size
+    [[ -d $root ]] || return 0
+    now=$(date +%s)
+    while IFS= read -r -d '' dir; do
+        [[ -d $dir ]] || continue
+        mtime=$(stat -c %Y -- "$dir" 2>/dev/null) || continue
+        [[ $mtime =~ ^[0-9]+$ ]] || continue
+        age=$(( (now - mtime) / 86400 ))
+        (( age < 0 )) && age=0
+        size=$(du_bytes "$dir") || size=0
+        [[ $size =~ ^[0-9]+$ ]] || size=0
+        printf '%s\t%s\t%s\t%s\n' "$dir" "$mtime" "$age" "$size"
+    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null | LC_ALL=C sort -z)
+}
+
+# --cop-kutusu-durum: salt okunur özet (toplam boyut, oturum sayısı, en eski
+# oturum, saklama/kapasite sınırları ve sonraki otomatik budama bilgisi).
+trash_status() {
+    local root=$1 dir mtime age size count=0 total=0
+    local oldest_path="" oldest_mtime=0 oldest_age=0 expiry=0
+    printf 'Çöp kutusu: %s\n' "$root"
+    while IFS=$'\t' read -r dir mtime age size; do
+        [[ -n ${dir:-} ]] || continue
+        count=$((count + 1))
+        total=$((total + size))
+        if [[ -z $oldest_path || $mtime -lt $oldest_mtime ]]; then
+            oldest_path=$dir
+            oldest_mtime=$mtime
+            oldest_age=$age
+        fi
+    done < <(trash_sessions_info "$root")
+    printf 'Toplam boyut: %s (%s bayt)\n' "$(human_bytes "$total")" "$total"
+    printf 'Oturum sayısı: %s\n' "$count"
+    if [[ -n $oldest_path ]]; then
+        printf 'En eski oturum: %s (%s gün önce, %s)\n' "$(basename -- "$oldest_path")" "$oldest_age" "$(date -d "@$oldest_mtime" '+%F' 2>/dev/null || echo '?')"
+    else
+        printf 'En eski oturum: yok\n'
+    fi
+    printf 'Saklama süresi: %s gün\n' "$TRASH_RETENTION_DAYS"
+    if (( TRASH_MAX_BYTES > 0 )); then
+        printf 'Azami boyut: %s\n' "$(human_bytes "$TRASH_MAX_BYTES")"
+    else
+        printf 'Azami boyut: sınırsız\n'
+    fi
+    if (( TRASH_MAX_SESSIONS > 0 )); then
+        printf 'Azami oturum: %s\n' "$TRASH_MAX_SESSIONS"
+    else
+        printf 'Azami oturum: sınırsız\n'
+    fi
+    if (( TRASH_RETENTION_DAYS > 0 )) && [[ -n $oldest_path ]]; then
+        expiry=$((oldest_mtime + TRASH_RETENTION_DAYS * 86400))
+        printf 'Sonraki otomatik budama: %s oturumu %s tarihinde süre doluyor\n' "$(basename -- "$oldest_path")" "$(date -d "@$expiry" '+%F' 2>/dev/null || echo '?')"
+    elif (( TRASH_RETENTION_DAYS == 0 )); then
+        printf 'Sonraki otomatik budama: saklama süresi sınırsız; kapasite aşımında en eski oturumlar budanır\n'
+    else
+        printf 'Sonraki otomatik budama: süresi dolmuş oturum yok\n'
+    fi
+}
+
+# --cop-kutusu-bosalt: TÜM oturumları kalıcı siler (yaş filtresi yok).
+# CLI'da onay sorulur; --evet (yalnızca arayüz) onayı atlar. Silme sonrası
+# her oturumun yokluğu receipt_verify_paths ile doğrulanır ve makbuz basılır.
+trash_empty_all() {
+    local root=$1 dir mtime age size total=0 idx deleted=0 verified=0 unverified=0
+    local -a paths=() sizes=()
+    while IFS=$'\t' read -r dir mtime age size; do
+        [[ -n ${dir:-} ]] || continue
+        paths+=("$dir")
+        sizes+=("$size")
+        total=$((total + size))
+    done < <(trash_sessions_info "$root")
+    if (( ${#paths[@]} == 0 )); then
+        echo '  Çöp kutusu zaten boş: silinecek oturum yok.'
+        return 0
+    fi
+    for idx in "${!paths[@]}"; do
+        printf '  %2d) %s  %s\n' "$((idx + 1))" "$(basename -- "${paths[idx]}")" "$(human_bytes "${sizes[idx]}")"
+    done
+    printf '  Toplam: %s (%s oturum)\n' "$(human_bytes "$total")" "${#paths[@]}"
+    if ! confirm "Tüm oturumlar kalıcı silinsin mi?"; then
+        echo '  Hiçbir oturum silinmedi.'
+        return 0
+    fi
+    for dir in "${paths[@]}"; do
+        if [[ $dir != "$root"/* ]]; then
+            printf '  Güvenlik: kök dışında, atlandı: %s\n' "$dir" >&2
+            continue
+        fi
+        if rm -rf -- "$dir"; then
+            deleted=$((deleted + 1))
+        else
+            printf '  Silinemedi: %s\n' "$dir" >&2
+        fi
+    done
+    IFS=$'\t' read -r verified unverified <<<"$(receipt_verify_paths "${paths[@]}")"
+    printf '  Doğrulama: %s/%s yol artık yok\n' "$verified" "${#paths[@]}"
+    printf 'Boşaltma makbuzu: %s oturum, %s bayt kalıcı silindi.\n' "$deleted" "$total"
     return 0
 }
 
@@ -4219,25 +4376,7 @@ if (( TRASH_MODE == 1 )) && [[ -z ${TRASH_DIR:-} ]]; then
     TRASH_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu"
 fi
 if (( TRASH_MODE == 1 )); then
-    while [[ $TRASH_DIR == */ && $TRASH_DIR != "/" ]]; do
-        TRASH_DIR=${TRASH_DIR%/}
-    done
-    if [[ $TRASH_DIR != /* ]]; then
-        echo "Çöp kutusu dizini mutlak yol olmalı (şu an: $TRASH_DIR). Betik çalıştırılmadı." >&2
-        exit 1
-    fi
-    # trash_cleanup/prune_trash_capacity rm -rf kullandığı için kök, HOME
-    # veya XDG durum dizini altında özel bir alt dizin olmalı.
-    _trash_allowed_root="${XDG_STATE_HOME:-$HOME/.local/state}"
-    [[ $_trash_allowed_root == /* ]] || _trash_allowed_root="$HOME/.local/state"
-    case "$TRASH_DIR" in
-        "$HOME"/*|"$_trash_allowed_root"/*) ;;
-        *)
-            echo "Çöp kutusu dizini HOME veya XDG durum dizini altında özel bir alt dizin olmalı: $TRASH_DIR" >&2
-            exit 1
-            ;;
-    esac
-    unset _trash_allowed_root
+    TRASH_DIR=$(trash_root_or_exit "${TRASH_DIR:-}" "dizini")
 fi
 
 # --geri-al yalnızca çöp kutusundaki dosyaları geri alır; temizlik çalışmaz.
@@ -4266,26 +4405,7 @@ fi
 # --cop-kutusu-temizle yalnızca çöp kutusundaki eski oturumları temizler;
 # temizlik adımları çalışmaz.
 if (( TRASH_CLEAN_MODE == 1 )); then
-    if [[ -z ${TRASH_CLEAN_TARGET:-} ]]; then
-        TRASH_CLEAN_TARGET="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu"
-    fi
-    while [[ ${TRASH_CLEAN_TARGET:-} == */ && $TRASH_CLEAN_TARGET != "/" ]]; do
-        TRASH_CLEAN_TARGET=${TRASH_CLEAN_TARGET%/}
-    done
-    if [[ ${TRASH_CLEAN_TARGET:-} != /* ]]; then
-        echo "Çöp kutusu kökü mutlak yol olmalı: ${TRASH_CLEAN_TARGET:-}" >&2
-        exit 1
-    fi
-    _trash_allowed_root="${XDG_STATE_HOME:-$HOME/.local/state}"
-    [[ $_trash_allowed_root == /* ]] || _trash_allowed_root="$HOME/.local/state"
-    case "$TRASH_CLEAN_TARGET" in
-        "$HOME"/*|"$_trash_allowed_root"/*) ;;
-        *)
-            echo "Çöp kutusu dizini HOME veya XDG durum dizini altında özel bir alt dizin olmalı: $TRASH_CLEAN_TARGET" >&2
-            exit 1
-            ;;
-    esac
-    unset _trash_allowed_root
+    TRASH_CLEAN_TARGET=$(trash_root_or_exit "${TRASH_CLEAN_TARGET:-}" "kökü")
     if [[ -z ${TRASH_CLEAN_TARGET:-} || ! -d ${TRASH_CLEAN_TARGET:-} ]]; then
         echo "Temizlenecek çöp kutusu kökü bulunamadı: ${TRASH_CLEAN_TARGET:-}" >&2
         exit 1
@@ -4294,6 +4414,27 @@ if (( TRASH_CLEAN_MODE == 1 )); then
     printf '  Kök: %s\n' "$TRASH_CLEAN_TARGET"
     printf '  Saklama süresi: %s gün\n' "$TRASH_RETENTION_DAYS"
     trash_cleanup "$TRASH_CLEAN_TARGET"
+    exit $?
+fi
+
+# --cop-kutusu-durum salt okunur özet basar; TTY istemez, hiçbir şeyi silmez.
+if (( TRASH_STATUS_MODE == 1 )); then
+    TRASH_STATUS_TARGET=$(trash_root_or_exit "${TRASH_STATUS_TARGET:-}" "kökü")
+    section "ÇÖP KUTUSU DURUMU"
+    trash_status "$TRASH_STATUS_TARGET"
+    exit 0
+fi
+
+# --cop-kutusu-bosalt tüm oturumları onayıyla kalıcı siler; makbuz basar.
+if (( TRASH_EMPTY_MODE == 1 )); then
+    TRASH_EMPTY_TARGET=$(trash_root_or_exit "${TRASH_EMPTY_TARGET:-}" "kökü")
+    if [[ -z ${TRASH_EMPTY_TARGET:-} || ! -d ${TRASH_EMPTY_TARGET:-} ]]; then
+        echo "Boşaltılacak çöp kutusu kökü bulunamadı: ${TRASH_EMPTY_TARGET:-}" >&2
+        exit 1
+    fi
+    section "ÇÖP KUTUSU BOŞALTMA"
+    printf '  Kök: %s\n' "$TRASH_EMPTY_TARGET"
+    trash_empty_all "$TRASH_EMPTY_TARGET"
     exit $?
 fi
 

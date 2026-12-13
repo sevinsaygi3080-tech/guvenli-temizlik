@@ -80,6 +80,11 @@ eden test betikleri.
 - `--cop-kutusu-temizle [DİZİN] [GÜN]` — çöp kutusundaki GÜN'den (varsayılan:
   `TRASH_RETENTION_DAYS`, 30) eski oturumları temizler; DİZİN verilmezse
   varsayılan çöp kutusu kökü kullanılır.
+- `--cop-kutusu-durum [DİZİN]` — çöp kutusu özeti: toplam boyut, oturum
+  sayısı, en eski oturum ve sonraki otomatik budama bilgisi (salt okunur).
+- `--cop-kutusu-bosalt [DİZİN]` — TÜM oturumları onayıyla kalıcı siler ve
+  doğrulanmış boşaltma makbuzu basar. Arayüzdeki “Çöp kutusunu tamamen
+  boşalt” düğmesi aynı akışı kullanır.
 - `--help`, `--yardim` — yardım metnini stdout'a yazar (çıkış 0).
 
 Adım adları: `apt`, `journal`, `tmpfiles`, `npm`, `docker`, `pip`, `pycache`,

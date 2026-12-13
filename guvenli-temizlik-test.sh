@@ -2448,6 +2448,94 @@ if [[ ! -d "$NEW_SESSION" ]]; then
 fi
 echo "PASS: --cop-kutusu-temizle eski oturumu siliyor, güncel olanı koruyor" >&2
 
+# --- Çöp kutusu: durum + boşaltma modları (CLI) ---------------------------
+TRASH_VIS_HOME="$TEST_HOME/trash-vis-home"
+TRASH_VIS_ROOT="$TRASH_VIS_HOME/.local/state/guvenli-temizlik/cop-kutusu"
+mkdir -p "$TRASH_VIS_ROOT/vis-old" "$TRASH_VIS_ROOT/vis-new"
+printf 'aaaa' > "$TRASH_VIS_ROOT/vis-old/f.bin"
+printf 'bb' > "$TRASH_VIS_ROOT/vis-new/f.bin"
+touch -d '40 days ago' "$TRASH_VIS_ROOT/vis-old"
+rc=0
+env HOME="$TRASH_VIS_HOME" TRASH_RETENTION_DAYS=30 bash "$SRC" --cop-kutusu-durum "$TRASH_VIS_ROOT" >"$TEST_HOME/trash-status.out" 2>&1 </dev/null || rc=$?
+if (( rc != 0 )); then
+    echo "FAIL: --cop-kutusu-durum çıkış kodu $rc" >&2; exit 1
+fi
+require_text "$TEST_HOME/trash-status.out" "Oturum sayısı: 2" || exit 1
+require_text "$TEST_HOME/trash-status.out" "En eski oturum: vis-old" || exit 1
+require_text "$TEST_HOME/trash-status.out" "Sonraki otomatik budama: vis-old oturumu" || exit 1
+require_text "$TEST_HOME/trash-status.out" "bayt)" || exit 1
+# Kötü kök (HOME dışı) her iki modda da reddedilir.
+rc=0
+env HOME="$TRASH_VIS_HOME" bash "$SRC" --cop-kutusu-durum /tmp/disarda-bir-yer >"$TEST_HOME/trash-status-bad.out" 2>&1 </dev/null || rc=$?
+if (( rc == 0 )); then
+    echo "FAIL: HOME dışı kök durum modunda reddedilmedi" >&2; exit 1
+fi
+require_text "$TEST_HOME/trash-status-bad.out" "özel bir alt dizin olmalı" || exit 1
+# Mod çakışması reddedilir.
+rc=0
+env HOME="$TRASH_VIS_HOME" bash "$SRC" --cop-kutusu-durum --dry-run >"$TEST_HOME/trash-status-conflict.out" 2>&1 </dev/null || rc=$?
+if (( rc == 0 )); then
+    echo "FAIL: --cop-kutusu-durum --dry-run çakışması reddedilmedi" >&2; exit 1
+fi
+# Boşaltma: PTY ile 'e' onayı; tüm oturumlar kalıcı silinir ve makbuz basılır.
+python3 - "$SRC" "$TRASH_VIS_HOME" "$TRASH_VIS_ROOT" >"$TEST_HOME/trash-empty.out" 2>&1 <<'PY'
+import os, pty, select, subprocess, sys, time
+src, home, root = sys.argv[1:4]
+env = os.environ.copy()
+env['HOME'] = home
+env.pop('XDG_STATE_HOME', None)
+master, slave = pty.openpty()
+p = subprocess.Popen([src, '--cop-kutusu-bosalt', root], stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True)
+os.close(slave)
+buf = b''
+deadline = time.time() + 15
+sent = False
+while time.time() < deadline and p.poll() is None:
+    r, _, _ = select.select([master], [], [], 0.2)
+    if r:
+        try:
+            data = os.read(master, 4096)
+        except OSError:
+            break
+        if not data:
+            break
+        buf += data
+        if (not sent) and b'silinsin' in buf.lower():
+            time.sleep(0.3)
+            os.write(master, b'e\n')
+            sent = True
+    if (not sent) and time.time() > (deadline - 10):
+        os.write(master, b'e\n')
+        sent = True
+try:
+    while True:
+        r, _, _ = select.select([master], [], [], 0.5)
+        if not r:
+            break
+        data = os.read(master, 4096)
+        if not data:
+            break
+        buf += data
+except OSError:
+    pass
+p.wait(timeout=10)
+sys.stdout.buffer.write(buf)
+sys.exit(p.returncode)
+PY
+rc=$?
+if (( rc != 0 )); then
+    echo "FAIL: --cop-kutusu-bosalt çıkış kodu $rc" >&2; exit 1
+fi
+require_text "$TEST_HOME/trash-empty.out" "Doğrulama: 2/2 yol artık yok" || exit 1
+require_text "$TEST_HOME/trash-empty.out" "Boşaltma makbuzu: 2 oturum" || exit 1
+if [[ -e "$TRASH_VIS_ROOT/vis-old" || -e "$TRASH_VIS_ROOT/vis-new" ]]; then
+    echo "FAIL: boşaltma oturumları silmedi" >&2; exit 1
+fi
+rc=0
+env HOME="$TRASH_VIS_HOME" bash "$SRC" --cop-kutusu-durum "$TRASH_VIS_ROOT" >"$TEST_HOME/trash-status2.out" 2>&1 </dev/null || rc=$?
+require_text "$TEST_HOME/trash-status2.out" "Oturum sayısı: 0" || exit 1
+echo "PASS: --cop-kutusu-durum özeti ve --cop-kutusu-bosalt kalıcı boşaltma + makbuz" >&2
+
 # --- Güvenlik property testleri (safe-delete.py) ----------------------------
 # Geçici HOME/XDG_STATE_HOME altında çalışır; gerçek ev dizinine dokunmaz.
 SEC_PROP_OUT="$TEST_HOME/security-properties.out"
