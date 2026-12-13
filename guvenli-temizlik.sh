@@ -738,6 +738,14 @@ human_bytes() {
     }'
 }
 
+# du çıktı <TAB> yol biçimindedir; yol satır sonu içerebileceğinden
+# (cut -f1 çok satırlı sonuç üretir) boyut ilk sekmeden önce alınır.
+du_bytes() {
+    local out
+    out=$(du -sbx -- "$1" 2>/dev/null) || return 1
+    printf '%s' "${out%%$'\t'*}"
+}
+
 # Verilen yolların toplam boyutu (bayt). Okunamayan yollar sessizce atlanır.
 size_of_paths() {
     local total=0 seen=0 path bytes
@@ -747,7 +755,7 @@ size_of_paths() {
         fi
         # Okunamayan alt dizinlerde du sıfırdan farklı çıkar; okunabilen kısmı yine de sayarız.
         # -x: başka dosya sistemlerine (ör. /tmp altındaki FUSE bağlamaları) geçme.
-        bytes=$(du -sbx -- "$path" 2>/dev/null | cut -f1) || true
+        bytes=$(du_bytes "$path") || true
         if [[ $bytes =~ ^[0-9]+$ ]]; then
             total=$((total + bytes))
             seen=1
@@ -848,7 +856,7 @@ sum_paths_from_stdin() {
     local path total=0 seen=0 bytes
     while IFS= read -r path; do
         [[ -e $path ]] || continue
-        bytes=$(du -sbx -- "$path" 2>/dev/null | cut -f1) || true
+        bytes=$(du_bytes "$path") || true
         if [[ $bytes =~ ^[0-9]+$ ]]; then
             total=$((total + bytes))
             seen=1
@@ -1012,19 +1020,27 @@ pycache_paths() {
     if [[ -z ${HOME:-} || ! -d $HOME ]]; then
         return 0
     fi
-    find "$HOME" -xdev -maxdepth 6 -type d -name __pycache__ -prune -print 2>/dev/null
+    # -print0: üst dizin adında satır sonu varsa satır tabanlı liste, yolu
+    # böler; ilk parça HOME altında kaldığından yanlış dizin silinirdi.
+    find "$HOME" -xdev -maxdepth 6 -type d -name __pycache__ -prune -print0 2>/dev/null
 }
 
 measure_pycache() {
-    local paths total
-    # find okunamayan alt dizinde 1 döner; bu durum "__pycache__ yok" sayılır.
-    paths=$(pycache_paths) || paths=""
-    if [[ -z $paths ]]; then
+    local path total=0 bytes seen=0
+    # find -prune iç içe sonuç üretmez; okunamayan alt dizinde sonuç boş
+    # kalır ve "__pycache__ yok" sayılır.
+    while IFS= read -r -d '' path; do
+        bytes=$(du_bytes "$path") || bytes=""
+        if [[ $bytes =~ ^[0-9]+$ ]]; then
+            total=$((total + bytes))
+            seen=1
+        fi
+    done < <(pycache_paths)
+    if (( seen == 0 )); then
         echo 0
         return 0
     fi
-    total=$(printf '%s\n' "$paths" | drop_nested_paths | sum_paths_from_stdin)
-    echo "${total:-0}"
+    echo "$total"
 }
 
 do_pycache() {
@@ -1032,8 +1048,10 @@ do_pycache() {
     if [[ -z ${HOME:-} ]]; then
         return 1
     fi
-    while IFS= read -r path; do
-        if [[ -n $path && $path == "$HOME"/* ]]; then
+    while IFS= read -r -d '' path; do
+        # find yalnızca */__pycache__ üretir; son bileşen denetimi, yol
+        # yine de bölünmüşse yanlış dizinin silinmesini engeller.
+        if [[ -n $path && $path == "$HOME"/* && $path == */__pycache__ ]]; then
             if ! rm -rf -- "$path"; then
                 status=1
             fi

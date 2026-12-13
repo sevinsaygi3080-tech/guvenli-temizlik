@@ -415,6 +415,30 @@ require_text "$BAD_OUT" "Geçersiz adım adı: yok" || exit 1
 require_text "$BAD_OUT" "pycache" || exit 1
 echo "PASS: --sadece/--atla seçimi ve geçersiz ad denetimi" >&2
 
+# Kontrol: üst dizin adı satır sonu içeren __pycache__, satır tabanlı
+# listede bölünür; ilk parça (HOME altında) silinmemeli, gerçek
+# __pycache__ silinmeli. Fixture bu yüzden ayrı HOME altında kurulur.
+PYC_NL_HOME="$TEST_HOME/pyc-newline-home"
+PYC_NL_OUT="$TEST_HOME/pyc-newline.out"
+mkdir -p "$PYC_NL_HOME/prefix" "$PYC_NL_HOME/.config" "$PYC_NL_HOME/.local/state" \
+    "$PYC_NL_HOME/$(printf 'prefix\nevil')/__pycache__"
+printf 'keep-me\n' > "$PYC_NL_HOME/prefix/keep.txt"
+printf 'x\n' > "$PYC_NL_HOME/$(printf 'prefix\nevil')/__pycache__/x.pyc"
+run_real "$PYC_NL_OUT" "e" \
+    env HOME="$PYC_NL_HOME" XDG_CONFIG_HOME="$PYC_NL_HOME/.config" \
+    XDG_STATE_HOME="$PYC_NL_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece pycache || true
+if [[ ! -f $PYC_NL_HOME/prefix/keep.txt ]]; then
+    echo "FAIL: satır sonu içeren üst dizin yanlışlıkla silindi (prefix/keep.txt yok)" >&2
+    exit 1
+fi
+if [[ -e $PYC_NL_HOME/$(printf 'prefix\nevil')/__pycache__ ]]; then
+    echo "FAIL: satır sonu içeren üst dizindeki __pycache__ silinmedi" >&2
+    exit 1
+fi
+echo "PASS: satır sonu içeren yolda __pycache__ güvenliği" >&2
+rm -rf "$PYC_NL_HOME"
+
 # Kontrol: tüm argüman hataları stderr'e yazılmalı, stdout temiz kalmalı
 # (stdout yönlendirilip ayrıştırılırsa hata mesajı veri sanılmasın).
 ARG_OUT="$TEST_HOME/arg.err.out"
