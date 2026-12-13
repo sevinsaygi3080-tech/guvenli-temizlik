@@ -300,6 +300,15 @@ type PlanInfo struct {
 	Missing int        `json:"missing"`
 	Steps   []PlanPart `json:"steps"`
 	Output  string     `json:"output"`
+	// Yaşam döngüsü özeti (betiğin plan üstbilgisine yazdığı "# durum" /
+	// "# ozet" satırları). Status boşsa plan özet öncesi üretilmiştir.
+	Status  string `json:"status"` // yazildi|yarim|uygulandi|eskimis
+	Runs    int    `json:"runs"`
+	LastRun string `json:"lastRun"`
+	Deleted int    `json:"deleted"`
+	Stale   int    `json:"stale"`
+	Skipped int    `json:"skipped"`
+	Failed  int    `json:"failed"`
 }
 
 // BloatSpot is one measured location from the read-only bloat scan.
@@ -659,7 +668,11 @@ func (a *App) PendingPlan() (PlanInfo, error) {
 		a.discardPlan()
 		return PlanInfo{}, nil
 	}
-	info.Output = fmt.Sprintf("Yarım kalan plan: %d dosya. Uygulama kaldığı yerden devam eder; silinmiş dosyalar atlanır.", info.FileCount)
+	if info.Status != "" {
+		info.Output = fmt.Sprintf("Plan durumu: %s (son koşu %s, %d. koşu: %d silinen, %d eski, %d atlanan, %d hatalı). Bekleyen: %d dosya; “Uygula” kaldığı yerden devam eder, silinmiş/değişmiş dosyalar atlanır.", info.Status, info.LastRun, info.Runs, info.Deleted, info.Stale, info.Skipped, info.Failed, info.FileCount)
+	} else {
+		info.Output = fmt.Sprintf("Yarım kalan plan: %d dosya. Uygulama kaldığı yerden devam eder; silinmiş dosyalar atlanır.", info.FileCount)
+	}
 	return info, nil
 }
 
@@ -1135,7 +1148,38 @@ func readPlan(path string) (PlanInfo, error) {
 	at := make(map[string]int)
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
-		fields := strings.Split(scanner.Text(), "\t")
+		line := scanner.Text()
+		// Yaşam döngüsü üstbilgisi koşulsuz ayrıştırılır (ham satır sayısı
+		// 11 alanın altında kaldığı için aşağıdaki kapıya takılmaz).
+		if strings.HasPrefix(line, "# durum: ") {
+			info.Status = strings.TrimSpace(strings.TrimPrefix(line, "# durum:"))
+			continue
+		}
+		if line == "# ozet" || strings.HasPrefix(line, "# ozet\t") {
+			for _, kv := range strings.Split(line, "\t")[1:] {
+				k, v, ok := strings.Cut(kv, "=")
+				if !ok {
+					continue
+				}
+				n, _ := strconv.Atoi(v)
+				switch k {
+				case "kosu":
+					info.Runs = n
+				case "silinen":
+					info.Deleted = n
+				case "eski":
+					info.Stale = n
+				case "atlan":
+					info.Skipped = n
+				case "hata":
+					info.Failed = n
+				case "zaman":
+					info.LastRun = v
+				}
+			}
+			continue
+		}
+		fields := strings.Split(line, "\t")
 		if len(fields) < 11 {
 			continue
 		}

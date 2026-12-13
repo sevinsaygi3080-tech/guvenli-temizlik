@@ -435,3 +435,37 @@ func TestDiscardPlanKeepsStateDir(t *testing.T) {
 		}
 	}
 }
+
+func TestReadPlanLifecycleSummary(t *testing.T) {
+	home := t.TempDir()
+	victim := writeVictim(t, home, "planli.bin", 4096)
+	planPath := filepath.Join(t.TempDir(), "plan.tsv")
+	content := "# guvenli-temizlik plan v1\n" +
+		"home\t" + home + "\n" +
+		"created\t2026-01-01 10:00:00\n" +
+		"# durum: yarim\n" +
+		"# ozet\tkosu=2\tsatir=5\tsilinen=3\teski=1\tatlan=1\thata=1\tzaman=2026-01-02 11:00:00\n" +
+		"big\t-\t" + victim + "\t1\t2\t4096\t4\t5\t6\t7\t8\n"
+	if err := os.WriteFile(planPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := readPlan(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Status != "yarim" || info.Runs != 2 || info.Deleted != 3 || info.Stale != 1 || info.Skipped != 1 || info.Failed != 1 {
+		t.Errorf("yaşam döngüsü özeti yanlış ayrıştırıldı: %+v", info)
+	}
+	if info.LastRun != "2026-01-02 11:00:00" {
+		t.Errorf("son koşu zamanı yanlış: %+v", info)
+	}
+	// PendingPlan çıktısı özeti kullanıcıya göstermelidir.
+	app := &App{planPath: planPath}
+	pending, err := app.PendingPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(pending.Output, "durumu: yarim") || !strings.Contains(pending.Output, "3 silinen") {
+		t.Errorf("pending çıktısı özeti içermiyor: %q", pending.Output)
+	}
+}

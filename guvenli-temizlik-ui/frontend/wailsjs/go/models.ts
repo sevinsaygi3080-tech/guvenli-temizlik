@@ -397,6 +397,13 @@ export namespace main {
 	    missing: number;
 	    steps: PlanPart[];
 	    output: string;
+	    status: string;
+	    runs: number;
+	    lastRun: string;
+	    deleted: number;
+	    stale: number;
+	    skipped: number;
+	    failed: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new PlanInfo(source);
@@ -409,6 +416,13 @@ export namespace main {
 	        this.missing = source["missing"];
 	        this.steps = this.convertValues(source["steps"], PlanPart);
 	        this.output = source["output"];
+	        this.status = source["status"];
+	        this.runs = source["runs"];
+	        this.lastRun = source["lastRun"];
+	        this.deleted = source["deleted"];
+	        this.stale = source["stale"];
+	        this.skipped = source["skipped"];
+	        this.failed = source["failed"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -1739,12 +1739,16 @@ require_safe_delete_runtime() {
 # eşleşmez ve o yol silinmez.
 plan_begin() {
     mkdir -p -- "$(dirname -- "$PLAN_FILE")" || return 1
+    local simdi
+    simdi=$(date '+%Y-%m-%d %H:%M:%S')
     (
         umask 077
         {
             printf '# guvenli-temizlik plan v1\n'
             printf 'home\t%s\n' "$HOME"
-            printf 'created\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+            printf 'created\t%s\n' "$simdi"
+            printf '# durum: yazildi\n'
+            printf '# ozet\tkosu=0\tsatir=0\tsilinen=0\teski=0\tatlan=0\thata=0\tzaman=%s\n' "$simdi"
         } >"$PLAN_FILE"
     )
 }
@@ -3287,6 +3291,62 @@ do_docker() {
     return "$status"
 }
 
+# --- Plan yaşam döngüsü özeti ----------------------------------------------
+# Plan üstbilgisine kalıcı özet yazılır: durum (yazildi/yarim/uygulandi/
+# eskimis) ve son koşunun sayımları. Her --apply başında durum=yarim
+# (kesinti kanıtı) ve sonunda kesin durum yazılır; eski satırlar değiştirilir,
+# diğer satırlar bayt bayt korunur. Özet yazılamazsa uyarılır, uygulama sürer.
+PLAN_SUM_RUNS=0
+PLAN_SUM_SATIR=0
+PLAN_SUM_SILINEN=0
+PLAN_SUM_ESKI=0
+PLAN_SUM_ATLAN=0
+PLAN_SUM_HATA=0
+
+plan_summary_read() {
+    local line f kv
+    PLAN_SUM_RUNS=0; PLAN_SUM_SATIR=0; PLAN_SUM_SILINEN=0
+    PLAN_SUM_ESKI=0; PLAN_SUM_ATLAN=0; PLAN_SUM_HATA=0
+    line=$(LC_ALL=C awk -F'\t' '$1 == "# ozet" { print; exit }' "$1" 2>/dev/null) || line=""
+    [[ -n $line ]] || return 0
+    local -a fields=()
+    IFS=$'\t' read -r -a fields <<<"$line"
+    for f in "${fields[@]:1}"; do
+        case $f in
+            kosu=*) PLAN_SUM_RUNS=${f#kosu=} ;;
+            satir=*) PLAN_SUM_SATIR=${f#satir=} ;;
+            silinen=*) PLAN_SUM_SILINEN=${f#silinen=} ;;
+            eski=*) PLAN_SUM_ESKI=${f#eski=} ;;
+            atlan=*) PLAN_SUM_ATLAN=${f#atlan=} ;;
+            hata=*) PLAN_SUM_HATA=${f#hata=} ;;
+        esac
+    done
+    for kv in "$PLAN_SUM_RUNS" "$PLAN_SUM_SATIR" "$PLAN_SUM_SILINEN" "$PLAN_SUM_ESKI" "$PLAN_SUM_ATLAN" "$PLAN_SUM_HATA"; do
+        [[ $kv =~ ^[0-9]+$ ]] || { PLAN_SUM_RUNS=0; PLAN_SUM_SATIR=0; PLAN_SUM_SILINEN=0; PLAN_SUM_ESKI=0; PLAN_SUM_ATLAN=0; PLAN_SUM_HATA=0; return 0; }
+    done
+}
+
+plan_summary_write() {
+    # $1 dosya $2 durum $3 satir $4 silinen $5 eski $6 atlan $7 hata $8 kosu
+    local tmp durum_line ozet_line
+    tmp=$(mktemp "$(dirname -- "$1")/.plan-ozet.XXXXXX" 2>/dev/null) || return 1
+    durum_line="# durum: $2"
+    ozet_line=$(printf '# ozet\tkosu=%s\tsatir=%s\tsilinen=%s\teski=%s\tatlan=%s\thata=%s\tzaman=%s' "$8" "$3" "$4" "$5" "$6" "$7" "$(date '+%Y-%m-%d %H:%M:%S')")
+    if ! awk -v d="$durum_line" -v o="$ozet_line" '
+        substr($0, 1, 9) == "# durum: " { next }
+        $0 == "# ozet" || substr($0, 1, 7) == "# ozet\t" { next }
+        !done && (substr($0, 1, 8) == "created\t" || substr($0, 1, 5) == "home\t") { print; print d; print o; done = 1; next }
+        NR == 1 && !done { print d; print o; done = 1 }
+        { print }
+        END { if (!done) { print d; print o } }
+    ' "$1" >"$tmp"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+    chmod 600 "$tmp" 2>/dev/null || true
+    mv -- "$tmp" "$1"
+}
+
 # --- Plan uygulama ---------------------------------------------------------
 # --apply yalnızca plan dosyasındaki yolları işler. Her yol silinmeden hemen önce
 # plan özetiyle yeniden karşılaştırılır: plan yazıldıktan sonra değişmiş,
@@ -3323,6 +3383,13 @@ apply_plan() {
     done < <(LC_ALL=C awk -F'\t' '$1 == "dup" { print $2 }' "$file")
 
     setup_log
+    # Yaşam döngüsü: koşu başında yarim mührü (kesinti olursa son kanıt bu
+    # kalır); sayımlar önceki özetin değerleriyle korunur, koşu artırılır.
+    plan_summary_read "$file"
+    PLAN_SUM_RUNS=$((PLAN_SUM_RUNS + 1))
+    if ! plan_summary_write "$file" "yarim" "$PLAN_SUM_SATIR" "$PLAN_SUM_SILINEN" "$PLAN_SUM_ESKI" "$PLAN_SUM_ATLAN" "$PLAN_SUM_HATA" "$PLAN_SUM_RUNS"; then
+        echo "  UYARI: plan yaşam döngüsü özeti yazılamadı: $file" >&2
+    fi
     log_line "=== Plan uygulanıyor: $file ==="
     section "PLAN UYGULANMASI"
     printf '  Plan dosyası: %s\n' "$file"
@@ -3330,7 +3397,7 @@ apply_plan() {
 
     local line step keeper path snapshot current keeper_arg f
     local -a fields=() deleted_paths=()
-    local planned=0 deleted=0 skipped=0 failed=0 deleted_bytes=0 invalid
+    local planned=0 deleted=0 skipped=0 stale=0 failed=0 deleted_bytes=0 invalid
     while IFS= read -r line; do
         case $line in
             "" | "#"*) continue ;;
@@ -3378,12 +3445,12 @@ apply_plan() {
         fi
         if ! current=$(snapshot_home_file "$path"); then
             printf '  Artık doğrulanamıyor (silinmiş ya da erişilemiyor), silinmedi: %s\n' "$path"
-            skipped=$((skipped + 1))
+            stale=$((stale + 1))
             continue
         fi
         if [[ $current != "$snapshot" ]]; then
             printf '  Plandan sonra değişmiş, silinmedi: %s\n' "$path"
-            skipped=$((skipped + 1))
+            stale=$((stale + 1))
             log_line "plan: plandan sonra değişmiş, silinmedi: $path"
             continue
         fi
@@ -3429,6 +3496,21 @@ apply_plan() {
     printf '  Plandaki satır: %s, atlanan: %s, başarısız: %s\n' "$planned" "$skipped" "$failed"
     echo "  Not: plandan sonra değişmiş ya da doğrulanamayan yollar silinmez."
     log_line "=== Plan özeti: silinen $deleted, atlanan $skipped, başarısız $failed ==="
+    # Yaşam döngüsü özeti: kesin durum ve sayımlar plana kalıcı yazılır
+    # (bekleyen/yarım plan arayüzde ve --devam ile aynı kanıtı gösterir).
+    local plan_durum
+    if (( failed > 0 )); then
+        plan_durum="yarim"
+    elif (( planned > 0 && deleted == 0 && stale + skipped == planned )); then
+        plan_durum="eskimis"
+    else
+        plan_durum="uygulandi"
+    fi
+    if ! plan_summary_write "$file" "$plan_durum" "$planned" "$deleted" "$stale" "$skipped" "$failed" "$PLAN_SUM_RUNS"; then
+        echo "  UYARI: plan yaşam döngüsü özeti yazılamadı: $file" >&2
+    fi
+    printf 'Plan yaşam döngüsü: durum=%s koşu=%s satır=%s silinen=%s eski=%s atlanan=%s hatalı=%s\n' "$plan_durum" "$PLAN_SUM_RUNS" "$planned" "$deleted" "$stale" "$skipped" "$failed"
+    log_line "Plan yaşam döngüsü: durum=$plan_durum koşu=$PLAN_SUM_RUNS satır=$planned silinen=$deleted eski=$stale atlanan=$skipped hatalı=$failed"
     if (( failed > 0 )); then
         echo "Plan uygulanırken bazı satırlar işlenemedi (başarısız: $failed); çıkış kodu 1." >&2
         return 1

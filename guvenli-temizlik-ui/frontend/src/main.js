@@ -619,6 +619,8 @@ function renderPlan(plan) {
   const planFiles = stepSections.length > 1 ? subTabsHtml(stepSections) : (stepSections[0]?.html || '');
   const missingChip = plan.missing > 0
     ? `<span class="stat warn">${plan.missing} dosya artık yok (atlandı)</span>` : '';
+  const lifecycleChip = plan.status
+    ? `<span class="stat">durum: ${escapeHTML(plan.status)} · ${plan.runs}. koşu (${escapeHTML(plan.lastRun || '?')}) · silinen ${plan.deleted} · eski ${plan.stale} · atlanan ${plan.skipped}${plan.failed ? ` · hatalı ${plan.failed}` : ''}</span>` : '';
   showCard('planCard', `
     <div class="result-head">
       <h3>📋 Plan hazır</h3><span class="when">uygulama her yolu silmeden önce yeniden doğrular</span>
@@ -626,6 +628,7 @@ function renderPlan(plan) {
         <span class="stat"><b>${plan.fileCount}</b> dosya</span>
         <span class="stat"><b>${formatBytes(plan.totalBytes)}</b></span>
         ${missingChip}
+        ${lifecycleChip}
       </div>
     </div>
     ${rows}

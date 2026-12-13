@@ -2079,6 +2079,8 @@ fi
 require_text "$PLAN_NESTED" "# guvenli-temizlik plan v1" || exit 1
 echo "PASS: --plan eksik üst dizini oluşturur" >&2
 require_text "$PLAN_A" $'home\t'"$PLAN_HOME" || exit 1
+require_text "$PLAN_A" "# durum: yazildi" || exit 1
+require_text "$PLAN_A" "# ozet"$'\tkosu=0\tsatir=0' || exit 1
 if ! awk -F'\t' '
     $1 == "dup" || $1 == "big" {
         entries++
@@ -2133,6 +2135,13 @@ if [[ -e $PLAN_HOME/proje/buyuk.bin ]]; then
     echo "FAIL: --apply plandaki değişmemiş büyük dosyayı silmedi" >&2
     exit 1
 fi
+# Yaşam döngüsü özeti ilk uygulamada plana kalıcı yazılmalı (uygulandi).
+require_text "$PLAN_A" "# durum: uygulandi" || exit 1
+require_text "$PLAN_A" "kosu=1" || exit 1
+require_text "$PLAN_A" "satir=2" || exit 1
+require_text "$PLAN_A" "silinen=1" || exit 1
+require_text "$PLAN_A" "eski=1" || exit 1
+require_text "$TEST_HOME/plan-apply.out" "Plan yaşam döngüsü: durum=uygulandi koşu=1 satır=2 silinen=1 eski=1 atlanan=0 hatalı=0" || exit 1
 # Aynı plan ikinci kez uygulanınca hiçbir şey silinmemeli (artık eskimiş satırlar).
 if ! plan_run "$TEST_HOME/plan-apply2.out" --apply "$PLAN_A"; then
     echo "FAIL: --apply ikinci kez eskimiş planla çalışmadı" >&2
@@ -2149,6 +2158,24 @@ if grep -Fq "Doğrulama:" "$TEST_HOME/plan-apply2.out"; then
 fi
 require_text "$TEST_HOME/plan-apply2.out" "Artık doğrulanamıyor" || exit 1
 echo "PASS: --apply yalnızca plandaki ve hâlâ değişmemiş yolları işliyor" >&2
+require_text "$PLAN_A" "# durum: eskimis" || exit 1
+require_text "$PLAN_A" "kosu=2" || exit 1
+require_text "$PLAN_A" "eski=2" || exit 1
+require_text "$TEST_HOME/plan-apply2.out" "Plan yaşam döngüsü: durum=eskimis koşu=2 satır=2 silinen=0 eski=2 atlanan=0 hatalı=0" || exit 1
+echo "PASS: plan yaşam döngüsü özeti yazılıyor (yazildi > uygulandi > eskimis)" >&2
+
+# Bozuk satır içeren uygulama yarim durumuyla mühürlenir ve 1 ile çıkar.
+printf 'bozuk\tsatir\n' >> "$PLAN_A"
+rc=0
+plan_run "$TEST_HOME/plan-apply3.out" --apply "$PLAN_A" || rc=$?
+if (( rc == 0 )); then
+    echo "FAIL: bozuk plan satırı çıkış kodu 0 verdi" >&2; exit 1
+fi
+require_text "$PLAN_A" "# durum: yarim" || exit 1
+require_text "$PLAN_A" "kosu=3" || exit 1
+require_text "$PLAN_A" "hata=1" || exit 1
+require_text "$TEST_HOME/plan-apply3.out" "durum=yarim koşu=3" || exit 1
+echo "PASS: bozuk satırlı plan yarim durumuyla mühürleniyor" >&2
 
 # Kopya adımı: plan + uygula kopyayı silmeli, tutulan dosyayı korumalı.
 rm -rf "$PLAN_HOME/proje"
