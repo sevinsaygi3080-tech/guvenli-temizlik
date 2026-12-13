@@ -4105,6 +4105,18 @@ if (( TRASH_MODE == 1 )); then
         echo "Çöp kutusu dizini mutlak yol olmalı (şu an: $TRASH_DIR). Betik çalıştırılmadı." >&2
         exit 1
     fi
+    # trash_cleanup/prune_trash_capacity rm -rf kullandığı için kök, HOME
+    # veya XDG durum dizini altında özel bir alt dizin olmalı.
+    _trash_allowed_root="${XDG_STATE_HOME:-$HOME/.local/state}"
+    [[ $_trash_allowed_root == /* ]] || _trash_allowed_root="$HOME/.local/state"
+    case "$TRASH_DIR" in
+        "$HOME"/*|"$_trash_allowed_root"/*) ;;
+        *)
+            echo "Çöp kutusu dizini HOME veya XDG durum dizini altında özel bir alt dizin olmalı: $TRASH_DIR" >&2
+            exit 1
+            ;;
+    esac
+    unset _trash_allowed_root
 fi
 
 # --geri-al yalnızca çöp kutusundaki dosyaları geri alır; temizlik çalışmaz.
@@ -4136,6 +4148,23 @@ if (( TRASH_CLEAN_MODE == 1 )); then
     if [[ -z ${TRASH_CLEAN_TARGET:-} ]]; then
         TRASH_CLEAN_TARGET="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu"
     fi
+    while [[ ${TRASH_CLEAN_TARGET:-} == */ && $TRASH_CLEAN_TARGET != "/" ]]; do
+        TRASH_CLEAN_TARGET=${TRASH_CLEAN_TARGET%/}
+    done
+    if [[ ${TRASH_CLEAN_TARGET:-} != /* ]]; then
+        echo "Çöp kutusu kökü mutlak yol olmalı: ${TRASH_CLEAN_TARGET:-}" >&2
+        exit 1
+    fi
+    _trash_allowed_root="${XDG_STATE_HOME:-$HOME/.local/state}"
+    [[ $_trash_allowed_root == /* ]] || _trash_allowed_root="$HOME/.local/state"
+    case "$TRASH_CLEAN_TARGET" in
+        "$HOME"/*|"$_trash_allowed_root"/*) ;;
+        *)
+            echo "Çöp kutusu dizini HOME veya XDG durum dizini altında özel bir alt dizin olmalı: $TRASH_CLEAN_TARGET" >&2
+            exit 1
+            ;;
+    esac
+    unset _trash_allowed_root
     if [[ -z ${TRASH_CLEAN_TARGET:-} || ! -d ${TRASH_CLEAN_TARGET:-} ]]; then
         echo "Temizlenecek çöp kutusu kökü bulunamadı: ${TRASH_CLEAN_TARGET:-}" >&2
         exit 1

@@ -773,6 +773,18 @@ run_real "$TRASH_REL_OUT" "" "env HOME=\"$XDG_HOME_TEST\" \"$TEST_HOME/guvenli-t
 require_text "$TRASH_REL_OUT" "mutlak yol olmalı" || exit 1
 echo "PASS: göreli çöp kutusu dizini açık hatayla reddediliyor" >&2
 
+# Kontrol: tehlikeli çöp kutusu kökleri (/, /home, $HOME, /tmp, HOME dışı)
+# açıkça reddedilir; trash_cleanup/prune_trash_capacity rm -rf kullandığı
+# için bu sınır kritiktir.
+for bad_trash in / /home "$XDG_HOME_TEST" /tmp /var/lib/nottrash; do
+    TRASH_BAD_OUT="$TEST_HOME/trash-bad.out"
+    run_real "$TRASH_BAD_OUT" "" "env HOME=\"$XDG_HOME_TEST\" \"$TEST_HOME/guvenli-temizlik.sh\" --cop-kutusu $bad_trash --sadece big" || true
+    require_text "$TRASH_BAD_OUT" "özel bir alt dizin olmalı" || exit 1
+    run_real "$TRASH_BAD_OUT" "" "env HOME=\"$XDG_HOME_TEST\" \"$TEST_HOME/guvenli-temizlik.sh\" --cop-kutusu-temizle $bad_trash" || true
+    require_text "$TRASH_BAD_OUT" "özel bir alt dizin olmalı" || exit 1
+done
+echo "PASS: tehlikeli çöp kutusu kökleri reddediliyor" >&2
+
 # Kontrol: sudo yoksa adım anlaşılmaz bir "command not found" yerine açık bir
 # mesajla başarısız olmalı ve betik sıfır olmayan kodla çıkmalı.
 SUDO_STUB="$TEST_HOME/nosudo-bin"
