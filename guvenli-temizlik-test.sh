@@ -3297,6 +3297,37 @@ fi
 echo "PASS: kurulumda göreli XDG/PREFIX ve HOME yokluğu" >&2
 rm -rf "$KURULUM_REL_HOME" "$TEST_HOME/relpref"
 
+# Kontrol: scripts/package.sh geçersiz sürümü reddeder; geçerli sürümde
+# HEAD içeriğini (izlenen dosyalar) arşivler; sembolik bağlantı üzerinden
+# çağrılsa da depo köküne yazar. Arşiv denetimden sonra kaldırılır.
+PKG_OUT="$TEST_HOME/package.out"
+if bash "$SRC_DIR/scripts/package.sh" '../disari' >"$PKG_OUT" 2>&1; then
+    echo "FAIL: package.sh yol ayırıcı içeren sürümü kabul etti" >&2; exit 1
+fi
+if bash "$SRC_DIR/scripts/package.sh" '-kotu' >"$PKG_OUT" 2>&1; then
+    echo "FAIL: package.sh tireyle başlayan sürümü kabul etti" >&2; exit 1
+fi
+PKG_VER="testpaket$$"
+ln -s "$SRC_DIR/scripts/package.sh" "$TEST_HOME/package-link.sh"
+if ! bash "$TEST_HOME/package-link.sh" "$PKG_VER" >"$PKG_OUT" 2>&1; then
+    echo "FAIL: package.sh sembolik bağlantıdan çalışmadı" >&2; exit 1
+fi
+PKG_TAR="$SRC_DIR/guvenli-temizlik-$PKG_VER.tar.gz"
+if [[ ! -f $PKG_TAR ]]; then
+    echo "FAIL: package.sh arşivi depo köküne yazmadı: $PKG_TAR" >&2; exit 1
+fi
+# Liste önce dosyaya alınır: grep -q erken çıkışı tar'a SIGPIPE verir ve
+# pipefail altında eşleşme bulunmuşken bile boru hatası sayılır.
+tar -tzf "$PKG_TAR" > "$TEST_HOME/package.list"
+if ! grep -Fq "guvenli-temizlik-$PKG_VER/guvenli-temizlik.sh" "$TEST_HOME/package.list"; then
+    echo "FAIL: arşivde ana betik yok" >&2; exit 1
+fi
+if grep -Fq "node_modules" "$TEST_HOME/package.list"; then
+    echo "FAIL: arşive node_modules sızdı" >&2; exit 1
+fi
+rm -f -- "$PKG_TAR"
+echo "PASS: package.sh sürüm doğrulaması ve temiz arşiv" >&2
+
 # --- Kilit çakışması: sahibi PID ile raporlanır ------------------------------
 if command -v flock >/dev/null 2>&1; then
     LOCK_TMP=$(mktemp -d)
