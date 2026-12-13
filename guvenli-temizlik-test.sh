@@ -3258,6 +3258,45 @@ if env HOME="$KURULUM_HOME" bash "$SRC_DIR/install.sh" --bilinmeyen >"$TEST_HOME
 fi
 echo "PASS: kurulum (install.sh, --kurulum gönderimi, --zamanlayicilar, --kaldır)" >&2
 
+# Kontrol: göreli XDG değerleri install.sh'da da yok sayılır (betik ve Go
+# arayüzüyle aynı kural); HOME ve PREFIX yokken kurulum çökme yerine açık
+# hata verir; göreli PREFIX mutlaklaştırılır.
+KURULUM_REL_HOME="$TEST_HOME/kurulum-rel-home"
+mkdir -p "$KURULUM_REL_HOME"
+if ! (cd "$TEST_HOME" && env -i HOME="$KURULUM_REL_HOME" PATH="$KURULUM_STUB:/usr/bin:/bin" PREFIX="$KURULUM_REL_HOME/prefix" XDG_CONFIG_HOME=relative/conf XDG_DATA_HOME=relative/data bash "$SRC_DIR/install.sh" >"$TEST_HOME/kurulum-rel.out" 2>&1); then
+    echo "FAIL: göreli XDG ile install.sh rc != 0" >&2; exit 1
+fi
+if [[ ! -f "$KURULUM_REL_HOME/.config/systemd/user/guvenli-temizlik-kesif.timer" ]]; then
+    echo "FAIL: göreli XDG_CONFIG_HOME varsayılana düşmedi" >&2; exit 1
+fi
+if [[ ! -f "$KURULUM_REL_HOME/.local/share/applications/guvenli-temizlik.desktop" ]]; then
+    echo "FAIL: göreli XDG_DATA_HOME varsayılana düşmedi" >&2; exit 1
+fi
+if [[ -e "$TEST_HOME/relative" ]]; then
+    echo "FAIL: birimler çağrı dizini altına kuruldu (relative/)" >&2; exit 1
+fi
+if env -i PATH=/usr/bin:/bin bash "$SRC_DIR/install.sh" >"$TEST_HOME/kurulum-home-yok.out" 2>&1; then
+    echo "FAIL: HOME ve PREFIX yokken kurulum kabul edildi" >&2; exit 1
+fi
+grep -q "HOME tanımlı değil" "$TEST_HOME/kurulum-home-yok.out" || { echo "FAIL: HOME yok hatası açık değil" >&2; exit 1; }
+if grep -q "unbound variable" "$TEST_HOME/kurulum-home-yok.out"; then
+    echo "FAIL: HOME yokken ham unbound variable çökmesi" >&2; exit 1
+fi
+if ! (cd "$TEST_HOME" && env -i HOME="$KURULUM_REL_HOME" PATH="$KURULUM_STUB:/usr/bin:/bin" PREFIX=relpref bash "$SRC_DIR/install.sh" >"$TEST_HOME/kurulum-relprefix.out" 2>&1); then
+    echo "FAIL: göreli PREFIX ile install.sh rc != 0" >&2; exit 1
+fi
+if [[ ! -x "$TEST_HOME/relpref/bin/guvenli-temizlik" ]]; then
+    echo "FAIL: göreli PREFIX çağrı dizinine çözülmedi" >&2; exit 1
+fi
+if ! env -i HOME="$KURULUM_REL_HOME" PATH="$KURULUM_STUB:/usr/bin:/bin" PREFIX="$TEST_HOME/relpref" bash "$SRC_DIR/install.sh" --kaldır >"$TEST_HOME/kurulum-relprefix-kaldir.out" 2>&1; then
+    echo "FAIL: mutlak PREFIX ile --kaldır rc != 0" >&2; exit 1
+fi
+if [[ -e "$TEST_HOME/relpref/bin/guvenli-temizlik" ]]; then
+    echo "FAIL: göreli PREFIX ile kurulan ikili kaldırılamadı" >&2; exit 1
+fi
+echo "PASS: kurulumda göreli XDG/PREFIX ve HOME yokluğu" >&2
+rm -rf "$KURULUM_REL_HOME" "$TEST_HOME/relpref"
+
 # --- Kilit çakışması: sahibi PID ile raporlanır ------------------------------
 if command -v flock >/dev/null 2>&1; then
     LOCK_TMP=$(mktemp -d)

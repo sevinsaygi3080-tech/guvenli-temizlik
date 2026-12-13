@@ -29,10 +29,36 @@ if [[ $EUID -eq 0 && -z ${PREFIX:-} ]]; then
     exit 1
 fi
 
+if [[ -z ${PREFIX:-} && -z ${HOME:-} ]]; then
+    echo "HOME tanımlı değil ve PREFIX verilmedi; kurulum yeri belirlenemiyor." >&2
+    exit 1
+fi
 PREFIX="${PREFIX:-$HOME/.local}"
+# Göreli PREFIX çağrı dizinine göre mutlaklaştırılır; böylece kaldırma ve
+# PATH ipucu, kurulumun yapıldığı dizinden bağımsız aynı yeri gösterir.
+[[ $PREFIX == /* ]] || PREFIX="$PWD/$PREFIX"
+while [[ $PREFIX == */ && $PREFIX != / ]]; do PREFIX=${PREFIX%/}; done
 BINDIR="$PREFIX/bin"
-UNITDIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-APPDIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+
+# XDG dizinleri betik ve arayüzle aynı kurala uyar: göreli ya da boş değer
+# yok sayılır, HOME altındaki varsayılana düşülür. (Göreli değer olduğu
+# gibi kullanılsaydı birimler çağrı dizinin altına kurulur, systemd hiç
+# görmezdi.)
+xdg_abs() {
+    local value=${!1:-}
+    if [[ $value == /* ]]; then
+        while [[ $value == */ && $value != / ]]; do value=${value%/}; done
+        printf '%s' "$value"
+        return 0
+    fi
+    if [[ -z ${HOME:-} ]]; then
+        echo "$1 mutlak yol değil ve HOME tanımlı değil; dizin belirlenemiyor." >&2
+        return 1
+    fi
+    printf '%s' "$HOME/$2"
+}
+UNITDIR="$(xdg_abs XDG_CONFIG_HOME .config)/systemd/user" || exit 1
+APPDIR="$(xdg_abs XDG_DATA_HOME .local/share)/applications" || exit 1
 DESKTOP_FILE="guvenli-temizlik.desktop"
 
 # Sembolik bağlantı üzerinden çağrıldıysak gerçek dizini bul (örn. .deb
