@@ -3095,7 +3095,7 @@ apply_plan() {
     echo "  Yalnızca plandaki yollar işlenir; her yol silinmeden hemen önce yeniden doğrulanır."
 
     local line step keeper path snapshot current keeper_arg f
-    local -a fields=()
+    local -a fields=() deleted_paths=()
     local planned=0 deleted=0 skipped=0 failed=0 deleted_bytes=0 invalid
     while IFS= read -r line; do
         case $line in
@@ -3161,6 +3161,7 @@ apply_plan() {
             fi
             deleted=$((deleted + 1))
             deleted_bytes=$((deleted_bytes + 10#${fields[2]}))
+            deleted_paths+=("$path")
             log_line "plan: silindi: $path ($(human_bytes "${fields[2]}"))"
         else
             printf '  Silinemedi: %s\n' "$path" >&2
@@ -3169,9 +3170,29 @@ apply_plan() {
         fi
     done < "$file"
 
+    # Silme makbuzu: yardımcı her yolu unlink öncesi doğruladı; burada yolun
+    # gerçekten yok olduğu ikinci kez denetlenir. Yol yeniden oluşmuşsa
+    # (başka süreç yazmış olabilir) doğrulanamayan sayılır, silme başarısız sayılmaz.
+    local verified=0 unverified=0 deleted_path
+    if (( ${#deleted_paths[@]} > 0 )); then
+        for deleted_path in "${deleted_paths[@]}"; do
+            if [[ ! -e $deleted_path && ! -L $deleted_path ]]; then
+                verified=$((verified + 1))
+            else
+                unverified=$((unverified + 1))
+                printf '  Doğrulama: yol hâlâ var (yeniden oluşturulmuş olabilir): %s\n' "$deleted_path" >&2
+            fi
+        done
+    fi
+    log_line "=== Plan makbuzu: silinen $deleted, doğrulanan $verified, doğrulanamayan $unverified, atlanan $skipped, başarısız $failed ==="
+
     echo
     if (( deleted > 0 )); then
         printf '  Silinen: %s dosya (%s)\n' "$deleted" "$(human_bytes "$deleted_bytes")"
+        printf '  Doğrulama: %s/%s yol artık yok\n' "$verified" "$deleted"
+        if (( unverified > 0 )); then
+            printf '  Doğrulanamadı: %s yol (silme anında yoktu; sonra yeniden oluşmuş olabilir)\n' "$unverified"
+        fi
         if (( TRASH_MODE == 1 )); then
             printf '  Çöp kutusu oturumu: %s\n' "$TRASH_SESSION_DIR"
         fi

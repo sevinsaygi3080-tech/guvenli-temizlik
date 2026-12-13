@@ -1945,6 +1945,7 @@ if ! plan_run "$TEST_HOME/plan-apply.out" --apply "$PLAN_A"; then
 fi
 require_text "$TEST_HOME/plan-apply.out" "Plandan sonra değişmiş, silinmedi: $DUP_PATH" || exit 1
 require_text "$TEST_HOME/plan-apply.out" "Silindi: $PLAN_HOME/proje/buyuk.bin" || exit 1
+require_text "$TEST_HOME/plan-apply.out" "Doğrulama: 1/1 yol artık yok" || exit 1
 if [[ ! -f $DUP_PATH || ! -f $KEEPER ]]; then
     echo "FAIL: --apply değişmiş kopyayı ya da tutulan dosyayı sildi" >&2
     exit 1
@@ -1961,6 +1962,10 @@ if ! plan_run "$TEST_HOME/plan-apply2.out" --apply "$PLAN_A"; then
 fi
 if grep -Fq "Silindi:" "$TEST_HOME/plan-apply2.out"; then
     echo "FAIL: eskimiş plan ikinci uygulamada yeniden sildi" >&2
+    exit 1
+fi
+if grep -Fq "Doğrulama:" "$TEST_HOME/plan-apply2.out"; then
+    echo "FAIL: silme yokken doğrulama makbuzu basıldı" >&2
     exit 1
 fi
 require_text "$TEST_HOME/plan-apply2.out" "Artık doğrulanamıyor" || exit 1
@@ -1989,6 +1994,7 @@ if ! plan_run "$TEST_HOME/plan-b-apply.out" --apply "$PLAN_B"; then
     exit 1
 fi
 require_text "$TEST_HOME/plan-b-apply.out" "Silindi: $DUP_B" || exit 1
+require_text "$TEST_HOME/plan-b-apply.out" "Doğrulama: 1/1 yol artık yok" || exit 1
 if [[ ! -f $KEEPER_B || -e $DUP_B ]]; then
     echo "FAIL: --apply kopyayı silip tutulanı korumadı (tutulan=$KEEPER_B kopya=$DUP_B)" >&2
     exit 1
