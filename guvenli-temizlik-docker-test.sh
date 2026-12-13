@@ -177,6 +177,8 @@ if [[ $stub_rc -eq 0 ]] \
     && grep -Fq "Silinecek kullanılmayan imajlar (1):" "$TMP/stub-out.txt" \
     && grep -Fq "ornek2:latest (200MB)" "$TMP/stub-out.txt" \
     && grep -Fq "Konteynere bağlı imajlar (1) silinmez." "$TMP/stub-out.txt" \
+    && grep -Fq "Build cache'in tamamı da temizlenecek" "$TMP/stub-out.txt" \
+    && grep -Fq "Build cache temizleniyor (tümü)" "$TMP/stub-out.txt" \
     && grep -Fq "ornek2" "$TMP/state/guvenli-temizlik"/docker-imajlar-*.txt; then
     echo "PASS: --evet kullanılmayanı siler, konteyner imajını korur, envanter kaydeder" >&2
     pass=$((pass + 1))

@@ -40,6 +40,7 @@ else
 fi
 
 step "Betik birim testleri" bash guvenli-temizlik-test.sh
+step "Docker fixture testleri" bash guvenli-temizlik-docker-test.sh
 step "Python birim testleri" bash -c '
     python3 tests/test_category_and_safety.py
     python3 tests/test_envanter.py

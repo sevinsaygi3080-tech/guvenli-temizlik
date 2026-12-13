@@ -3032,6 +3032,7 @@ docker_imaj_onizleme() {
     if (( n_konteyner > 0 )); then
         echo "Konteynere bağlı imajlar ($n_konteyner) silinmez."
     fi
+    echo "Build cache'in tamamı da temizlenecek (docker builder prune -a -f)."
 }
 
 # -f olmadan Docker ikinci kez onay ister; betik zaten kendi onayını aldığı için
@@ -3049,6 +3050,7 @@ do_docker() {
         [[ $durum == silinecek ]] || continue
         docker rmi -f "$imaj" || status=$?
     done < <(docker_imaj_listesi)
+    echo "Build cache temizleniyor (tümü): docker builder prune -a -f"
     docker builder prune -a -f || status=$?
     return "$status"
 }
