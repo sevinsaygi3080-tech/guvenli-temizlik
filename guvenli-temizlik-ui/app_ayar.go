@@ -25,12 +25,12 @@ const (
 
 // kesifConfigPath, betiğin CONFIG_FILE yoluyla aynı dosyayı verir:
 // ${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf
-func kesifConfigPath() string {
+func kesifConfigPath() (string, error) {
 	dir, err := xdgDir("XDG_CONFIG_HOME", ".config")
 	if err != nil {
-		dir = ".config"
+		return "", err
 	}
-	return filepath.Join(dir, "guvenli-temizlik.conf")
+	return filepath.Join(dir, "guvenli-temizlik.conf"), nil
 }
 
 // readConfigValue, conf dosyasındaki ilk anahtar=değer satırını döndürür;
@@ -62,19 +62,25 @@ func parseNonNegativeInt(text string, dst *int64) {
 
 // KesifAyarlari etkin keşif uyarı eşiklerini döndürür.
 func (a *App) KesifAyarlari() KesifAyarlari {
-	path := kesifConfigPath()
+	path, err := kesifConfigPath()
 	out := KesifAyarlari{
 		AlertBytes: kesifAlertBytesDefault,
 		AlertPct:   kesifAlertPctDefault,
 		ConfigPath: path,
 	}
-	if v, ok := readConfigValue(path, "KESIF_ALERT_BYTES"); ok {
-		parseNonNegativeInt(v, &out.AlertBytes)
-	}
-	if v, ok := readConfigValue(path, "KESIF_ALERT_PCT"); ok {
-		var pct int64
-		parseNonNegativeInt(v, &pct)
-		out.AlertPct = int(pct)
+	if err == nil {
+		if v, ok := readConfigValue(path, "KESIF_ALERT_BYTES"); ok {
+			parseNonNegativeInt(v, &out.AlertBytes)
+		}
+		if v, ok := readConfigValue(path, "KESIF_ALERT_PCT"); ok {
+			var pct int64
+			parseNonNegativeInt(v, &pct)
+			out.AlertPct = int(pct)
+		}
+	} else {
+		// Yol belirlenemezse (HOME yok) CWD'deki dosyayı okumayız; ortam
+		// değişkenleri yine de uygulanır.
+		out.ConfigPath = ""
 	}
 	// Ortam değişkeni yapılandırmayı ezer (betikle aynı öncelik); arayüz
 	// bunu EnvOverride ile işaretler ki kaydedilen değerin etkisiz olduğu
@@ -103,7 +109,10 @@ func (a *App) KesifAyarlariKaydet(alertBytes int64, alertPct int) error {
 	if alertPct < 0 || alertPct > 100 {
 		return fmt.Errorf("yüzde eşiği 0-100 aralığında olmalı")
 	}
-	path := kesifConfigPath()
+	path, err := kesifConfigPath()
+	if err != nil {
+		return fmt.Errorf("yapılandırma yolu belirlenemedi: %w", err)
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

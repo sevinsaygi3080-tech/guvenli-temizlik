@@ -45,7 +45,8 @@ BINDIR="$PREFIX/bin"
 # gibi kullanılsaydı birimler çağrı dizinin altına kurulur, systemd hiç
 # görmezdi.)
 xdg_abs() {
-    local value=${!1:-}
+    local value
+    value=${!1:-}
     if [[ $value == /* ]]; then
         while [[ $value == */ && $value != / ]]; do value=${value%/}; done
         printf '%s' "$value"

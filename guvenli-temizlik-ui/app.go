@@ -101,6 +101,9 @@ func xdgDir(envName string, fallbackElems ...string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("HOME mutlak yol değil: %q", home)
+	}
 	return filepath.Join(append([]string{home}, fallbackElems...)...), nil
 }
 
@@ -477,7 +480,7 @@ func (a *App) CreatePlanFromPaths(paths []string) (PlanInfo, error) {
 		return PlanInfo{}, errScriptMissing
 	}
 	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
+	if err != nil || !filepath.IsAbs(home) {
 		return PlanInfo{}, fmt.Errorf("ev dizini bulunamadı: %v", err)
 	}
 	home = filepath.Clean(home)

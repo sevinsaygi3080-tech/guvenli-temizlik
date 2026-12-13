@@ -34,6 +34,30 @@ func TestXdgDirIgnoresRelativeValue(t *testing.T) {
 // Yinelenen anahtarlarda betik okuyucusuyla aynı kural: ortam değişkeni
 // yokken ilk değer kazanır; yazma ilk eşleşmeyi değiştirip sonrakileri
 // düşürdüğünden yeni değer bir sonraki okumada etkili olur.
+func TestKesifAyarlariNoHomeDoesNotUseCwd(t *testing.T) {
+	// HOME yok/göreliyken ve XDG göreli/boşken CWD'ye düşülmemeli (install.sh ile aynı sınıf).
+	for _, home := range []string{"", "relative/home"} {
+		t.Run("HOME="+home, func(t *testing.T) {
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", "relative/conf")
+			os.Unsetenv("KESIF_ALERT_BYTES")
+			os.Unsetenv("KESIF_ALERT_PCT")
+
+			a := &App{}
+			got := a.KesifAyarlari()
+			if got.ConfigPath != "" {
+				t.Fatalf("HOME geçersizken CWD'ye düşmemeli: %q", got.ConfigPath)
+			}
+			if got.AlertBytes != 2147483648 || got.AlertPct != 50 {
+				t.Fatalf("varsayılanlar dönmeli: %+v", got)
+			}
+			if err := a.KesifAyarlariKaydet(123, 10); err == nil {
+				t.Fatal("HOME geçersizken kayıt hata döndürmeli")
+			}
+		})
+	}
+}
+
 func TestKesifAyarlariDuplicateKeys(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)

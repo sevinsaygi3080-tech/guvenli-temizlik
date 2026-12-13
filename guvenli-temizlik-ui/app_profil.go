@@ -291,8 +291,8 @@ func (a *App) SystemProfile() (SystemProfile, error) {
 	p.Kernel = strings.TrimSpace(readSmallFile("/proc/sys/kernel/osrelease"))
 	p.CPU = parseCPUModel(readSmallFile("/proc/cpuinfo"))
 	p.RAMTotalBytes, p.RAMAvailableBytes = parseMeminfo(readSmallFile("/proc/meminfo"))
-	if home, err := os.UserHomeDir(); err == nil {
-		p.HomePath = home
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		p.HomePath = filepath.Clean(home)
 	}
 	seen := map[string]bool{}
 	for _, path := range []string{"/", p.HomePath} {
