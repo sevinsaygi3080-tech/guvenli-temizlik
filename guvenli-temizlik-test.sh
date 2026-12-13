@@ -439,6 +439,26 @@ fi
 echo "PASS: satır sonu içeren yolda __pycache__ güvenliği" >&2
 rm -rf "$PYC_NL_HOME"
 
+# Kontrol: gerçek temizlik adımı Makbuz satırı basar ve önce/sonra baytları
+# günlüğe işler (plan makbuzuyla aynı kanıt zinciri).
+PYC_RC_HOME="$TEST_HOME/pyc-receipt-home"
+PYC_RC_OUT="$TEST_HOME/pyc-receipt.out"
+mkdir -p "$PYC_RC_HOME/proj/__pycache__" "$PYC_RC_HOME/.config" "$PYC_RC_HOME/.local/state"
+printf 'xxxxxx\n' > "$PYC_RC_HOME/proj/__pycache__/a.pyc"
+run_real "$PYC_RC_OUT" "e" \
+    env HOME="$PYC_RC_HOME" XDG_CONFIG_HOME="$PYC_RC_HOME/.config" \
+    XDG_STATE_HOME="$PYC_RC_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece pycache || true
+if [[ -e $PYC_RC_HOME/proj/__pycache__ ]]; then
+    echo "FAIL: makbuz fixture'ında __pycache__ silinmedi" >&2
+    exit 1
+fi
+require_text "$PYC_RC_OUT" "Makbuz: önce " || exit 1
+require_text "$PYC_RC_OUT" ", sonra " || exit 1
+require_text "$PYC_RC_HOME/.local/state/guvenli-temizlik/temizlik.log" "önce " || exit 1
+echo "PASS: temizlik adımı makbuzu (önce/sonra + günlük)" >&2
+rm -rf "$PYC_RC_HOME"
+
 # Kontrol: tüm argüman hataları stderr'e yazılmalı, stdout temiz kalmalı
 # (stdout yönlendirilip ayrıştırılırsa hata mesajı veri sanılmasın).
 ARG_OUT="$TEST_HOME/arg.err.out"

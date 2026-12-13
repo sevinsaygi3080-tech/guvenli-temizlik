@@ -2884,8 +2884,20 @@ clean_step() {
         fi
         # Kazancın niteliği: temizlik adımları önce/sonra ölçümüyle belirlenir;
         # Docker adımı silinecek toplamlar üzerinden ölçüm yapar.
-        RESULTS+=("$name|$status_text; kazanç: $(gain_text "${gain:-}")")
-        log_line "$name: $status_text, kazanç $(gain_text "$gain"), ölçüm: ${basis_text:-$basis}"
+        # Makbuz: önce/sonra ham baytlarıyla yazılır ki "kazanç 0" sessizce
+        # ölçüm artışını ya da ölçülememeyi gizlemesin.
+        local receipt=""
+        if [[ $before =~ ^[0-9]+$ && $after =~ ^[0-9]+$ ]]; then
+            receipt="önce $(human_bytes "$before"), sonra $(human_bytes "$after"), kazanç $(gain_text "${gain:-}")"
+            if (( after > before )); then
+                receipt+=" (ölçüm arttı)"
+            fi
+        fi
+        RESULTS+=("$name|$status_text; kazanç: $(gain_text "${gain:-}")${receipt:+; $receipt}")
+        log_line "$name: $status_text, kazanç $(gain_text "$gain"), ölçüm: ${basis_text:-$basis}${before:+ , önce ${before}B}${after:+ , sonra ${after}B}"
+        if [[ -n $receipt ]]; then
+            printf '  Makbuz: %s\n' "$receipt"
+        fi
         record_decision "$name" evet
     else
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
