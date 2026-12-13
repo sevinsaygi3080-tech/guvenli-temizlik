@@ -37,6 +37,9 @@ eden test betikleri.
 - `--min BOYUT` — yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. `100M`, `512k`, `1048576`).
 - `--sadece ADIMLAR` — yalnızca bu adımlar çalışır (virgül ya da boşlukla).
 - `--atla ADIMLAR` — bu adımlar atlanır.
+- `--kategori KATEGORİLER` (takma adı `--dup-kategori`) — dup/big taramasında
+  yalnızca seçilen dosya kategorilerini önerir (belgeler, gorseller,
+  arsivler, video, diger).
 - `--envanter` — ev dizininde eşik üstü dosyaları kalıcı durum dosyasıyla izler:
   dizin toplamları, yaş, önceki görüntüye göre büyüme. Hiçbir dosya silinmez;
   yalnızca kendi durum dosyası yazılır (ayrıntı: "Akıllı takip" bölümü).

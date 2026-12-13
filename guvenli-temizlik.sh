@@ -249,7 +249,7 @@ usage() {
         echo "  --min BOYUT       yalnızca bu boyut ve üzerindeki adımlar sorulur (ör. 100M, 512k, 1048576)"
         echo "  --sadece ADIMLAR  yalnızca bu adımlar çalışır (virgül ya da boşlukla)"
         echo "  --atla ADIMLAR    bu adımlar sorulmadan geçilir"
-        echo "  --kategori KATEGORİLER  dup/big için dosya kategorisi filtresi (belgeler,gorseller,arsivler,video,diger)"
+        echo "  --kategori, --dup-kategori KATEGORİLER  dup/big için dosya kategorisi filtresi (belgeler,gorseller,arsivler,video,diger)"
         echo "  --json DOSYA      --dry-run/--kesif/--envanter için makinece okunabilir JSON raporu yazar (metin çıktıya dokunmaz)"
         echo "  --plan DOSYA      adayları ve dosya özetlerini DOSYA'ya yazar; hiçbir şey silinmez"
         echo "  --apply DOSYA     yalnızca DOSYA'daki ve hâlâ değişmemiş yolları siler"

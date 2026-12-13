@@ -260,6 +260,29 @@ if grep -Fq "$PARTIAL_SCAN_PATH" "$FAILED_SCAN_OUT"; then
 fi
 echo "PASS: timeout and nonzero partial scans are distinguished and not processed" >&2
 
+# Kontrol: --kategori yalnızca seçilen dup/big dosya kategorisini listeler;
+# --dup-kategori takma adı aynı davranışı verir.
+CAT_PDF="$TEST_HOME/category-belge.pdf"
+CAT_JPG="$TEST_HOME/category-gorsel.jpg"
+CAT_ROWS=$(printf '20971520\t1\t%s\n20971520\t1\t%s\n' "$CAT_PDF" "$CAT_JPG")
+CAT_DOC_OUT="$TEST_HOME/category-doc.out"
+LC_ALL=C env SCAN_STUB_STATUS=0 SCAN_STUB_OUTPUT="$CAT_ROWS" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece big --kategori belgeler >"$CAT_DOC_OUT" 2>&1 || true
+require_text "$CAT_DOC_OUT" "$CAT_PDF" || exit 1
+if grep -Fq "$CAT_JPG" "$CAT_DOC_OUT"; then
+    echo "FAIL: --kategori belgeler görsel dosyayı da listeledi" >&2
+    exit 1
+fi
+CAT_IMG_OUT="$TEST_HOME/category-img.out"
+LC_ALL=C env SCAN_STUB_STATUS=0 SCAN_STUB_OUTPUT="$CAT_ROWS" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece big --dup-kategori gorseller >"$CAT_IMG_OUT" 2>&1 || true
+require_text "$CAT_IMG_OUT" "$CAT_JPG" || exit 1
+if grep -Fq "$CAT_PDF" "$CAT_IMG_OUT"; then
+    echo "FAIL: --dup-kategori gorseller belge dosyasını da listeledi" >&2
+    exit 1
+fi
+echo "PASS: --kategori ve --dup-kategori dosya kategorisi filtresi" >&2
+
 # Gerçek silme adımları, tarama veya seçim isteminden önce Python 3 ve yardımcının
 # varlığını doğrulamalı; eksiklikte dosyalar yerinde kalmalı ve hata yol gösterici olmalı.
 PREFLIGHT_HOME="$TEST_HOME/preflight-home"
@@ -518,6 +541,12 @@ for opt in $(printf '%s' "$MAN_NORM" | LC_ALL=C.UTF-8 grep -oE -- "$OPT_RE" | so
     fi
 done
 echo "PASS: yardım metni ile man seçenek listeleri senkron" >&2
+require_text "$HELP_OUT" "--dup-kategori" || exit 1
+require_text "$MAN_PAGE" "dup/big için dosya kategorisi filtresi" || exit 1
+if grep -Fq "(bellek, çekirdek gibi)" "$MAN_PAGE"; then
+    echo "FAIL: man --kategori açıklaması güncel olmayan bellek/çekirdek metnini içeriyor" >&2
+    exit 1
+fi
 
 # Kontrol: betik sembolik bağlantı üzerinden (.deb düzeni:
 # /usr/bin/guvenli-temizlik -> ../lib/guvenli-temizlik/guvenli-temizlik.sh)
