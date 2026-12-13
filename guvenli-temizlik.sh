@@ -1384,6 +1384,21 @@ remove_selected_home_file() {
     fi
 }
 
+# Silme makbuzu: verilen yolların artık var olmadığını denetler.
+# stdout: "<doğrulanan>\t<doğrulanamayan>"; uyarılar stderr'e yazılır.
+receipt_verify_paths() {
+    local verified=0 unverified=0 p
+    for p in "$@"; do
+        if [[ ! -e $p && ! -L $p ]]; then
+            verified=$((verified + 1))
+        else
+            unverified=$((unverified + 1))
+            printf '  Doğrulama: yol hâlâ var (yeniden oluşturulmuş olabilir): %s\n' "$p" >&2
+        fi
+    done
+    printf '%s\t%s\n' "$verified" "$unverified"
+}
+
 ensure_trash_session() {
     if [[ -z ${TRASH_SESSION_DIR:-} ]]; then
         prune_trash_capacity "$TRASH_DIR" || true
@@ -1744,7 +1759,7 @@ dup_prune() {
     fi
 
     local size keep rest path potential=0 deleted_here=0
-    local groups_seen=0 groups_pruned=0 files_deleted=0 candidate snapshot
+    local groups_seen=0 groups_pruned=0 files_deleted=0 delete_failed=0 candidate snapshot
     local snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links i
     local -a rest_list=() deletable=() rest_snapshots=() deletable_snapshots=() pruned_paths=()
     local -a all_list=() all_snapshots=() targets=() target_snapshots=() delete_tokens=()
@@ -1923,7 +1938,8 @@ dup_prune() {
                 files_deleted=$((files_deleted + 1))
                 TOTAL_GAIN=$((${TOTAL_GAIN:-0} + size))
             else
-                echo "    Dosya silinmedi: $path"
+                delete_failed=$((delete_failed + 1))
+                echo "    Dosya silinmedi: $path" >&2
             fi
         done
 
@@ -1936,6 +1952,17 @@ dup_prune() {
             log_line "aynı içerik grubu ($(human_bytes "$size")): içerik doğrulanamadı, silinmedi"
         fi
     done 3<<<"$groups"
+
+    # Makbuz: silinen kopyaların yolları ikinci kez denetlenir.
+    local verified=0 unverified=0
+    if (( ${#pruned_paths[@]} > 0 )); then
+        IFS=$'\t' read -r verified unverified <<<"$(receipt_verify_paths "${pruned_paths[@]}")"
+        printf '  Doğrulama: %s/%s yol artık yok\n' "$verified" "$files_deleted"
+        log_line "aynı dosyalar makbuzu: silinen $files_deleted kopya, doğrulanan $verified, başarısız hedef $delete_failed"
+    fi
+    if (( delete_failed > 0 )); then
+        FAILED_COUNT=$((FAILED_COUNT + 1))
+    fi
 
     # Silinen kopyalar paylaşılan taramadan düşülür; büyük dosya listesi taze
     # bir taramanın vereceği sonucu verir.
@@ -1963,7 +1990,9 @@ dup_prune() {
 
     if (( groups_pruned > 0 )); then
         OK_COUNT=$((OK_COUNT + 1))
-        RESULTS+=("Birebir aynı dosyalar|başarılı ($groups_pruned/$groups_seen grup, $files_deleted kopya)")
+        local failed_note=""
+        if (( delete_failed > 0 )); then failed_note="; başarısız $delete_failed hedef"; fi
+        RESULTS+=("Birebir aynı dosyalar|başarılı ($groups_pruned/$groups_seen grup, $files_deleted kopya; doğrulama $verified/$files_deleted$failed_note)")
         if (( TRASH_MODE == 1 )); then
             printf '  Çöp kutusu oturumu: %s\n' "$TRASH_SESSION_DIR"
         fi
@@ -2132,7 +2161,8 @@ report_big_files() {
         return 0
     fi
 
-    local deleted=0 deleted_bytes=0
+    local deleted=0 deleted_bytes=0 failed=0
+    local -a deleted_paths=()
     for idx in "${selected[@]}"; do
         path=${paths[idx]}
         IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links \
@@ -2141,25 +2171,41 @@ report_big_files() {
             "${sizes[idx]}" "$snap_device" "$snap_inode" "$snap_mtime" "$snap_ctime" "$snap_links"; then
             deleted=$((deleted + 1))
             deleted_bytes=$((deleted_bytes + sizes[idx]))
+            deleted_paths+=("$path")
             if (( TRASH_MODE == 1 )); then
                 printf '  Çöp kutusuna taşındı: %s\n' "$path"
             else
                 printf '  Silindi: %s\n' "$path"
             fi
         else
-            printf '  Dosya silinmedi: %s\n' "$path"
+            failed=$((failed + 1))
+            printf '  Dosya silinmedi: %s\n' "$path" >&2
         fi
     done
 
+    # Makbuz: silinen yolların gerçekten yok olduğu ikinci kez denetlenir.
+    local verified=0 unverified=0
+    if (( deleted > 0 )); then
+        IFS=$'\t' read -r verified unverified <<<"$(receipt_verify_paths "${deleted_paths[@]}")"
+        printf '  Doğrulama: %s/%s yol artık yok\n' "$verified" "$deleted"
+    fi
+    if (( failed > 0 )); then
+        FAILED_COUNT=$((FAILED_COUNT + 1))
+    fi
     if (( deleted > 0 )); then
         TOTAL_GAIN=$((${TOTAL_GAIN:-0} + deleted_bytes))
         OK_COUNT=$((OK_COUNT + 1))
         record_decision "Büyük dosyalar" evet
-        RESULTS+=("Büyük dosyalar|başarılı ($deleted dosya, $(human_bytes "$deleted_bytes"))")
-        log_line "büyük dosyalar: silinen $deleted dosya, kazanç $(gain_text "$deleted_bytes")"
+        local failed_note=""
+        if (( failed > 0 )); then failed_note="; başarısız $failed hedef"; fi
+        RESULTS+=("Büyük dosyalar|başarılı ($deleted dosya, $(human_bytes "$deleted_bytes"); doğrulama $verified/$deleted$failed_note)")
+        log_line "büyük dosyalar: silinen $deleted dosya, doğrulanan $verified, başarısız $failed, kazanç $(gain_text "$deleted_bytes")"
         if (( TRASH_MODE == 1 )); then
             printf '  Çöp kutusu oturumu: %s\n' "$TRASH_SESSION_DIR"
         fi
+    elif (( failed > 0 )); then
+        RESULTS+=("Büyük dosyalar|başarısız (silinemedi)")
+        log_line "büyük dosyalar: silinemedi (başarısız $failed)"
     else
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
         RESULTS+=("Büyük dosyalar|atlandı (silinemedi)")
@@ -3187,16 +3233,9 @@ apply_plan() {
     # Silme makbuzu: yardımcı her yolu unlink öncesi doğruladı; burada yolun
     # gerçekten yok olduğu ikinci kez denetlenir. Yol yeniden oluşmuşsa
     # (başka süreç yazmış olabilir) doğrulanamayan sayılır, silme başarısız sayılmaz.
-    local verified=0 unverified=0 deleted_path
+    local verified=0 unverified=0
     if (( ${#deleted_paths[@]} > 0 )); then
-        for deleted_path in "${deleted_paths[@]}"; do
-            if [[ ! -e $deleted_path && ! -L $deleted_path ]]; then
-                verified=$((verified + 1))
-            else
-                unverified=$((unverified + 1))
-                printf '  Doğrulama: yol hâlâ var (yeniden oluşturulmuş olabilir): %s\n' "$deleted_path" >&2
-            fi
-        done
+        IFS=$'\t' read -r verified unverified <<<"$(receipt_verify_paths "${deleted_paths[@]}")"
     fi
     log_line "=== Plan makbuzu: silinen $deleted, doğrulanan $verified, doğrulanamayan $unverified, atlanan $skipped, başarısız $failed ==="
 
@@ -3847,8 +3886,24 @@ paket_kaldir_calistir() {
     rc=$?
     if (( rc != 0 )); then
         echo "apt-get purge başarısız (rc=$rc). Arayüzden kaldırma parolasız sudo ister; uçbirimden elle çalıştırmayı deneyin." >&2
+        return $rc
     fi
-    return $rc
+    # Makbuz: her paket dpkg durumundan yeniden denetlenir.
+    local verified=0 kalan=0 ad2 durum
+    for ad2 in "${gecerli[@]}"; do
+        durum=$(dpkg-query -W -f='${Status}' -- "$ad2" 2>/dev/null) || durum=""
+        if [[ $durum == *"install ok installed"* ]]; then
+            kalan=$((kalan + 1))
+            printf '  Doğrulama: paket hâlâ kurulu: %s\n' "$ad2" >&2
+        else
+            verified=$((verified + 1))
+        fi
+    done
+    printf '  Doğrulama: %s/%s paket kaldırıldı\n' "$verified" "${#gecerli[@]}"
+    if (( kalan > 0 )); then
+        return 1
+    fi
+    return 0
 }
 
 uygulama_kaldir_calistir() {
@@ -3889,8 +3944,39 @@ uygulama_kaldir_calistir() {
     fi
     if (( rc != 0 )); then
         echo "Kaldırma başarısız (rc=$rc): $UYGULAMA_TUR" >&2
+        return $rc
     fi
-    return $rc
+    # Makbuz: uygulama yeniden listelenerek denetlenir (araç yoksa atlanır).
+    local verified=0 kalan=0 ad2 kurulu="" denetlendi=0
+    if [[ $UYGULAMA_TUR == snap ]] && command -v snap >/dev/null 2>&1; then
+        denetlendi=1
+        for ad2 in "${gecerli[@]}"; do
+            if snap list "$ad2" >/dev/null 2>&1; then
+                kalan=$((kalan + 1))
+                printf '  Doğrulama: uygulama hâlâ kurulu: %s\n' "$ad2" >&2
+            else
+                verified=$((verified + 1))
+            fi
+        done
+    elif [[ $UYGULAMA_TUR == flatpak ]] && command -v flatpak >/dev/null 2>&1; then
+        denetlendi=1
+        kurulu=$(flatpak list --app --columns=application 2>/dev/null) || kurulu=""
+        for ad2 in "${gecerli[@]}"; do
+            if grep -Fxq -- "$ad2" <<<"$kurulu"; then
+                kalan=$((kalan + 1))
+                printf '  Doğrulama: uygulama hâlâ kurulu: %s\n' "$ad2" >&2
+            else
+                verified=$((verified + 1))
+            fi
+        done
+    fi
+    if (( denetlendi == 1 )); then
+        printf '  Doğrulama: %s/%s uygulama kaldırıldı\n' "$verified" "${#gecerli[@]}"
+        if (( kalan > 0 )); then
+            return 1
+        fi
+    fi
+    return 0
 }
 
 # Zamanlanmış keşif anlık görüntüsü: sabit noktaların ölçülen baytları

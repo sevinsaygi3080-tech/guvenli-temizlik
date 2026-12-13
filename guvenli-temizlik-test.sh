@@ -459,6 +459,43 @@ require_text "$PYC_RC_HOME/.local/state/guvenli-temizlik/temizlik.log" "önce " 
 echo "PASS: temizlik adımı makbuzu (önce/sonra + günlük)" >&2
 rm -rf "$PYC_RC_HOME"
 
+# Kontrol: etkileşimli büyük dosya adımı da makbuz üretir; silinen yol
+# ikinci kez denetlenir ve log satırı doğrulanan sayısını taşır.
+BIG_RC_HOME="$TEST_HOME/big-receipt-home"
+BIG_RC_OUT="$TEST_HOME/big-receipt.out"
+mkdir -p "$BIG_RC_HOME/proj" "$BIG_RC_HOME/.config" "$BIG_RC_HOME/.local/state"
+head -c 8192 /dev/zero > "$BIG_RC_HOME/proj/buyuk.bin"
+run_real "$BIG_RC_OUT" "1" \
+    env HOME="$BIG_RC_HOME" XDG_CONFIG_HOME="$BIG_RC_HOME/.config" \
+    XDG_STATE_HOME="$BIG_RC_HOME/.local/state" MIN_FILE_BYTES=4096 \
+    "$SRC" --sadece big || true
+if [[ -e $BIG_RC_HOME/proj/buyuk.bin ]]; then
+    echo "FAIL: etkileşimli büyük adım seçilen dosyayı silmedi" >&2
+    exit 1
+fi
+require_text "$BIG_RC_OUT" "Doğrulama: 1/1 yol artık yok" || exit 1
+require_text "$BIG_RC_HOME/.local/state/guvenli-temizlik/temizlik.log" "doğrulanan 1" || exit 1
+echo "PASS: etkileşimli büyük adım makbuzu" >&2
+rm -rf "$BIG_RC_HOME"
+
+# Kontrol: etkileşimli aynı-içerik adımı da makbuz üretir; tutulan kopya kalır.
+DUP_RC_HOME="$TEST_HOME/dup-receipt-home"
+DUP_RC_OUT="$TEST_HOME/dup-receipt.out"
+mkdir -p "$DUP_RC_HOME/proj" "$DUP_RC_HOME/.config" "$DUP_RC_HOME/.local/state"
+head -c 8192 /dev/urandom > "$DUP_RC_HOME/proj/a.bin"
+cp "$DUP_RC_HOME/proj/a.bin" "$DUP_RC_HOME/proj/b.bin"
+run_real "$DUP_RC_OUT" $'\n2' \
+    env HOME="$DUP_RC_HOME" XDG_CONFIG_HOME="$DUP_RC_HOME/.config" \
+    XDG_STATE_HOME="$DUP_RC_HOME/.local/state" MIN_FILE_BYTES=4096 \
+    "$SRC" --sadece dup || true
+if [[ ! -f $DUP_RC_HOME/proj/a.bin || -e $DUP_RC_HOME/proj/b.bin ]]; then
+    echo "FAIL: etkileşimli dup tutulanı koruyup kopyayı silmedi (a=$(test -f "$DUP_RC_HOME/proj/a.bin" && echo var || echo yok), b=$(test -e "$DUP_RC_HOME/proj/b.bin" && echo var || echo yok))" >&2
+    exit 1
+fi
+require_text "$DUP_RC_OUT" "Doğrulama: 1/1 yol artık yok" || exit 1
+echo "PASS: etkileşimli dup adımı makbuzu" >&2
+rm -rf "$DUP_RC_HOME"
+
 # Kontrol: tüm argüman hataları stderr'e yazılmalı, stdout temiz kalmalı
 # (stdout yönlendirilip ayrıştırılırsa hata mesajı veri sanılmasın).
 ARG_OUT="$TEST_HOME/arg.err.out"
@@ -3063,6 +3100,34 @@ if GUVENLI_TEMIZLIK_UI=1 "$TEST_HOME/guvenli-temizlik.sh" --evet --sadece apt --
 fi
 require_text "$PAKET_EVET_OUT" "ile kullanılamaz" || exit 1
 echo "PASS: paket kaldırma --evet ile birleştirilemez" >&2
+
+# Kontrol: gerçek purge sonrası makbuz dpkg durumundan yeniden denetlenir;
+# paket hâlâ kuruluysa kaldırma başarısız sayılır. apt-get/sudo/dpkg-query
+# stub'larla koşulur (gerçek sistem paketine dokunulmaz).
+PAKET_RC_BIN="$TEST_HOME/paket-kaldir-bin"
+PAKET_RC_OUT="$TEST_HOME/paket-kaldir.out"
+mkdir -p "$PAKET_RC_BIN"
+printf '#!/bin/sh\nexec "$@"\n' > "$PAKET_RC_BIN/sudo"
+printf '#!/bin/sh\nexit 0\n' > "$PAKET_RC_BIN/apt-get"
+cat > "$PAKET_RC_BIN/dpkg-query" <<'STUBEOF'
+#!/bin/sh
+exit 1
+STUBEOF
+chmod +x "$PAKET_RC_BIN/sudo" "$PAKET_RC_BIN/apt-get" "$PAKET_RC_BIN/dpkg-query"
+if ! env PATH="$PAKET_RC_BIN:$PATH" GUVENLI_TEMIZLIK_UI=1 "$TEST_HOME/guvenli-temizlik.sh" --paket-kaldir -- ornekpaket >"$PAKET_RC_OUT" 2>&1; then
+    echo "FAIL: stub'lu purge rc!=0" >&2; cat "$PAKET_RC_OUT" >&2; exit 1
+fi
+require_text "$PAKET_RC_OUT" "Doğrulama: 1/1 paket kaldırıldı" || exit 1
+cat > "$PAKET_RC_BIN/dpkg-query" <<'STUBEOF'
+#!/bin/sh
+printf 'install ok installed\n'
+STUBEOF
+chmod +x "$PAKET_RC_BIN/dpkg-query"
+if env PATH="$PAKET_RC_BIN:$PATH" GUVENLI_TEMIZLIK_UI=1 "$TEST_HOME/guvenli-temizlik.sh" --paket-kaldir -- ornekpaket >"$PAKET_RC_OUT" 2>&1; then
+    echo "FAIL: paket hâlâ kuruluyken kaldırma başarılı sayıldı" >&2; exit 1
+fi
+require_text "$PAKET_RC_OUT" "paket hâlâ kurulu" || exit 1
+echo "PASS: paket kaldırma makbuzu (dpkg durumundan doğrulama)" >&2
 
 # --paketler sınıflandırma fikstürü: apt-cache/dpkg stub'larıyla kaynağı bilinen
 # paketler (resmi/harici/yerel/karışık) ve bir rc paketi; sınıflandırıcı

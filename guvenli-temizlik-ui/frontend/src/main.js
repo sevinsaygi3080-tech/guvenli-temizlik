@@ -8,6 +8,7 @@ import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
+import {receiptLines} from './receipt.mjs';
 import {TAB_NAMES, isTabName, nextTabName, tabForCard} from './tabs.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
@@ -363,6 +364,7 @@ function setOutput(text, label, open = true) {
   const body = text && String(text).trim() ? String(text) : "(Boş çıktı)";
   activeLogLabel = label || 'genel';
   logBuffers.set(activeLogLabel, body);
+  syncReceiptCard(body);
   renderLog();
   if (open) {
     drawerEl.classList.add('open');
@@ -460,6 +462,20 @@ function refreshResultsEmpty() {
     const has = el.querySelector('.result-card');
     el.querySelectorAll('.result-empty').forEach((p) => { p.style.display = has ? 'none' : ''; });
   }
+}
+
+// Makbuz kartı: çıktıdaki Makbuz/Doğrulama satırlarını tek kartta özetler;
+// satır yoksa (kuru çalışma vb.) kart kaldırılır.
+function syncReceiptCard(output) {
+  const lines = receiptLines(output);
+  if (lines.length === 0) {
+    removeCard('receiptCard');
+    return;
+  }
+  showCard('receiptCard', `
+    <div class="result-head"><h3>🧾 Silme makbuzu</h3><span class="when">son işlem</span></div>
+    <ul class="receipt-lines">${lines.map((l) => `<li>${escapeHTML(l)}</li>`).join('')}</ul>
+  `);
 }
 
 function showCard(id, html) {
