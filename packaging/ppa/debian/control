@@ -1,0 +1,16 @@
+Source: guvenli-temizlik
+Section: utils
+Priority: optional
+Maintainer: __GT_MAINTAINER__
+Build-Depends: debhelper-compat (= 13), dpkg-dev, libwebkit2gtk-4.1-dev, libgtk-3-dev, libsoup-3.0-dev, pkg-config
+Standards-Version: 4.7.0
+Homepage: https://github.com/sevinsaygi3080-tech/guvenli-temizlik
+Rules-Requires-Root: no
+
+Package: guvenli-temizlik
+Architecture: any
+Depends: bash, python3, ${shlibs:Depends}
+Description: Güvenli ve öngörülebilir Linux disk temizliği
+ Ev dizini ve sistem önbelleklerinde güvenli temizlik; silmeden önce
+ kuru çalışma/plan adımları, kalıcı envanter takibi ve zamanlanmış
+ systemd kullanıcı görevleriyle.

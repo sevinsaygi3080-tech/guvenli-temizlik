@@ -1,0 +1,95 @@
+# Paketleme biçimleri
+
+| Biçim | Durum | Nerede tanımlı |
+|---|---|---|
+| `.deb` | Release'te yayımlanır; CI kur/kaldır turu var | `scripts/build-deb.sh` |
+| Fedora RPM (`.rpm`) | Release'te yayımlanır; Fedora konteynerinde kur/kaldır turu var | `packaging/fedora/guvenli-temizlik.spec`, `scripts/build-rpm.sh`, `scripts/ci-rpm-roundtrip.sh` |
+| AUR (Arch) | `PKGBUILD` hazır; **yayın sürdürücünün AUR hesabını gerektirir** | `packaging/aur/PKGBUILD` |
+| Launchpad PPA (Ubuntu) | Kaynak paketi hazırlayıcı hazır; **imza+yükleme sürdürücünün Launchpad/GPG kimliğini gerektirir** | `packaging/ppa/debian/`, `scripts/build-ppa-source.sh` |
+
+Ortak kurulum düzeni (üçünde de aynı): betik ve Python yardımcıları
+`/usr/lib/guvenli-temizlik/`, komutlar `/usr/bin/guvenli-temizlik` ve
+`/usr/bin/guvenli-temizlik-ui` sembolik bağlantıları, systemd **kullanıcı**
+birimleri `/usr/lib/systemd/user/`, masaüstü başlatıcısı ve simge,
+man sayfası; sudoers örnekleri ve kaldırma/duman betikleri
+`/usr/share/doc/guvenli-temizlik/` altında belge olarak gelir ve
+`/etc/sudoers.d` altına kendiliğinden kurulmaz.
+
+> Lisans notu: repoda henüz `LICENSE` dosyası yok. Paket tanımları bu
+> yüzden `LicenseRef-All-Rights-Reserved` yer tutucusu taşır. Sürdürücü
+> lisansı seçtiğinde spec, PKGBUILD ve PPA `copyright` dosyası birlikte
+> güncellenmelidir; o zamana dek paketler kişisel dağıtım içindir.
+
+## Fedora RPM
+
+```bash
+# Fedora'da (ya da Fedora konteynerinde):
+sudo dnf install -y rpm-build golang nodejs npm gcc glibc-devel \
+  pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel \
+  systemd-rpm-macros desktop-file-utils
+scripts/build-rpm.sh 1.0.50 ./guvenli-temizlik-1.0.50-1.fc42.x86_64.rpm
+sudo dnf install -y ./guvenli-temizlik-1.0.50-1.fc42.x86_64.rpm
+```
+
+Hızlı deneme için önceden derlenmiş arayüz verilebilir:
+`GT_RPM_UI_BIN=/yol/guvenli-temizlik-ui scripts/build-rpm.sh ...`
+spec'in kaynak derleme adımını atlar. Release işi her mimaride
+Fedora konteynerinde **kaynağından** derler ve kur/kaldır turundan geçirir.
+
+Fedora/Arch düzeninde haftalık temizlik biriminden `apt` adımı çıkarılır
+(`apt` bu dağıtımlarda yoktur; journal/tmpfiles/pip/pycache aynen sürer).
+
+## AUR (Arch Linux)
+
+`packaging/aur/PKGBUILD` Arch paketini kaynaktan (git etiketi
+`v$pkgver`) derler; ön yüz için `npm ci` + `npm run build`, arayüz için
+`go build -tags "production webkit2_41"` kullanır.
+
+Yayınlamak için (sürdürücüde AUR hesabı ve SSH anahtarı gerekir):
+
+```bash
+mkdir -p ~/aur/guvenli-temizlik && cd ~/aur/guvenli-temizlik
+cp /yol/guvenli-temizlik/packaging/aur/PKGBUILD .
+makepkg --printsrcinfo > .SRCINFO
+git init && git add PKGBUILD .SRCINFO && git commit -m "guvenli-temizlik 1.0.50-1"
+git remote add aur ssh://aur@aur.archlinux.org/guvenli-temizlik.git
+git push aur master
+```
+
+`pkgver` her sürümde etiketle güncellenir, ardından
+`makepkg --printsrcinfo > .SRCINFO` yinelenir.
+
+## Launchpad PPA (Ubuntu)
+
+Hazırlayıcı imzalanmamış kaynak paketini üretir; imza ve yükleme
+sürdürücünün Launchpad hesabı + OpenPGP anahtarıyla yapılır:
+
+```bash
+# Önce Release ikililerini indirin (ya da yerel derleme kullanın):
+GT_PPA_MAINTAINER="Ad Soyad <eposta@ornek>" \
+GT_PPA_UI_BIN_AMD64=/yol/guvenli-temizlik-ui-amd64 \
+GT_PPA_UI_BIN_ARM64=/yol/guvenli-temizlik-ui-arm64 \
+  scripts/build-ppa-source.sh 1.0.50 noble ./ppa-cikti
+# (GT_PPA_UI_BIN_* yoksa depodaki yerel derleme ana mimari için kullanılır.)
+
+debsign ./ppa-cikti/guvenli-temizlik_1.0.50~ppa1_source.changes
+dput ppa:<launchpad-kimligi>/guvenli-temizlik ./ppa-cikti/guvenli-temizlik_1.0.50~ppa1_source.changes
+```
+
+Arayüz ikilisi Launchpad builder'ları ağa erişemediğinden kaynakta
+önceden derlenmiş gelir (bkz. `packaging/ppa/debian/rules` üstbilgisi).
+Kullanıcılar sonrasında:
+
+```bash
+sudo add-apt-repository ppa:<launchpad-kimligi>/guvenli-temizlik
+sudo apt update && sudo apt install guvenli-temizlik
+```
+
+## Doğrulama
+
+```bash
+bash scripts/packaging-test.sh   # tanım denetimleri + varsa RPM/PPA derlemesi
+```
+
+CI ayrıca Fedora konteynerinde RPM kur/kaldır turu koşar
+(`scripts/ci-rpm-roundtrip.sh`).

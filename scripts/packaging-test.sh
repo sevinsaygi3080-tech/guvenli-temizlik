@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Paketleme tanımları denetimi: spec/PKGBUILD/PPA şablonlarının gerekli
+# yerleşim işaretlerini taşıdığı; araçlar varsa RPM ve PPA kaynak
+# paketinin gerçekten derlenebildiği doğrulanır.
+set -Eeuo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+has() { grep -Fq -- "$2" "$1" || fail "$1 içinde bulunamadı: $2"; }
+
+# --- Sözdizimi ---------------------------------------------------------------
+bash -n scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh
+bash -n packaging/aur/PKGBUILD
+[[ -x packaging/ppa/debian/rules ]] || fail "packaging/ppa/debian/rules çalıştırılabilir değil"
+
+# --- Fedora spec --------------------------------------------------------------
+SPEC=packaging/fedora/guvenli-temizlik.spec
+for needle in \
+    'Name:' 'Version:' 'License:' 'Source0:' \
+    '%{_prefix}/lib/%{name}' 'guvenli-temizlik.sh' 'guvenli-temizlik-ui' \
+    'systemd/user' 'guvenli-temizlik.desktop' 'appicon.png' \
+    'guvenli-temizlik.1' 'sudoers-profiles' 'webkit2gtk4.1' 'npm ci' \
+    'go build -trimpath -tags "production webkit2_41"'; do
+    has "$SPEC" "$needle"
+done
+
+# --- AUR PKGBUILD --------------------------------------------------------------
+PKG=packaging/aur/PKGBUILD
+for needle in \
+    'pkgname=guvenli-temizlik' 'pkgver=' 'arch=(' \
+    'webkit2gtk-4.1' 'go build -trimpath -tags "production webkit2_41"' \
+    'usr/lib/systemd/user' 'usr/share/applications' 'usr/share/man/man1'; do
+    has "$PKG" "$needle"
+done
+
+# --- PPA şablonu ----------------------------------------------------------------
+CTL=packaging/ppa/debian/control
+for needle in 'Source: guvenli-temizlik' 'Build-Depends:' 'Architecture: any' \
+    '${shlibs:Depends}' '__GT_MAINTAINER__'; do
+    has "$CTL" "$needle"
+done
+has packaging/ppa/debian/rules 'guvenli-temizlik-ui-$$(dpkg-architecture -qDEB_HOST_ARCH)'
+has packaging/ppa/debian/source/format '3.0 (native)'
+
+# --- RPM derlemesi (rpmbuild varsa; yoksa SKIP) ---------------------------------
+if command -v rpmbuild >/dev/null 2>&1; then
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/gt-pkg-rpm.XXXXXX")"
+    trap 'rm -rf -- "$tmp"' EXIT
+    ui_bin=${GT_RPM_UI_BIN:-}
+    if [[ -z $ui_bin && -x guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui ]]; then
+        ui_bin="$PWD/guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui"
+    fi
+    if [[ -n $ui_bin ]]; then
+        GT_RPM_UI_BIN="$ui_bin" bash scripts/build-rpm.sh 0.0.0 "$tmp/guvenli-temizlik-0.0.0.rpm" >/dev/null \
+            || fail "RPM derlemesi başarısız"
+        rpm -qlp "$tmp/guvenli-temizlik-0.0.0.rpm" >"$tmp/files.txt"
+        for needle in \
+            '/usr/lib/guvenli-temizlik/guvenli-temizlik.sh' \
+            '/usr/lib/guvenli-temizlik/guvenli-temizlik-ui' \
+            '/usr/bin/guvenli-temizlik' '/usr/bin/guvenli-temizlik-ui' \
+            '/usr/lib/systemd/user/guvenli-temizlik-kesif.service' \
+            '/usr/share/applications/guvenli-temizlik.desktop' \
+            '/usr/share/pixmaps/guvenli-temizlik.png' \
+            '/usr/share/doc/guvenli-temizlik/kaldir.sh'; do
+            has "$tmp/files.txt" "$needle"
+        done
+        echo "PASS: RPM derleme + içerik denetimi"
+    else
+        echo "SKIP: RPM derlemesi için UI ikilisi yok (ya da GT_RPM_UI_BIN verin)"
+    fi
+else
+    echo "SKIP: rpmbuild yok (Fedora: dnf install rpm-build)"
+fi
+
+# --- PPA kaynak derlemesi (dh varsa; yoksa SKIP) --------------------------------
+if command -v dh >/dev/null 2>&1 && command -v dpkg-buildpackage >/dev/null 2>&1; then
+    tmp2="$(mktemp -d "${TMPDIR:-/tmp}/gt-pkg-ppa.XXXXXX")"
+    out2="$tmp2/out"
+    mkdir -p "$out2"
+    GT_PPA_MAINTAINER="Paket Denetimi <denetim@example.invalid>" \
+        bash scripts/build-ppa-source.sh 0.0.0 noble "$out2" >/dev/null \
+        || fail "PPA kaynak paketi derlemesi başarısız"
+    compgen -G "$out2/guvenli-temizlik_0.0.0~ppa1_source.changes" >/dev/null \
+        || fail "PPA .changes çıktısı yok"
+    compgen -G "$out2/guvenli-temizlik_0.0.0~ppa1.dsc" >/dev/null \
+        || fail "PPA .dsc çıktısı yok"
+    echo "PASS: PPA kaynak paketi derlemesi"
+else
+    echo "SKIP: debhelper yok (apt install debhelper)"
+fi
+
+echo "Paketleme denetimi: OK"

@@ -30,11 +30,13 @@ jobs:
       - name: Shellcheck (main script)
         run: shellcheck -s bash -S warning guvenli-temizlik.sh install.sh
       - name: Shellcheck (packaging scripts)
-        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh scripts/ci-deb-roundtrip.sh scripts/ci-arm64-smoke.sh
+        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh scripts/ci-deb-roundtrip.sh scripts/ci-arm64-smoke.sh scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh scripts/packaging-test.sh
       - name: Run unit tests
         env:
           GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU: "1"
         run: bash guvenli-temizlik-test.sh
+      - name: Packaging checks (RPM/AUR/PPA statik)
+        run: bash scripts/packaging-test.sh
       - name: Build frontend (for Go embed)
         working-directory: guvenli-temizlik-ui/frontend
         run: |
@@ -141,3 +143,36 @@ jobs:
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - name: arm64 deb kur/kaldır turu (emülasyon)
         run: docker run --platform linux/arm64 --rm -v "$PWD":/work -v /tmp:/tmp -w /work debian:bookworm bash scripts/ci-deb-roundtrip.sh /tmp/guvenli-temizlik_0.0.0_arm64.deb arm64
+
+  rpm-roundtrip:
+    needs: [tests, arm64-binary]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ui-amd64
+          path: bin-amd64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ui-arm64
+          path: bin-arm64
+      - name: amd64 RPM kur/kaldır turu (Fedora 42, hazır arayüz)
+        run: |
+          chmod +x bin-amd64/guvenli-temizlik-ui bin-arm64/guvenli-temizlik-ui-arm64
+          docker run --platform linux/amd64 --rm -v "$PWD":/work -v /tmp:/tmp -w /work registry.fedoraproject.org/fedora:42@sha256:e78cd1a688cd079c23864f289a89a49a3f4ad66d817864e325e1d058310ee95c bash -lc '
+            set -euo pipefail
+            dnf install -y -q rpm-build golang nodejs npm gcc glibc-devel pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel systemd-rpm-macros desktop-file-utils file xorg-x11-server-Xvfb util-linux python3 tar gzip
+            GT_RPM_UI_BIN=/work/bin-amd64/guvenli-temizlik-ui scripts/build-rpm.sh 0.0.0 /tmp/guvenli-temizlik-0.0.0-1.fc42.x86_64.rpm
+            bash scripts/ci-rpm-roundtrip.sh /tmp/guvenli-temizlik-0.0.0-1.fc42.x86_64.rpm x86_64
+          '
+      - name: Set up QEMU (arm64 emülasyon)
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - name: arm64 RPM kur/kaldır turu (Fedora 42 emülasyon, hazır arayüz)
+        run: |
+          docker run --platform linux/arm64 --rm -v "$PWD":/work -v /tmp:/tmp -w /work registry.fedoraproject.org/fedora:42@sha256:e78cd1a688cd079c23864f289a89a49a3f4ad66d817864e325e1d058310ee95c bash -lc '
+            set -euo pipefail
+            dnf install -y -q rpm-build golang nodejs npm gcc glibc-devel pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel systemd-rpm-macros desktop-file-utils file xorg-x11-server-Xvfb util-linux python3 tar gzip
+            GT_RPM_UI_BIN=/work/bin-arm64/guvenli-temizlik-ui-arm64 scripts/build-rpm.sh 0.0.0 /tmp/guvenli-temizlik-0.0.0-1.fc42.aarch64.rpm
+            bash scripts/ci-rpm-roundtrip.sh /tmp/guvenli-temizlik-0.0.0-1.fc42.aarch64.rpm aarch64
+          '

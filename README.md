@@ -627,6 +627,14 @@ ikilisini derleyip GitHub Release yayımlar:
   DISPLAY'sinde arayüz açılışını sınar; raporu
   `~/guvenli-temizlik-gercek-duman-raporu.txt` dosyasına yazar. Hiçbir
   kullanıcı dosyası silmez; kurduğu test sudoers kuralını sonunda geri alır.
+- `guvenli-temizlik-vX.Y.Z-1.fc42.x86_64.rpm` ve
+  `guvenli-temizlik-vX.Y.Z-1.fc42.aarch64.rpm` — Fedora RPM paketi: aynı
+  kurulum düzeni (betikler `/usr/lib/guvenli-temizlik`, komutlar `/usr/bin`,
+  systemd kullanıcı birimleri, masaüstü başlatıcısı, man sayfası ve belge
+  olarak sudoers/kaldırma/duman betikleri). Fedora konteynerinde kaynaktan
+  derlenir ve kur/kaldır turundan geçirilir
+  (`sudo dnf install ./guvenli-temizlik-vX.Y.Z-1.fc42.x86_64.rpm`). Dizine
+  özgü `apt` adımı bu pakette haftalık birimden çıkarılır.
 - `guvenli-temizlik-vX.Y.Z-src.tar.gz` — `git archive` ile üretilmiş temiz
   kaynak arşivi (`tar xzf ... && ./install.sh` ile kurulur).
 - `SHA256SUMS` — varlıkların SHA-256 özetleri (`sha256sum -c SHA256SUMS`).
@@ -640,5 +648,12 @@ ikilisini derleyip GitHub Release yayımlar:
     -in SHA256SUMS -sigfile SHA256SUMS.sig
   sha256sum -c SHA256SUMS
   ```
+
+Diğer dağıtımlar için paket tanımları repodadır (`packaging/README.md`):
+Arch için AUR `PKGBUILD`, Ubuntu için Launchpad PPA kaynak paketi
+şablonları. AUR yayını sürdürücünün AUR hesabını/SSH anahtarını, PPA
+imzası ve yüklemesi Launchpad/OpenPGP kimliğini gerektirir; yerelde
+`scripts/build-rpm.sh` ve `scripts/build-ppa-source.sh` ile deneme
+derlemesi yapılabilir.
 
 Yeni sürüm kesmek için: `git tag vX.Y.Z && git push origin vX.Y.Z`.

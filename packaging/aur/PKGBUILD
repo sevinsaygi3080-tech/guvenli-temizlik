@@ -1,0 +1,64 @@
+# Maintainer: Güvenli Temizlik Maintainers <maintainers@example.invalid>
+pkgname=guvenli-temizlik
+pkgver=1.0.50
+pkgrel=1
+pkgdesc="Güvenli ve öngörülebilir Linux disk temizliği"
+arch=('x86_64' 'aarch64')
+url="https://github.com/sevinsaygi3080-tech/guvenli-temizlik"
+license=('LicenseRef-All-Rights-Reserved')
+depends=('bash' 'python' 'webkit2gtk-4.1' 'gtk3' 'libsoup3')
+makedepends=('go' 'gcc' 'git' 'npm' 'pkgconf')
+source=("$pkgname::git+https://github.com/sevinsaygi3080-tech/guvenli-temizlik.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+build() {
+    cd "$srcdir/$pkgname/guvenli-temizlik-ui/frontend"
+    npm ci --ignore-scripts
+    npm run build
+
+    cd "$srcdir/$pkgname/guvenli-temizlik-ui"
+    CGO_ENABLED=1 go build -trimpath -tags "production webkit2_41" -o guvenli-temizlik-ui .
+}
+
+package() {
+    cd "$srcdir/$pkgname"
+    local libdir="$pkgdir/usr/lib/$pkgname"
+
+    install -Dm0755 guvenli-temizlik.sh "$libdir/guvenli-temizlik.sh"
+    install -Dm0755 install.sh "$libdir/install.sh"
+    install -Dm0644 guvenli-temizlik-safe-delete.py "$libdir/"
+    install -Dm0644 guvenli-temizlik-envanter.py "$libdir/"
+    install -Dm0755 guvenli-temizlik-ui/guvenli-temizlik-ui "$libdir/guvenli-temizlik-ui"
+
+    install -dm0755 "$pkgdir/usr/lib/systemd/user"
+    install -m0644 systemd/guvenli-temizlik-*.service \
+        systemd/guvenli-temizlik-*.timer "$pkgdir/usr/lib/systemd/user/"
+    sed -i 's|%h/.local/bin/guvenli-temizlik|/usr/bin/guvenli-temizlik|g' \
+        "$pkgdir/usr/lib/systemd/user"/*.service
+    # Arch'ta apt adımı yok; haftalık birim apt'yi listeden çıkarır.
+    sed -i 's/--sadece apt,journal/--sadece journal/' \
+        "$pkgdir/usr/lib/systemd/user/guvenli-temizlik-haftalik-temizlik.service"
+
+    install -Dm0644 packaging/guvenli-temizlik.desktop \
+        "$pkgdir/usr/share/applications/guvenli-temizlik.desktop"
+    install -Dm0644 guvenli-temizlik-ui/build/appicon.png \
+        "$pkgdir/usr/share/pixmaps/guvenli-temizlik.png"
+    install -Dm0644 guvenli-temizlik-ui/build/appicon.png \
+        "$pkgdir/usr/share/icons/hicolor/1024x1024/apps/guvenli-temizlik.png"
+    install -Dm0644 man/guvenli-temizlik.1 \
+        "$pkgdir/usr/share/man/man1/guvenli-temizlik.1"
+
+    local docdir="$pkgdir/usr/share/doc/$pkgname"
+    install -Dm0644 README.md "$docdir/README.md"
+    install -Dm0644 SECURITY.md "$docdir/SECURITY.md"
+    install -Dm0644 THREAT_MODEL.md "$docdir/THREAT_MODEL.md"
+    install -Dm0644 systemd/guvenli-temizlik.sudoers "$docdir/guvenli-temizlik.sudoers"
+    install -dm0755 "$docdir/sudoers-profiles"
+    install -m0644 systemd/sudoers-profiles/*.sudoers "$docdir/sudoers-profiles/"
+    install -Dm0755 scripts/sudoers-kur.sh "$docdir/sudoers-kur.sh"
+    install -Dm0755 scripts/gercek-duman.sh "$docdir/gercek-duman.sh"
+    install -Dm0755 scripts/kaldir.sh "$docdir/kaldir.sh"
+
+    ln -s "../lib/$pkgname/guvenli-temizlik.sh" "$pkgdir/usr/bin/$pkgname"
+    ln -s "../lib/$pkgname/guvenli-temizlik-ui" "$pkgdir/usr/bin/$pkgname-ui"
+}

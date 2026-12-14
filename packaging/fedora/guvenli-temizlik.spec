@@ -1,0 +1,140 @@
+# Fedora RPM tanımı.
+#
+# Sürüm build-rpm.sh tarafından --define ile verilir:
+#   rpmbuild -bb --define "gt_version 1.0.50" guvenli-temizlik.spec
+# Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
+# denemelerinde önceden derlenmiş ikili verilebilir:
+#   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
+# (build-rpm.sh, GT_RPM_UI_BIN ayarlıysa bu yolu otomatik açar.)
+#
+# Lisans: repoda LICENSE dosyası yoktur. Paket tanımı yer tutucuyu taşır;
+# sürdürücü lisansı seçtiğinde burayı ve AUR/PPA karşılıklarını birlikte
+# güncellemelidir.
+
+%bcond_with prebuilt_ui
+%{!?gt_version:%global gt_version 0.0.0}
+# Go ikilisi için .debugsource alt paketi üretme (kaynak eşlemesi yok).
+%global debug_package %{nil}
+
+Name:           guvenli-temizlik
+Version:        %{gt_version}
+Release:        1%{?dist}
+Summary:        Güvenli ve öngörülebilir Linux disk temizliği
+License:        LicenseRef-All-Rights-Reserved
+URL:            https://github.com/sevinsaygi3080-tech/guvenli-temizlik
+Source0:        %{name}-%{version}.tar.gz
+
+BuildRequires:  bash
+BuildRequires:  coreutils
+BuildRequires:  findutils
+BuildRequires:  gcc
+BuildRequires:  glibc-devel
+BuildRequires:  golang
+BuildRequires:  nodejs
+BuildRequires:  npm
+BuildRequires:  pkgconfig(webkit2gtk-4.1)
+BuildRequires:  pkgconfig(gtk+-3.0)
+BuildRequires:  pkgconfig(libsoup-3.0)
+BuildRequires:  pkgconfig(gdk-pixbuf-2.0)
+BuildRequires:  systemd-rpm-macros
+BuildRequires:  desktop-file-utils
+
+Requires:       bash
+Requires:       python3
+Requires:       webkit2gtk4.1
+Requires:       gtk3
+Requires:       libsoup3
+
+%description
+Ev dizini ve sistem önbelleklerinde güvenli temizlik; silmeden önce
+kuru çalışma/plan adımları, kalıcı envanter takibi ve zamanlanmış
+systemd kullanıcı görevleriyle.
+
+%prep
+%setup -q -n %{name}-%{version}
+
+%build
+%if %{with prebuilt_ui}
+install -m 0755 packaging/prebuilt/guvenli-temizlik-ui guvenli-temizlik-ui-bin
+%else
+pushd guvenli-temizlik-ui/frontend
+npm ci --ignore-scripts
+npm run build
+popd
+pushd guvenli-temizlik-ui
+CGO_ENABLED=1 go build -trimpath -tags "production webkit2_41" -o ../guvenli-temizlik-ui-bin .
+popd
+%endif
+
+%install
+install -dm 0755 %{buildroot}%{_prefix}/lib/%{name}
+install -dm 0755 %{buildroot}%{_bindir}
+install -dm 0755 %{buildroot}%{_prefix}/lib/systemd/user
+install -dm 0755 %{buildroot}%{_datadir}/applications
+install -dm 0755 %{buildroot}%{_datadir}/man/man1
+install -dm 0755 %{buildroot}%{_datadir}/doc/%{name}/sudoers-profiles
+install -dm 0755 %{buildroot}%{_datadir}/pixmaps
+install -dm 0755 %{buildroot}%{_datadir}/icons/hicolor/1024x1024/apps
+
+install -m 0755 guvenli-temizlik.sh %{buildroot}%{_prefix}/lib/%{name}/guvenli-temizlik.sh
+install -m 0755 install.sh %{buildroot}%{_prefix}/lib/%{name}/install.sh
+install -m 0644 guvenli-temizlik-safe-delete.py %{buildroot}%{_prefix}/lib/%{name}/
+install -m 0644 guvenli-temizlik-envanter.py %{buildroot}%{_prefix}/lib/%{name}/
+install -m 0755 guvenli-temizlik-ui-bin %{buildroot}%{_prefix}/lib/%{name}/guvenli-temizlik-ui
+
+ln -s ../lib/%{name}/guvenli-temizlik.sh %{buildroot}%{_bindir}/%{name}
+ln -s ../lib/%{name}/guvenli-temizlik-ui %{buildroot}%{_bindir}/%{name}-ui
+
+install -m 0644 systemd/guvenli-temizlik-*.service systemd/guvenli-temizlik-*.timer \
+    %{buildroot}%{_prefix}/lib/systemd/user/
+# Birimler kaynak ağacında %h/.local/bin yolunu kullanır; paket düzeni
+# /usr/bin altındadır.
+sed -i 's|%h/.local/bin/guvenli-temizlik|%{_bindir}/guvenli-temizlik|g' \
+    %{buildroot}%{_prefix}/lib/systemd/user/*.service
+# Fedora'da apt adımı yok; haftalık birim apt'yi listeden çıkarır (diğer
+# adımlar journal/tmpfiles/pip/pycache aynen sürer).
+sed -i 's/--sadece apt,journal/--sadece journal/' \
+    %{buildroot}%{_prefix}/lib/systemd/user/guvenli-temizlik-haftalik-temizlik.service
+
+install -m 0644 packaging/guvenli-temizlik.desktop %{buildroot}%{_datadir}/applications/
+install -m 0644 guvenli-temizlik-ui/build/appicon.png %{buildroot}%{_datadir}/pixmaps/%{name}.png
+install -m 0644 guvenli-temizlik-ui/build/appicon.png \
+    %{buildroot}%{_datadir}/icons/hicolor/1024x1024/apps/%{name}.png
+
+install -m 0644 README.md SECURITY.md THREAT_MODEL.md %{buildroot}%{_docdir}/%{name}/
+install -m 0644 systemd/guvenli-temizlik.sudoers %{buildroot}%{_docdir}/%{name}/
+install -m 0644 systemd/sudoers-profiles/*.sudoers %{buildroot}%{_docdir}/%{name}/sudoers-profiles/
+install -m 0755 scripts/sudoers-kur.sh %{buildroot}%{_docdir}/%{name}/sudoers-kur.sh
+install -m 0755 scripts/gercek-duman.sh %{buildroot}%{_docdir}/%{name}/gercek-duman.sh
+install -m 0755 scripts/kaldir.sh %{buildroot}%{_docdir}/%{name}/kaldir.sh
+install -m 0644 man/guvenli-temizlik.1 %{buildroot}%{_mandir}/man1/
+
+%if %{with prebuilt_ui}
+# (prebuilt ikili zaten yukarıda kuruldu)
+%endif
+desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desktop
+
+%files
+%{_prefix}/lib/%{name}/
+%{_bindir}/%{name}
+%{_bindir}/%{name}-ui
+%{_prefix}/lib/systemd/user/guvenli-temizlik-*.service
+%{_prefix}/lib/systemd/user/guvenli-temizlik-*.timer
+%{_datadir}/applications/guvenli-temizlik.desktop
+%{_datadir}/pixmaps/%{name}.png
+%{_datadir}/icons/hicolor/1024x1024/apps/%{name}.png
+%{_mandir}/man1/guvenli-temizlik.1*
+%{_docdir}/%{name}/guvenli-temizlik.sudoers
+%{_docdir}/%{name}/sudoers-profiles/
+%{_docdir}/%{name}/sudoers-kur.sh
+%{_docdir}/%{name}/gercek-duman.sh
+%{_docdir}/%{name}/kaldir.sh
+%doc README.md
+%doc SECURITY.md
+%doc THREAT_MODEL.md
+
+%changelog
+* Mon Dec 14 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.50-1
+- İlk Fedora RPM paketi: betik, Python yardımcıları, systemd kullanıcı
+  birimleri, masaüstü başlatıcısı, simge, man sayfası ve belge olarak
+  sudoers profilleri.

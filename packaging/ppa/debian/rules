@@ -1,0 +1,52 @@
+#!/usr/bin/make -f
+# PPA kaynak paketi: arayüz ikilisi kaynakta önceden derlenmiş gelir
+# (packaging/ppa/bin/guvenli-temizlik-ui-<mimari>); build-rpm.sh ve
+# build-ppa-source.sh bunu Release ikililerinden ya da yerel derlemeden
+# kopyalar. Launchpad builder'ları ağa erişemediğinden npm/Go modül
+# indirme kaynak derlemede yapılmaz; kişisel PPA için bilinçli tercih.
+export DH_VERBOSE = 1
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	test -x "packaging/ppa/bin/guvenli-temizlik-ui-$$(dpkg-architecture -qDEB_HOST_ARCH)"
+
+override_dh_auto_install:
+	install -dm0755 debian/guvenli-temizlik/usr/lib/guvenli-temizlik
+	install -dm0755 debian/guvenli-temizlik/usr/bin
+	install -dm0755 debian/guvenli-temizlik/usr/lib/systemd/user
+	install -dm0755 debian/guvenli-temizlik/usr/share/applications
+	install -dm0755 debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/sudoers-profiles
+	install -dm0755 debian/guvenli-temizlik/usr/share/man/man1
+	install -dm0755 debian/guvenli-temizlik/usr/share/pixmaps
+	install -dm0755 debian/guvenli-temizlik/usr/share/icons/hicolor/1024x1024/apps
+	install -m0755 guvenli-temizlik.sh debian/guvenli-temizlik/usr/lib/guvenli-temizlik/guvenli-temizlik.sh
+	install -m0755 install.sh debian/guvenli-temizlik/usr/lib/guvenli-temizlik/install.sh
+	install -m0644 guvenli-temizlik-safe-delete.py debian/guvenli-temizlik/usr/lib/guvenli-temizlik/
+	install -m0644 guvenli-temizlik-envanter.py debian/guvenli-temizlik/usr/lib/guvenli-temizlik/
+	install -m0755 "packaging/ppa/bin/guvenli-temizlik-ui-$$(dpkg-architecture -qDEB_HOST_ARCH)" debian/guvenli-temizlik/usr/lib/guvenli-temizlik/guvenli-temizlik-ui
+	ln -s ../lib/guvenli-temizlik/guvenli-temizlik.sh debian/guvenli-temizlik/usr/bin/guvenli-temizlik
+	ln -s ../lib/guvenli-temizlik/guvenli-temizlik-ui debian/guvenli-temizlik/usr/bin/guvenli-temizlik-ui
+	install -m0644 systemd/guvenli-temizlik-*.service systemd/guvenli-temizlik-*.timer debian/guvenli-temizlik/usr/lib/systemd/user/
+	sed -i 's|%h/.local/bin/guvenli-temizlik|/usr/bin/guvenli-temizlik|g' debian/guvenli-temizlik/usr/lib/systemd/user/*.service
+	install -m0644 packaging/guvenli-temizlik.desktop debian/guvenli-temizlik/usr/share/applications/
+	install -m0644 guvenli-temizlik-ui/build/appicon.png debian/guvenli-temizlik/usr/share/pixmaps/guvenli-temizlik.png
+	install -m0644 guvenli-temizlik-ui/build/appicon.png debian/guvenli-temizlik/usr/share/icons/hicolor/1024x1024/apps/guvenli-temizlik.png
+	install -m0644 README.md SECURITY.md THREAT_MODEL.md debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/
+	install -m0644 systemd/guvenli-temizlik.sudoers debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/
+	install -m0644 systemd/sudoers-profiles/*.sudoers debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/sudoers-profiles/
+	install -m0755 scripts/sudoers-kur.sh debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/
+	install -m0755 scripts/gercek-duman.sh debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/
+	install -m0755 scripts/kaldir.sh debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/
+	install -m0644 man/guvenli-temizlik.1 debian/guvenli-temizlik/usr/share/man/man1/
+
+override_dh_installsystemduser:
+	: # Birimler --kurulum --zamanlayicilar ile bilinçli etkinleşir; paket kurulumunda otomatik etkinleştirme yok.
+
+override_dh_compress:
+	dh_compress -Xkaldir\.sh -Xgercek-duman\.sh -Xsudoers-kur\.sh
+
+override_dh_auto_clean:
+	rm -rf debian/.debhelper debian/guvenli-temizlik debian/files
+	rm -f debian/*.substvars debian/*.debhelper.log debian/*.debhelper

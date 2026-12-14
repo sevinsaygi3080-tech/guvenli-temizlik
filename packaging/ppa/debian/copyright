@@ -1,0 +1,21 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: guvenli-temizlik
+Source: https://github.com/sevinsaygi3080-tech/guvenli-temizlik
+
+Files: *
+Copyright: Güvenli Temizlik contributors
+License: LicenseRef-All-Rights-Reserved
+
+Files: guvenli-temizlik-ui/frontend/src/assets/fonts/*
+Copyright: 2016 The Nunito Project Authors (contact@sansoxygen.com)
+License: OFL-1.1
+
+License: LicenseRef-All-Rights-Reserved
+ Bu paket, kamuya açık bir LICENSE dosyası içermez. Tüm hakları saklıdır;
+ dağıtım ve yeniden dağıtım koşulları upstream sürdürücünün ayrıca
+ bildireceği lisansa tabidir. Paketleyici bu alanı lisans seçildiğinde
+ güncellemelidir.
+
+License: OFL-1.1
+ SIL Open Font License 1.1 metni kaynak ağaçtaki
+ guvenli-temizlik-ui/frontend/src/assets/fonts/OFL.txt dosyasında yer alır.

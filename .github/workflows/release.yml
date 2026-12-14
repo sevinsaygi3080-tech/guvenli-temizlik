@@ -88,8 +88,44 @@ jobs:
           path: guvenli-temizlik_*.deb
           if-no-files-found: error
 
+  rpm:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            platform: linux/amd64
+            rpm_arch: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            platform: linux/arm64
+            rpm_arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build RPM (Fedora 42 konteyner, kaynaktan arayüz) + roundtrip
+        env:
+          GT_VERSION: ${{ github.ref_name }}
+          GT_PLATFORM: ${{ matrix.platform }}
+          GT_RPM_ARCH: ${{ matrix.rpm_arch }}
+        run: |
+          ver="${GT_VERSION#v}"
+          out="/work/guvenli-temizlik-${ver}-1.fc42.${GT_RPM_ARCH}.rpm"
+          docker run --platform "$GT_PLATFORM" --rm -e GT_VERSION="$ver" -e GT_OUT="$out" -e GT_RPM_ARCH="$GT_RPM_ARCH" -v "$PWD":/work -w /work registry.fedoraproject.org/fedora:42@sha256:e78cd1a688cd079c23864f289a89a49a3f4ad66d817864e325e1d058310ee95c bash -lc '
+            set -euo pipefail
+            dnf install -y -q rpm-build golang nodejs npm gcc glibc-devel pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel systemd-rpm-macros desktop-file-utils file xorg-x11-server-Xvfb util-linux python3 tar gzip
+            scripts/build-rpm.sh "$GT_VERSION" "$GT_OUT"
+            bash scripts/ci-rpm-roundtrip.sh "$GT_OUT" "$GT_RPM_ARCH"
+          '
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: guvenli-temizlik-rpm-${{ github.ref_name }}-${{ matrix.arch }}
+          path: guvenli-temizlik-${{ github.ref_name }}-1.fc42.${{ matrix.rpm_arch }}.rpm
+          if-no-files-found: error
+
   release:
-    needs: [ui, deb]
+    needs: [ui, deb, rpm]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -104,7 +140,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz > SHA256SUMS
+          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz > SHA256SUMS
           cat SHA256SUMS
       - name: Sign checksums (ephemeral ed25519 key)
         run: |
@@ -125,6 +161,8 @@ jobs:
             "dist/guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" \
             "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb" \
             "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb" \
+            "dist/guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm" \
+            "dist/guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm" \
             dist/SHA256SUMS \
             dist/SHA256SUMS.pub \
             dist/SHA256SUMS.sig \
