@@ -2,8 +2,9 @@
 # .deb kur/kaldır turu: hedef mimaride çalışır (amd64 native CI koşucusu ya
 # da arm64 emülasyon konteyneri). Kullanım:
 #   ci-deb-roundtrip.sh <dosya.deb> [beklenen-mimari]
-# Kurulum apt ile yapılır (bağımlılıklar çözülür), kurulu betik ve paket
-# düzeni doğrulanır, paket kaldırılır ve artık kalmadığı denetlenir.
+# Kurulum apt ile yapılır (bağımlılıklar çözülür), kurulu betik
+# (--help/--version/--dogrula/--cop-kutusu-durum) ve paket düzeni doğrulanır,
+# paket kaldırılır ve artık kalmadığı denetlenir.
 set -euo pipefail
 
 DEB=${1:?deb dosyası gerekli}
@@ -42,12 +43,18 @@ trap 'rm -rf "$TMPHOME"' EXIT
 # kurulu betik geçici kullanıcıyla doğrulanır.
 id -u ci >/dev/null 2>&1 || useradd -m ci
 chown ci "$TMPHOME"
+runuser -u ci -- env HOME="$TMPHOME" /usr/bin/guvenli-temizlik --help >"$TMPHOME/help.out" 2>&1 \
+    || { cat "$TMPHOME/help.out" >&2; fail "--help başarısız"; }
+grep -q "Kullanım:" "$TMPHOME/help.out" || fail "--help kullanım metni basmadı"
+runuser -u ci -- env HOME="$TMPHOME" /usr/bin/guvenli-temizlik --version >"$TMPHOME/ver.out" 2>&1 \
+    || { cat "$TMPHOME/ver.out" >&2; fail "--version başarısız"; }
+grep -qE "guvenli-temizlik [0-9]" "$TMPHOME/ver.out" || fail "--version sürüm basmadı"
 runuser -u ci -- env HOME="$TMPHOME" /usr/bin/guvenli-temizlik --dogrula >"$TMPHOME/dogrula.out" 2>&1 \
     || { cat "$TMPHOME/dogrula.out" >&2; fail "--dogrula başarısız"; }
 grep -q "Yapılandırma doğrulama: OK" "$TMPHOME/dogrula.out" || fail "--dogrula OK demedi"
 runuser -u ci -- env HOME="$TMPHOME" /usr/bin/guvenli-temizlik --cop-kutusu-durum >"$TMPHOME/durum.out" 2>&1 \
     || { cat "$TMPHOME/durum.out" >&2; fail "--cop-kutusu-durum başarısız"; }
-grep -q "Oturum sayısı: 0" "$TMPHOME/durum.out" || fail "taze HOME'da çöp kutusu boş olmalıydı"
+grep -q "Bekleyen oturum sayısı: 0" "$TMPHOME/durum.out" || fail "taze HOME'da çöp kutusu boş olmalıydı"
 
 if command -v file >/dev/null 2>&1; then
     desc=$(file /usr/lib/guvenli-temizlik/guvenli-temizlik-ui)

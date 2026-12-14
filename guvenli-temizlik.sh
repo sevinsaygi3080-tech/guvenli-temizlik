@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+# Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
+SCRIPT_VERSION="1.0.37"
+
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
 
@@ -355,7 +358,7 @@ step_wanted() {
 usage() {
     local fd=${1:-2}
     {
-        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--kesif] [--envanter] [--ayarlar] [--cop-kutusu [DİZİN]] [--cop-kutusu-durum [DİZİN]] [--cop-kutusu-bosalt [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--kategori KATEGORİLER] [--json DOSYA] [--help]"
+        echo "Kullanım: $0 [--dry-run | --plan DOSYA | --apply DOSYA] [--kesif] [--envanter] [--ayarlar] [--cop-kutusu [DİZİN]] [--cop-kutusu-durum [DİZİN]] [--cop-kutusu-bosalt [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--kategori KATEGORİLER] [--json DOSYA] [--version] [--help]"
         echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
         echo "  --kesif           bilinen konumları ve bunların dışında kalan büyük dizinleri ölçer, sıralar; hiçbir şey silmez"
         echo "  --kesif-zamanla   keşif ölçümünü durum dosyasına yazar ve önceki ölçümden eşik üstü büyümeleri bildirir (zamanlayıcı için)"
@@ -380,6 +383,7 @@ usage() {
         echo "  --cop-kutusu-temizle [D] [GÜN]  çöp kutusundaki GÜN'den (varsayılan: yapılandırma) eski oturumları temizler"
         echo "  --cop-kutusu-durum [D]  çöp kutusu özeti: toplam boyut, oturum sayısı, en eski oturum, sonraki otomatik budama"
         echo "  --cop-kutusu-bosalt [D]  çöp kutusundaki TÜM oturumları onayıyla kalıcı siler (makbuz basar)"
+        echo "  --version, --surum  sürümü gösterir"
         echo "  --help, --yardim  bu metni gösterir"
         echo "  Etkileşimli mod onayları stdin'den okur; bir uçbirim (TTY) ister."
         echo "  --dry-run, --plan ve --apply etkileşimsizdir; TTY istemez."
@@ -513,6 +517,10 @@ parse_args() {
                     TRASH_RETENTION_DAYS=$2
                     shift
                 fi
+                ;;
+            --version | --surum)
+                printf 'guvenli-temizlik %s\n' "$SCRIPT_VERSION"
+                exit 0
                 ;;
             --help | --yardim)
                 usage 1
