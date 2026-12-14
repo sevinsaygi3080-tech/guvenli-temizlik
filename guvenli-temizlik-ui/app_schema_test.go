@@ -9,10 +9,11 @@ import (
 	"testing"
 )
 
-// TestConfigSchemaGoKeys: config-schema.tsv'de "go" yüzeyli anahtarlarla
-// app_ayar.go'nun okuduğu/yazdığı anahtarlar aynı küme olmalı; Go
-// varsayılanları şemadaki varsayılanlarla birebir örtüşmelidir. Sapma,
-// betik <-> arayüz yapılandırma sürüklenmesini yakalar.
+// TestConfigSchemaGoKeys: config-schema.tsv tek kaynak — go yüzeyli
+// anahtarlar app_ayar.go'nun okuduğu/yazdığı anahtarlarla aynı küme olmalı;
+// Go varsayılanları şemadaki varsayılanlarla birebir örtüşmelidir. Ayrıca
+// yeni sütunlar (ORTAM, UI_GORUNUR, ACIKLAMA) şema iç tutarlılığı için
+// doğrulanır. Sapma, betik <-> arayüz yapılandırma sürüklenmesini yakalar.
 func TestConfigSchemaGoKeys(t *testing.T) {
 	schemaPath := filepath.Join("..", "config-schema.tsv")
 	data, err := os.ReadFile(schemaPath)
@@ -25,14 +26,53 @@ func TestConfigSchemaGoKeys(t *testing.T) {
 			continue
 		}
 		f := strings.Split(line, "\t")
-		if len(f) < 6 {
-			t.Fatalf("şema satırı bozuk (6 sütun bekleniyor): %q", line)
+		if len(f) < 9 {
+			t.Fatalf("şema satırı bozuk (9 sütun bekleniyor: anahtar varsayılan alt üst birim yüzeyler ortam ui_gorunur açıklama): %q", line)
 		}
-		for _, surface := range strings.Split(f[5], ",") {
-			if surface == "go" {
-				schemaGo[f[0]] = f[1]
+		key, def, minv, maxv, surfaces, envName, uiVisible, desc := f[0], f[1], f[2], f[3], f[5], f[6], f[7], f[8]
+		if strings.TrimSpace(desc) == "" {
+			t.Errorf("şema açıklaması boş: %s", key)
+		}
+		if uiVisible != "evet" && uiVisible != "hayir" {
+			t.Errorf("UI_GORUNUR evet/hayir olmalı: %s=%s", key, uiVisible)
+		}
+		hasEnv := false
+		hasGo := false
+		for _, surface := range strings.Split(surfaces, ",") {
+			switch surface {
+			case "env":
+				hasEnv = true
+			case "go":
+				hasGo = true
+				schemaGo[key] = def
 			}
 		}
+		if hasEnv && envName != key {
+			t.Errorf("env yüzeyli anahtarın ORTAM sütunu anahtarla aynı olmalı: %s (ortam=%s)", key, envName)
+		}
+		if !hasEnv && envName != "-" {
+			t.Errorf("env yüzeyi olmayan anahtarın ORTAM sütunu '-' olmalı: %s (ortam=%s)", key, envName)
+		}
+		if hasGo && uiVisible != "evet" {
+			t.Errorf("go yüzeyli anahtar UI_GORUNUR=evet olmalı: %s", key)
+		}
+		if !hasGo && uiVisible != "evet" {
+			// UI_GORUNUR=evet sadece go yüzeyi için (grafik ayar ekranı)
+		}
+		if !hasGo && uiVisible == "evet" {
+			t.Errorf("go yüzeyi olmayan anahtar UI_GORUNUR=evet olamaz: %s", key)
+		}
+		if minv != "-" {
+			if _, err := strconv.ParseInt(minv, 10, 64); err != nil {
+				t.Errorf("ALT sayı değil: %s=%s", key, minv)
+			}
+		}
+		if maxv != "-" {
+			if _, err := strconv.ParseInt(maxv, 10, 64); err != nil {
+				t.Errorf("ÜST sayı değil: %s=%s", key, maxv)
+			}
+		}
+		_ = def
 	}
 	if len(schemaGo) == 0 {
 		t.Fatal("şemada go yüzeyli anahtar yok")

@@ -743,9 +743,32 @@ p.wait(timeout=5)
 with open(out_path, 'wb') as f:
     f.write(buf)
 PY
-while IFS=$'\t' read -r s_key s_def s_min s_max s_unit s_surfaces; do
+while IFS=$'\t' read -r s_key s_def s_min s_max s_unit s_surfaces s_env s_ui s_desc; do
     [[ -z ${s_key:-} || $s_key == \#* ]] && continue
     [[ -n ${s_unit:-} ]] || { echo "FAIL: şema birim sütunu boş: $s_key" >&2; exit 1; }
+    [[ -n ${s_desc:-} ]] || { echo "FAIL: şema açıklama sütunu boş: $s_key" >&2; exit 1; }
+    # Ortam değişkeni sütunu: env yüzeyi varsa anahtarla aynı, yoksa '-'.
+    case ",$s_surfaces," in
+        *,env,*)
+            [[ $s_env == "$s_key" ]] || { echo "FAIL: env yüzeyli anahtarın ORTAM sütunu anahtarla aynı olmalı: $s_key (ortam=$s_env)" >&2; exit 1; }
+            ;;
+        *)
+            [[ $s_env == "-" ]] || { echo "FAIL: env yüzeyi olmayan anahtarın ORTAM sütunu '-' olmalı: $s_key" >&2; exit 1; }
+            ;;
+    esac
+    # UI görünürlüğü: grafik (Wails) ayar yüzeyi = go yüzeyi.
+    case "$s_ui" in
+        evet|hayir) ;;
+        *) echo "FAIL: UI_GORUNUR evet/hayir olmalı: $s_key ($s_ui)" >&2; exit 1 ;;
+    esac
+    case ",$s_surfaces," in
+        *,go,*)
+            [[ $s_ui == "evet" ]] || { echo "FAIL: go yüzeyli anahtar UI_GORUNUR=evet olmalı: $s_key" >&2; exit 1; }
+            ;;
+        *)
+            [[ $s_ui == "hayir" ]] || { echo "FAIL: go yüzeyi olmayan anahtar UI_GORUNUR=hayir olmalı: $s_key" >&2; exit 1; }
+            ;;
+    esac
     # Yüzey: man + dogrula (tüm anahtarlar)
     grep -Fq "$s_key" "$MAN_PAGE" || { echo "FAIL: anahtar man ENVIRONMENT'ta yok: $s_key" >&2; exit 1; }
     grep -Fq "$s_key=" "$TEST_HOME/schema-dogrula-default.out" || { echo "FAIL: anahtar --dogrula çıktısında yok: $s_key" >&2; exit 1; }
@@ -805,6 +828,23 @@ while IFS=$'\t' read -r s_key s_def s_min s_max s_unit s_surfaces; do
             bash "$SRC" --dogrula >"$TEST_HOME/schema-range.out" 2>&1 </dev/null || rc=$?
         if (( rc != 0 )); then echo "FAIL: $s_key üst sınırsız: 12345 reddedildi" >&2; exit 1; fi
     fi
+done < "$SCHEMA_FILE"
+# Ters sürüklenme: --dogrula'nın bastığı her yapılandırma anahtarı şemada olmalı.
+while IFS= read -r _dline; do
+    _dkey=${_dline%%=*}
+    _dkey=${_dkey#"${_dkey%%[![:space:]]*}"}
+    [[ $_dkey =~ ^[A-Z][A-Z0-9_]+$ ]] || continue
+    if ! awk -F'\t' '!/^#/ && NF {print $1}' "$SCHEMA_FILE" | grep -Fxq "$_dkey"; then
+        echo "FAIL: --dogrula anahtarı şemada yok (ters sürüklenme): $_dkey" >&2
+        exit 1
+    fi
+done < <(grep -E '^[[:space:]]+[A-Z][A-Z0-9_]+=' "$TEST_HOME/schema-dogrula-default.out" || true)
+# Ters sürüklenme: şemada go yüzeyi olmayan hiçbir anahtar Go tarafından okunmamalı
+# (zaten Go testi yapıyor) — burada sadece şema iç tutarlılığını pekiştir.
+while IFS=$'\t' read -r s_key _sdef _smin _smax _sunit s_surfaces s_env s_ui _sdesc; do
+    [[ -z ${s_key:-} || $s_key == \#* ]] && continue
+    case ",$s_surfaces," in *,env,*) ;; *) continue ;; esac
+    [[ $s_env == "$s_key" ]] || { echo "FAIL: şema iç tutarsızlık (env): $s_key" >&2; exit 1; }
 done < "$SCHEMA_FILE"
 echo "PASS: yapılandırma şeması senkronu (config-schema.tsv)" >&2
 

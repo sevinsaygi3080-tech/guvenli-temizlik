@@ -1,5 +1,5 @@
 # Yapılandırma şeması — tek kaynak (config-schema.tsv)
-# Sütunlar (TAB): ANAHTAR  VARSAYILAN  ALT  ÜST  BİRİM  YÜZEYLER
+# Sütunlar (TAB): ANAHTAR  VARSAYILAN  ALT  ÜST  BİRİM  YÜZEYLER  ORTAM  UI_GORUNUR  ACIKLAMA
 #   VARSAYILAN: betiğin gömülü varsayılanı ('-' = boş/dinamik, --dogrula çıktısıyla doğrulanır)
 #   ALT/ÜST  : require_int_setting aralığı ('-' = aralık yok, yalnızca tam sayı denetimi)
 #   YÜZEYLER : virgülle ayrılmış görünürlük/yüzeyler:
@@ -10,33 +10,36 @@
 #     ayarlar --ayarlar menüsünde anahtar adıyla gösterilir
 #     readme  README'de adı geçer
 #     go      Go arayüzü okur/yazar (app_ayar.go; şema testi küme eşitliği denetler)
+#   ORTAM    : ortam değişkeni adı ('-' = yok); normalde anahtarla aynıdır
+#   UI_GORUNUR: grafik arayüzde (Wails) ayar olarak görünür mü? evet/hayir
+#   ACIKLAMA : kısa insan-okur açıklama (tek kaynak)
 # Şemada OLMAYANLAR: SAMPLE_BYTES, KESIF_PARALLEL (sabitler), KESIF_HOME_DU_DEPTH
 # (hesaplanır), KESIF_ZAMANLA (iç bayrak), XDG_CONFIG_HOME/XDG_STATE_HOME/XDG_CACHE_HOME
 # (ayrı yol çözümleme kuralları, man'de belgeli).
-MIN_FILE_BYTES	10485760	-	-	bayt	conf,env,man,dogrula,ayarlar,readme
-BIG_LIST_LIMIT	15	1	100000	adet	conf,env,man,dogrula,ayarlar,readme
-LOG_MAX_BYTES	1048576	-	-	bayt	conf,env,man,dogrula,ayarlar,readme
-DURUM_MAX_BYTES	52428800	0	-	bayt	conf,env,man,dogrula,ayarlar,readme,go
-DURUM_MAX_AGE_DAYS	90	0	3650	gün	conf,env,man,dogrula,ayarlar,readme,go
-SCAN_DEPTH	5	0	64	seviye	conf,env,man,dogrula,ayarlar,readme
-SCAN_TIMEOUT	60	1	86400	sn	conf,env,man,dogrula,ayarlar,readme
-ENVANTER_MIN_BYTES	1048576	-	-	bayt	conf,env,man,dogrula,ayarlar,readme
-ENVANTER_LIMIT	20	1	10000	adet	conf,env,man,dogrula,ayarlar,readme
-ENVANTER_HISTORY	30	0	365	adet	conf,env,man,dogrula,ayarlar,readme
-ENVANTER_ALERT_BYTES	0	-	-	bayt	conf,env,man,dogrula,ayarlar,readme
-ENVANTER_BILDIRIM	1	0	1	bayrak	conf,env,man,dogrula,ayarlar,readme
-KESIF_ALERT_BYTES	2147483648	-	-	bayt	conf,env,man,dogrula,ayarlar,readme,go
-KESIF_ALERT_PCT	50	-	-	%	conf,env,man,dogrula,ayarlar,readme,go
-KESIF_EXTRA_MIN_BYTES	200000000	-	-	bayt	conf,env,man,dogrula,readme
-KESIF_EXTRA_LIMIT	5	-	-	adet	conf,env,man,dogrula,readme
-KESIF_EXTRA_TIMEOUT	120	-	-	sn	conf,env,man,dogrula,readme
-KESIF_SPOT_TIMEOUT	180	-	-	sn	conf,env,man,dogrula,readme
-TRASH_RETENTION_DAYS	30	1	3650	gün	conf,env,man,dogrula,readme
-TRASH_MAX_BYTES	0	0	-	bayt	conf,env,man,dogrula,readme
-TRASH_MAX_SESSIONS	0	0	100000	adet	conf,env,man,dogrula,readme
-ATLA	-	-	-	metin	conf,env,man,dogrula,ayarlar,readme
-TRASH_DIR	-	-	-	yol	conf,env,man,dogrula,readme
-KORUNAN	-	-	-	metin	conf,env,man,dogrula,ayarlar,readme
-DOCKER_KORU_IMAJLAR	-	-	-	metin	conf,env,man,dogrula,readme
-HARIC	-	-	-	metin	conf,env,man,dogrula,readme
-DUP_HASH	sample	-	-	metin	conf,env,man,dogrula,readme
+MIN_FILE_BYTES	10485760	-	-	bayt	conf,env,man,dogrula,ayarlar,readme	MIN_FILE_BYTES	hayir	Tarama/kesif icin buyuk dosya alt siniri (bayt).
+BIG_LIST_LIMIT	15	1	100000	adet	conf,env,man,dogrula,ayarlar,readme	BIG_LIST_LIMIT	hayir	Buyuk dosya listesinde gosterilecek en fazla aday sayisi.
+LOG_MAX_BYTES	1048576	-	-	bayt	conf,env,man,dogrula,ayarlar,readme	LOG_MAX_BYTES	hayir	temizlik.log boyut esigi; asildiginda tek yedekle dondurulur.
+DURUM_MAX_BYTES	52428800	0	-	bayt	conf,env,man,dogrula,ayarlar,readme,go	DURUM_MAX_BYTES	evet	Kalici durum kayitlarinin toplam bayt ust siniri (0=sinirsiz).
+DURUM_MAX_AGE_DAYS	90	0	3650	gün	conf,env,man,dogrula,ayarlar,readme,go	DURUM_MAX_AGE_DAYS	evet	Tarihsel durum kayitlari icin yas siniri gun (0=sinirsiz).
+SCAN_DEPTH	5	0	64	seviye	conf,env,man,dogrula,ayarlar,readme	SCAN_DEPTH	hayir	Buyuk-dosya taramasinin azami dizin derinligi.
+SCAN_TIMEOUT	60	1	86400	sn	conf,env,man,dogrula,ayarlar,readme	SCAN_TIMEOUT	hayir	Tarama komutlarinin zaman asimi (saniye).
+ENVANTER_MIN_BYTES	1048576	-	-	bayt	conf,env,man,dogrula,ayarlar,readme	ENVANTER_MIN_BYTES	hayir	Envanterde raporlanacak dosya alt siniri (bayt).
+ENVANTER_LIMIT	20	1	10000	adet	conf,env,man,dogrula,ayarlar,readme	ENVANTER_LIMIT	hayir	Envanter raporunda gosterilecek en fazla dosya sayisi.
+ENVANTER_HISTORY	30	0	365	adet	conf,env,man,dogrula,ayarlar,readme	ENVANTER_HISTORY	hayir	Tutulan envanter arsiv goruntusu sayisi.
+ENVANTER_ALERT_BYTES	0	-	-	bayt	conf,env,man,dogrula,ayarlar,readme	ENVANTER_ALERT_BYTES	hayir	Envanterde mutlak buyume uyarisi esigi (bayt, 0=kapali).
+ENVANTER_BILDIRIM	1	0	1	bayrak	conf,env,man,dogrula,ayarlar,readme	ENVANTER_BILDIRIM	hayir	Envanter/zamanlanan uyarilar icin masaustu bildirimi (1/0).
+KESIF_ALERT_BYTES	2147483648	-	-	bayt	conf,env,man,dogrula,ayarlar,readme,go	KESIF_ALERT_BYTES	evet	Kesifte mutlak buyume uyarisi esigi (bayt, 0=kapali).
+KESIF_ALERT_PCT	50	-	-	%	conf,env,man,dogrula,ayarlar,readme,go	KESIF_ALERT_PCT	evet	Kesifte yuzde buyume uyarisi esigi (0-100).
+KESIF_EXTRA_MIN_BYTES	200000000	-	-	bayt	conf,env,man,dogrula,readme	KESIF_EXTRA_MIN_BYTES	hayir	Listede olmayan buyuk dizinleri dahil etme alt siniri (bayt).
+KESIF_EXTRA_LIMIT	5	-	-	adet	conf,env,man,dogrula,readme	KESIF_EXTRA_LIMIT	hayir	Listede olmayan buyuk dizinlerden gosterilecek en fazla sayi.
+KESIF_EXTRA_TIMEOUT	120	-	-	sn	conf,env,man,dogrula,readme	KESIF_EXTRA_TIMEOUT	hayir	Ek buyuk-dizin taramasi zaman asimi (saniye).
+KESIF_SPOT_TIMEOUT	180	-	-	sn	conf,env,man,dogrula,readme	KESIF_SPOT_TIMEOUT	hayir	Tek nokta (du/docker) olcum zaman asimi (saniye).
+TRASH_RETENTION_DAYS	30	1	3650	gün	conf,env,man,dogrula,readme	TRASH_RETENTION_DAYS	hayir	Cop kutusu oturumlarinin saklama suresi (gun).
+TRASH_MAX_BYTES	0	0	-	bayt	conf,env,man,dogrula,readme	TRASH_MAX_BYTES	hayir	Cop kutusu toplam boyut ust siniri (bayt, 0=sinirsiz).
+TRASH_MAX_SESSIONS	0	0	100000	adet	conf,env,man,dogrula,readme	TRASH_MAX_SESSIONS	hayir	Cop kutusu oturum sayisi ust siniri (0=sinirsiz).
+ATLA	-	-	-	metin	conf,env,man,dogrula,ayarlar,readme	ATLA	hayir	Kalici olarak atlanacak adimlar (virgul/ bosluk ayrimli).
+TRASH_DIR	-	-	-	yol	conf,env,man,dogrula,readme	TRASH_DIR	hayir	Cop kutusu kok dizini (mutlak yol; bos=varsayilan).
+KORUNAN	-	-	-	metin	conf,env,man,dogrula,ayarlar,readme	KORUNAN	hayir	Kullanici tarafindan korunan yollar (virgul/ bosluk ayrimli).
+DOCKER_KORU_IMAJLAR	-	-	-	metin	conf,env,man,dogrula,readme	DOCKER_KORU_IMAJLAR	hayir	Docker'da korunacak imaj ad/desenleri.
+HARIC	-	-	-	metin	conf,env,man,dogrula,readme	HARIC	hayir	Kesif/dup/big taramasindan haric tutulan yollar (EXCLUDE).
+DUP_HASH	sample	-	-	metin	conf,env,man,dogrula,readme	DUP_HASH	hayir	Yinelenen dosya dogrulama modu (sample/full).
