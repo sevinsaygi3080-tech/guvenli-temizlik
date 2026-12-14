@@ -1,9 +1,9 @@
-# guvenli-temizlik sudoers profili: APT+SNAP KALDIRMA (varsayılan tam kural)
+# guvenli-temizlik sudoers profili: APT+SNAP KALDIRMA (geniş kural; bilinçli opt-in)
 #
 # Amaç: apt-cache profilinin tamamı + arayüzden paket kaldırma
-# (apt-get purge) ve snap kaldırma (snap remove). Komut listesi
-# systemd/guvenli-temizlik.sudoers varsayılan dosyasıyla birebir aynıdır;
-# bu profil o dosyanın @GT_USER@ yer tutuculu eşidir.
+# (apt-get purge) ve snap kaldırma (snap remove). 1.0.42 öncesi kurulum
+# varsayılanıydı; artık varsayılan DAR (apt-cache) ve bu profil yalnız
+# kullanıcı bilinçli kurduğunda etkin olur.
 #
 # Kurulum: scripts/sudoers-kur.sh kur apt-snap-kaldirma
 # Doğrulama: scripts/sudoers-kur.sh dogrula apt-snap-kaldirma  (visudo -c -f ile)

@@ -49,7 +49,9 @@ eden test betikleri.
   `apt-cache policy` tablosundan tahmin edilir. Kaldırma ayrıdır:
   `--paket-kaldir --simulasyon` ile apt simülasyonu (snap/flatpak için
   `--uygulama-kaldir snap|flatpak --simulasyon`), gerçek kaldırma yalnızca
-  arayüzden seçim ve onayla yapılır (`apt-get purge`; sudo ister).
+  arayüzden seçim ve onayla yapılır (`apt-get purge`; parolasız sudo kuralı
+  ister — 1.0.42 dar varsayılanda yoktur, `scripts/sudoers-kur.sh kur
+  apt-snap-kaldirma` ile bilinçli opt-in).
 - `--kesif` — salt okunur sistem şişmesi taraması: bilinen noktalar
   (coredump, Docker (`docker system df`), systemd günlükleri
   (`journalctl --disk-usage`), apt önbelleği ve listeleri, flatpak,
@@ -328,39 +330,41 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
   adımlar (`apt`, `journal`, `tmpfiles`, `pip`, `pycache`) zamanlayıcıyla
   koşar; `docker`, `dup` ve `big` bilerek otomatik değildir. Adımlar
   `sudo` ister — parolasız sudo yoksa bu üçü başarısız yazılıp diğerleri
-  sürer. Aynı parolasız sudo, arayüzden paket kaldırmayı ve `--kesif`
-  kök alan ölçümünü de açar. Hazır kural dosyası repoda; bir kez kurmak
-  için (kendi parolanızla):
+  sürer. Aynı parolasız sudo, `--kesif` kök alan ölçümünü de açar.
+  1.0.42 ile kurulum varsayılanı **en az-yetki** profilidir: ölçüm + haftalık
+  temizlik; arayüzden paket/snap kaldırma jokerleri (`apt-get purge *`,
+  `snap remove *`) artık yalnız bilinçli opt-in ile kurulur.
 
-  ```bash
-  sudo install -m 0440 systemd/guvenli-temizlik.sudoers /etc/sudoers.d/guvenli-temizlik
-  sudo visudo -c
-  ```
-
-  Kural, betiğin çağırdığı yönetici komutlarını tek tek listeler
-  (`apt clean`, `journalctl`, `tmpfiles`, ölçüm için `du`, kaldırma için
-  `apt-get purge`/`snap remove`); gerekçe dosya içindeki açıklamalarda.
-
-  Daha dar bir yüzey için hazır **sudoers profilleri** var
-  (`systemd/sudoers-profiles/`); varsayılan tam kural yukarıdaki gibi kalır,
-  profil ancak bilinçli seçimle kurulur:
+  Hazır **sudoers profilleri** (`systemd/sudoers-profiles/` +
+  `scripts/sudoers-kur.sh`):
 
   | Profil | İzinli | Yapamaz |
   |---|---|---|
-  | `olcum` | `true`, `du` | temizlik adımları, paket/snap kaldırma |
-  | `apt-cache` | ölçüm + `apt clean/autoclean`, `journalctl` vacuum, `tmpfiles` | `apt-get purge`, `snap remove` |
-  | `apt-snap-kaldirma` | tam kural | listelenen komutlar dışı her şey |
+  | `olcum` | `true`, `du` | tüm temizlik adımları, paket/snap kaldırma |
+  | `apt-cache` (DAR VARSAYILAN) | ölçüm + `apt clean/autoclean`, `journalctl` vacuum, `tmpfiles` | `apt-get purge`, `snap remove` |
+  | `apt-snap-kaldirma` (opt-in) | apt-cache + `apt-get purge *`, `snap remove *` | listelenen komutlar dışı her şey |
 
   ```bash
   scripts/sudoers-kur.sh list                 # profiller + yapamaz listeleri
   scripts/sudoers-kur.sh dogrula apt-cache    # kurmadan visudo -c -f denetimi
-  scripts/sudoers-kur.sh kur apt-cache        # doğrula -> yedekle -> kur -> visudo -c
+  scripts/sudoers-kur.sh kur apt-cache        # dar varsayılan: doğrula -> yedekle -> kur -> visudo -c
+  scripts/sudoers-kur.sh kur apt-snap-kaldirma  # paket kaldırmayı açıyorsan (geniş opt-in)
   scripts/sudoers-kur.sh kaldir               # kuralı kaldır (geri alma)
   ```
 
   Kurulum, mevcut kuralı `/var/backups/` altına yedekler; kurulum sonrası
   genel `visudo -c` başarısız olursa kural geri alınır. Profil dosyalarında
   kullanıcı adı `@GT_USER@` yer tutucusudur, betik etkin kullanıcıyla işler.
+  `systemd/guvenli-temizlik.sudoers` doğrudan `sudo install` ile de
+  kurulabilir (kullanıcı adı `elma` ise) ve dar varsayılan kapsamı taşır:
+
+  ```bash
+  sudo install -m 0440 systemd/guvenli-temizlik.sudoers /etc/sudoers.d/guvenli-temizlik
+  sudo visudo -c
+  ```
+
+  1.0.42 öncesi kurulmuş geniş kuralı olan sistemler, dokunulmazsa aynı şekilde
+  çalışmayı sürdürür; dara çekmek için `scripts/sudoers-kur.sh kur apt-cache`.
 
   ```bash
   cp systemd/guvenli-temizlik-haftalik-temizlik.{service,timer} ~/.config/systemd/user/

@@ -1,8 +1,8 @@
-# guvenli-temizlik sudoers profili: APT-CACHE (haftalık temizlik)
+# guvenli-temizlik sudoers profili: APT-CACHE (DAR VARSAYILAN kapsam)
 #
 # Amaç: ölçüm + haftalık düşük riskli temizlik adımları (apt clean/autoclean,
 # journalctl --vacuum-time=14d, systemd-tmpfiles --clean). Paket kaldırma
-# bu profilde yoktur.
+# bu profilde yoktur. 1.0.42 ile kurulum varsayılanı bu kapsamdır.
 #
 # Kurulum: scripts/sudoers-kur.sh kur apt-cache
 # Doğrulama: scripts/sudoers-kur.sh dogrula apt-cache  (visudo -c -f ile)

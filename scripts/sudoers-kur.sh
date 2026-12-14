@@ -11,12 +11,14 @@
 #
 # Profiller (dar -> geniş):
 #   olcum             ölçüm + prob: true, du
-#   apt-cache         + apt clean/autoclean, journalctl vacuum, tmpfiles
-#   apt-snap-kaldirma + apt-get purge *, snap remove * (varsayılan tam kural)
-#   tam               systemd/guvenli-temizlik.sudoers (kurulumdaki dosya)
+#   apt-cache         + apt clean/autoclean, journalctl vacuum, tmpfiles (DAR VARSAYILAN)
+#   apt-snap-kaldirma + apt-get purge *, snap remove * (geniş kural; bilinçli opt-in)
+#   tam               systemd/guvenli-temizlik.sudoers (repodaki varsayılan dosya; 1.0.42 ile dar)
 #
-# Varsayılan davranış değişmez: bu betik çağrılmadıkça hiçbir kural
-# kurulmaz; mevcut kurulum komutu (sudo install ... sudoers) aynen sürer.
+# Kurulum bu betik çağrılmadıkça hiçbir kural kurulmaz. 1.0.42 öncesi
+# kurulumda varsayılan dosya geniş kuralı (purge/snap jokerleri) içeriyordu;
+# daraltıldı. Kurulu geniş kuralı olan sistemler dokunulmazsa aynı şekilde
+# çalışmayı sürdürür; kaldırmak/değiştirmek tek komut: sudoers-kur.sh kur/kaldir.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -56,9 +58,9 @@ profil_dosya() {
 profil_aciklama() {
     case $1 in
         olcum) echo "ölçüm+prob (true, du) — temizlik/kaldırma yok" ;;
-        apt-cache) echo "ölçüm + haftalık temizlik (apt clean, journal, tmpfiles) — kaldırma yok" ;;
-        apt-snap-kaldirma) echo "tam kural: apt-cache + apt-get purge/snap remove" ;;
-        tam) echo "repodaki varsayılan dosya (systemd/guvenli-temizlik.sudoers)" ;;
+        apt-cache) echo "ölçüm + haftalık temizlik (apt clean, journal, tmpfiles) — DAR VARSAYILAN; kaldırma yok" ;;
+        apt-snap-kaldirma) echo "geniş kural: apt-cache + apt-get purge/snap remove (bilinçli opt-in)" ;;
+        tam) echo "repodaki varsayılan dosya (systemd/guvenli-temizlik.sudoers; 1.0.42 ile dar)" ;;
     esac
 }
 

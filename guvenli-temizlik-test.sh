@@ -1001,6 +1001,17 @@ if [[ -n $VISUDO_BIN ]]; then
     _def_cmds="$(grep 'ALL=(root)' "$SRC_DIR/systemd/guvenli-temizlik.sudoers" | sed 's/.*NOPASSWD: //')"
     [[ $_tam_cmds == "$_def_cmds" ]] || {
         echo "FAIL: tam profil varsayılan kuraldan saptı" >&2; exit 1; }
+    # DAR VARSAYILAN kilidi (1.0.42): kurulum dosyasının ETKİN satırı
+    # (yorum hariç) kaldırma jokerleri taşımaz; açıklamada geçmesi sorun değil.
+    grep -v '^#' "$SRC_DIR/systemd/guvenli-temizlik.sudoers" | grep -q 'apt-get purge\|snap remove' && {
+        echo "FAIL: varsayılan sudoers dosyası dar değil (etkin satırda apt-get purge/snap remove var)" >&2; exit 1; }
+    grep -v '^#' "$SRC_DIR/systemd/guvenli-temizlik.sudoers" | grep -q 'apt clean' || {
+        echo "FAIL: varsayılan sudoers dosyası apt clean içermiyor (haftalık temizlik bozulur)" >&2; exit 1; }
+    # Geniş kural yalnız profil olarak ve opt-in açıklamayla sürer.
+    grep -q 'apt-get purge' "$SRC_DIR/systemd/sudoers-profiles/apt-snap-kaldirma.sudoers" || {
+        echo "FAIL: apt-snap-kaldirma profili geniş kuralı kaybetmiş" >&2; exit 1; }
+    grep -q 'opt-in' "$SRC_DIR/systemd/sudoers-profiles/apt-snap-kaldirma.sudoers" || {
+        echo "FAIL: apt-snap-kaldirma profili opt-in olarak etiketlenmemiş" >&2; exit 1; }
     _olcum_out="$(bash "$SUDOERS_KUR" dogrula olcum 2>/dev/null)"
     grep -q 'yapamaz:.*apt-get purge' <<<"$_olcum_out" || {
         echo "FAIL: olcum profili yapamaz listesini basmadı" >&2; exit 1; }

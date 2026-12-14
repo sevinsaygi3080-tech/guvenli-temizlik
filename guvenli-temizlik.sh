@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.41"
+SCRIPT_VERSION="1.0.42"
 
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
@@ -1584,9 +1584,14 @@ validate_doctor() {
         echo "  [UYARI] Kurulu betik yok (~/.local/bin/guvenli-temizlik ya da /usr/bin/guvenli-temizlik); zamanlayıcılar bunu çalıştırır"
     fi
     if [[ -f /etc/sudoers.d/guvenli-temizlik ]]; then
-        echo "  [OK] Parolasız sudoers kuralı yüklü: /etc/sudoers.d/guvenli-temizlik"
+        if LC_ALL=C grep -v '^#' /etc/sudoers.d/guvenli-temizlik 2>/dev/null | grep -q 'apt-get purge\|snap remove'; then
+            echo "  [OK] Parolasız sudoers kuralı yüklü (geniş: paket/snap kaldırma dâhil): /etc/sudoers.d/guvenli-temizlik (dara çekmek için: scripts/sudoers-kur.sh kur apt-cache)"
+        else
+            echo "  [OK] Parolasız sudoers kuralı yüklü (dar varsayılan: ölçüm + haftalık temizlik): /etc/sudoers.d/guvenli-temizlik"
+            echo "  [BILGI] Arayüzden paket/snap kaldırma kapalı (joker kural yok); açmak için: scripts/sudoers-kur.sh kur apt-snap-kaldirma"
+        fi
     else
-        echo "  [UYARI] Parolasız sudoers kuralı yok (haftalık apt/journal/tmpfiles ve paket kaldırma devre dışı); kurulum: sudo install -m 0440 systemd/guvenli-temizlik.sudoers /etc/sudoers.d/guvenli-temizlik"
+        echo "  [UYARI] Parolasız sudoers kuralı yok (haftalık apt/journal/tmpfiles ve paket kaldırma devre dışı); dar kurulum: scripts/sudoers-kur.sh kur apt-cache (paket kaldırma için: kur apt-snap-kaldirma)"
     fi
     if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
         echo "  [OK] Parolasız sudo çalışıyor"
@@ -5046,7 +5051,7 @@ paket_kaldir_calistir() {
     DEBIAN_FRONTEND=noninteractive sudo apt-get purge -y -- "${gecerli[@]}"
     rc=$?
     if (( rc != 0 )); then
-        echo "apt-get purge başarısız (rc=$rc). Arayüzden kaldırma parolasız sudo ister; uçbirimden elle çalıştırmayı deneyin." >&2
+        echo "apt-get purge başarısız (rc=$rc). Arayüzden kaldırma parolasız sudo kuralı ister; dar varsayılan kapsamda purge yok. Açmak için (bilinçli opt-in, tek komut): scripts/sudoers-kur.sh kur apt-snap-kaldirma — ya da uçbirimden elle çalıştırın." >&2
         return $rc
     fi
     # Makbuz: her paket dpkg durumundan yeniden denetlenir.
