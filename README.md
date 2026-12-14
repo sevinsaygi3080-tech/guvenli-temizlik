@@ -23,6 +23,9 @@ eden test betikleri.
 - `guvenli-temizlik-envanter.py` — `--envanter` akıllı takibinin ölçüm/fark
   yardımcısı (ana betikle aynı dizinde olmalı).
 - `guvenli-temizlik-test.sh` — ana betiğin birim/entegrasyon testleri.
+- `scripts/kaldir.sh` — tam kaldırma yolu (birimler/binary/sudoers + isteğe
+  bağlı durum/çöp; `--rapor` salt gösterim).
+- `scripts/kaldir-test.sh` — kaldırma yolunun fixture testleri.
 - `guvenli-temizlik-docker-test.sh` — Docker ölçüm fonksiyonunun fixture testleri.
 
 ## Kullanım
@@ -491,6 +494,33 @@ Kullanıcının doğrudan ölçemediği kök alanlar için yaklaşım:
 Aynı kullanıcı için aynı anda yalnızca bir süreç çalışır (flock). İkincisi açık
 mesajla çıkar.
 
+## Kaldırma (ayak izi bırakmadan)
+
+`install.sh --kaldır` yalnız binary/birim/başlatıcıyı söker. Tam kaldırma yolu
+`scripts/kaldir.sh` katmanlıdır ve çöp kutusunu koruma ilkesiyle gelir:
+
+```bash
+scripts/kaldir.sh --rapor             # hiçbir şey silmeden envanteri çıkar
+scripts/kaldir.sh                     # yazılım katmanı (onaylı)
+scripts/kaldir.sh --evet --durum      # + durum/config silinir (ÇÖP KORUNUR)
+scripts/kaldir.sh --evet --durum --cop  # çöp kutusu içeriği de silinir
+```
+
+- Kapsam: systemd kullanıcı timer'ları (disable --now) ve birim dosyaları,
+  `~/.local/bin` binaryleri, masaüstü başlatıcısı, **sudoers parçası**
+  (`sudoers-kur.sh kaldir` ile; yedek `/var/backups`'ta kalır), alganırsa
+  dpkg paketi (`apt remove`), `--durum` ile XDG durum dizinleri/config/devam
+  noktası.
+- **Çöp kutusu kullanıcı verisidir:** `--cop` verilmeden tek baytı silinmez;
+  etkileşimli modda ayrıca son uyarıyla sorulur. `--cop` verildiğinde son
+  onaydan sonra durum dizininin tamamı sökülür.
+- Sonda **iz denetimi** koşar: kalan birim/binary/sudoers/paket varsa
+  `KALINTI` satırları basar ve çıkış 1 olur; temizse "İZ BIRAKMADAN
+  KALDIRILDI" (durum korunduysa ayrıca belirtilir).
+- `.deb` kurulumunda betik `/usr/share/doc/guvenli-temizlik/kaldir.sh`
+  altındadır; dpkg dosyaları için `sudo apt remove guvenli-temizlik` ile
+  birlikte koşulabilir (kaldir.sh paketi algılayıp kendisi de dener).
+
 ## Arayüz (Wails)
 
 Arayüz Go + Wails ile derlenir; kalıcı kurulum betiklerin yanına, `~/.local/bin`
@@ -535,6 +565,7 @@ CI'daki adımların tamamını yerelde tek komutla koşmak için:
 bash -n guvenli-temizlik.sh guvenli-temizlik-test.sh guvenli-temizlik-docker-test.sh
 bash ./guvenli-temizlik-test.sh
 bash ./guvenli-temizlik-docker-test.sh
+bash scripts/kaldir-test.sh
 (cd guvenli-temizlik-ui && go test ./...)
 (cd guvenli-temizlik-ui/frontend && npm test)
 python3 tests/test_envanter.py

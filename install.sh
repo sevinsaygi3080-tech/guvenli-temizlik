@@ -110,6 +110,7 @@ if (( KALDIR == 1 )); then
     rm -f "$APPDIR/$DESKTOP_FILE"
     reload_units
     echo "Kaldırıldı: $BINDIR/guvenli-temizlik ve ilgili birimler/başlatıcı."
+    echo "İpucu: tam ayak izi (sudoers parçası + durum/config/çöp katmanları) için: scripts/kaldir.sh --rapor"
     exit 0
 fi
 

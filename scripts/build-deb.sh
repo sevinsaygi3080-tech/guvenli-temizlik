@@ -62,6 +62,9 @@ install -m0755 "$root/scripts/sudoers-kur.sh" \
 # Gerçek donanım duman kiti (Pi/gerçek masaüstünde tek komutluk doğrulama).
 install -m0755 "$root/scripts/gercek-duman.sh" \
     "$stage/usr/share/doc/guvenli-temizlik/gercek-duman.sh"
+# Tam kaldırma yolu (birimler/binaryler/sudoers + isteğe bağlı durum/çöp).
+install -m0755 "$root/scripts/kaldir.sh" \
+    "$stage/usr/share/doc/guvenli-temizlik/kaldir.sh"
 
 ln -s ../lib/guvenli-temizlik/guvenli-temizlik.sh "$stage/usr/bin/guvenli-temizlik"
 ln -s ../lib/guvenli-temizlik/guvenli-temizlik-ui "$stage/usr/bin/guvenli-temizlik-ui"

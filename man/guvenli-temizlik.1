@@ -71,6 +71,15 @@ masaüstü başlatıcısını kurar; betiğin yanındaki install.sh'e devreder v
 kalan argümanları ona iletir (\-\-zamanlayicilar zamanlayıcıları da
 etkinleştirir, \-\-kaldır her şeyi kaldırır). Temizlik yapmaz.
 .TP
+.B Kaldırma (scripts/kaldir.sh)
+Tam kaldırma yolu katmanlıdır: rapor kipi hiçbir şey silmeden envanteri
+çıkarır; değişkensiz koşu yalnız yazılım katmanını (zamanlayıcılar, birim
+dosyaları, binaryler, masaüstü başlatıcısı, sudoers parçası ve alganırsa
+dpkg paketi) söker; durum bayrağıyla XDG durum dizinleri/config/devam
+noktası da silinir. Çöp kutusu kullanıcı verisidir: çöp bayrağı verilmeden
+tek baytı silinmez. Sonda iz denetimi koşar; KALINTI satırı çıkarsa çıkış
+1 olur. sudoers yedeği /var/backups altında kalır.
+.TP
 .B \-\-sadece ADIMLAR, \-\-atla ADIMLAR
 Çalıştırılacak adımları seçer ya da atlar (virgül ya da boşluk ayrılmış
 ad listesi). Yapılandırma ATLA anahtarı kalıcı atlamaları ekler.
