@@ -2825,6 +2825,11 @@ if (( rc != 0 )); then
 fi
 require_text "$TEST_HOME/trash-empty.out" "Doğrulama: 2/2 yol artık yok" || exit 1
 require_text "$TEST_HOME/trash-empty.out" "Boşaltma makbuzu: 2 oturum" || exit 1
+require_text "$TEST_HOME/trash-empty.out" "=== Silme makbuzu ===" || exit 1
+require_text "$TEST_HOME/trash-empty.out" "Makbuz özeti: çöp kutusu boşaltma:" || exit 1
+require_text "$TEST_HOME/trash-empty.out" "doğrulanan 2/2" || exit 1
+require_text "$TRASH_VIS_HOME/.local/state/guvenli-temizlik/temizlik.log" "=== Silme makbuzu ===" || exit 1
+require_text "$TRASH_VIS_HOME/.local/state/guvenli-temizlik/temizlik.log" "Makbuz özeti: çöp kutusu boşaltma:" || exit 1
 if [[ -e "$TRASH_VIS_ROOT/vis-old" || -e "$TRASH_VIS_ROOT/vis-new" ]]; then
     echo "FAIL: boşaltma oturumları silmedi" >&2; exit 1
 fi

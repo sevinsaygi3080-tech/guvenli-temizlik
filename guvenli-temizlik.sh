@@ -1955,26 +1955,43 @@ trash_cleanup() {
 
     seen=()
     to_delete=()
+    local -a to_delete_sizes=()
     for idx in "${selected[@]}"; do
         [[ -n ${seen[$idx]:-} ]] && continue
         seen[$idx]=1
         to_delete+=("${paths[idx]}")
+        to_delete_sizes+=("${sizes[idx]:-0}")
     done
     if (( ${#to_delete[@]} == 0 )); then
         echo '  Hiçbir oturum silinmedi.'
         return 0
     fi
 
-    for dir in "${to_delete[@]}"; do
+    local deleted=0 delete_failed=0 deleted_total=0
+    local -a attempted=()
+    for idx in "${!to_delete[@]}"; do
+        dir=${to_delete[idx]}
         if [[ $dir != "$root"/* ]]; then
             printf '  Güvenlik: kök dışında, atlandı: %s\n' "$dir" >&2
+            delete_failed=$((delete_failed + 1))
             continue
         fi
-        if ! rm -rf -- "$dir"; then
+        attempted+=("$dir")
+        deleted_total=$((deleted_total + ${to_delete_sizes[idx]:-0}))
+        if rm -rf -- "$dir"; then
+            deleted=$((deleted + 1))
+        else
+            delete_failed=$((delete_failed + 1))
             printf '  Silinemedi: %s\n' "$dir" >&2
         fi
     done
-    printf '  %s oturum temizlendi.\n' "${#to_delete[@]}"
+    local verified=0 unverified=0
+    if (( ${#attempted[@]} > 0 )); then
+        IFS=$'\t' read -r verified unverified <<<"$(receipt_verify_paths "${attempted[@]}")"
+        printf '  Doğrulama: %s/%s yol artık yok\n' "$verified" "${#attempted[@]}"
+    fi
+    printf '  %s oturum temizlendi (%s başarısız, %s hedef).\n' "$deleted" "$delete_failed" "$(human_bytes "$deleted_total")"
+    print_receipt_block "çöp kutusu temizleme: $deleted/${#attempted[@]} oturum silindi ($(human_bytes "$deleted_total")), doğrulanan $verified/${#attempted[@]}, başarısız $delete_failed"
     return 0
 }
 
@@ -2088,6 +2105,7 @@ trash_empty_all() {
     IFS=$'\t' read -r verified unverified <<<"$(receipt_verify_paths "${paths[@]}")"
     printf '  Doğrulama: %s/%s yol artık yok\n' "$verified" "${#paths[@]}"
     printf 'Boşaltma makbuzu: %s oturum, %s bayt kalıcı silindi.\n' "$deleted" "$total"
+    print_receipt_block "çöp kutusu boşaltma: $deleted/${#paths[@]} oturum kalıcı silindi, $(human_bytes "$total") geri kazanıldı, doğrulanan $verified/${#paths[@]}"
     return 0
 }
 
@@ -4972,11 +4990,15 @@ if (( TRASH_CLEAN_MODE == 1 )); then
         echo "Temizlenecek çöp kutusu kökü bulunamadı: ${TRASH_CLEAN_TARGET:-}" >&2
         exit 1
     fi
+    setup_log
+    log_line "=== Çöp kutusu temizleme başladı ==="
     section "ÇÖP KUTUSU TEMİZLİĞİ"
     printf '  Kök: %s\n' "$TRASH_CLEAN_TARGET"
     printf '  Saklama süresi: %s gün\n' "$TRASH_RETENTION_DAYS"
     trash_cleanup "$TRASH_CLEAN_TARGET"
-    exit $?
+    rc=$?
+    log_line "=== Çöp kutusu temizleme bitti (çıkış $rc) ==="
+    exit $rc
 fi
 
 # --cop-kutusu-durum salt okunur özet basar; TTY istemez, hiçbir şeyi silmez.
@@ -4994,10 +5016,14 @@ if (( TRASH_EMPTY_MODE == 1 )); then
         echo "Boşaltılacak çöp kutusu kökü bulunamadı: ${TRASH_EMPTY_TARGET:-}" >&2
         exit 1
     fi
+    setup_log
+    log_line "=== Çöp kutusu boşaltma başladı ==="
     section "ÇÖP KUTUSU BOŞALTMA"
     printf '  Kök: %s\n' "$TRASH_EMPTY_TARGET"
     trash_empty_all "$TRASH_EMPTY_TARGET"
-    exit $?
+    rc=$?
+    log_line "=== Çöp kutusu boşaltma bitti (çıkış $rc) ==="
+    exit $rc
 fi
 
 # --ayarlar yalnızca ayarlar ekranını açar; hiçbir temizlik adımı çalışmaz.

@@ -35,6 +35,26 @@ test('konsolide blok varsa yalnızca ozet satirlari (+ yasam dongusu) doner', ()
   ]);
 });
 
+test('cop kutusu bosaltma makbuzu blokla birlikte yakalanir', () => {
+  const out = [
+    '  Doğrulama: 2/2 yol artık yok',
+    'Boşaltma makbuzu: 2 oturum, 1234 bayt kalıcı silindi.',
+    '=== Silme makbuzu ===',
+    'Makbuz özeti: çöp kutusu boşaltma: 2/2 oturum kalıcı silindi, 1 KB geri kazanıldı, doğrulanan 2/2',
+    '=== Silme makbuzu sonu ===',
+  ].join('\n');
+  assert.deepEqual(receiptLines(out), [
+    'Makbuz özeti: çöp kutusu boşaltma: 2/2 oturum kalıcı silindi, 1 KB geri kazanıldı, doğrulanan 2/2',
+    'Boşaltma makbuzu: 2 oturum, 1234 bayt kalıcı silindi.',
+  ]);
+});
+
+test('blok yokken Bosaltma makbuzu satiri da yakalanir', () => {
+  assert.deepEqual(receiptLines('Boşaltma makbuzu: 1 oturum, 0 bayt kalıcı silindi.'), [
+    'Boşaltma makbuzu: 1 oturum, 0 bayt kalıcı silindi.',
+  ]);
+});
+
 test('boş ya da makbuzsuz çıktıda boş dizi', () => {
   assert.deepEqual(receiptLines(''), []);
   assert.deepEqual(receiptLines(null), []);
