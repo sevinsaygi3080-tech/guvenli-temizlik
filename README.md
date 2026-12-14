@@ -694,3 +694,11 @@ imzası ve yüklemesi Launchpad/OpenPGP kimliğini gerektirir; yerelde
 derlemesi yapılabilir.
 
 Yeni sürüm kesmek için: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+## Lisans
+
+Proje **AGPL-3.0-or-later** ile lisanslanır; tam metin kökteki `LICENSE`
+dosyasındadır. Arayüzdeki Nunito yazı tipi ayrıca OFL-1.1 altındadır
+(bkz. `guvenli-temizlik-ui/frontend/src/assets/fonts/OFL.txt`). Paket
+tanımları (Fedora spec, AUR PKGBUILD, PPA `copyright`) bu lisansı beyan
+eder; SPDX SBOM (`scripts/sbom.py`) dosya düzeyinde aynı ayrımı taşır.

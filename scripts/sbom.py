@@ -2,10 +2,11 @@
 """SPDX 2.3 JSON SBOM üretir (Madde 12).
 
 Kapsam: birinci taraf kaynak dosyaları (SHA-256 program özetleriyle) +
+Kapsam: birinci taraf kaynak dosyaları (SHA-256 program özetleriyle) +
 Go modülü ve npm kilit dosyasından bağımlılık envanteri. Lisanslar:
-bilinen istisnalar dışında NOASSERTION (proje lisansı ayrıca LICENSE
-dosyasında beyan edilir; bu belge envanterdir, lisans yorumu yapmaz).
-
+birinci taraf AGPL-3.0-or-later (kökteki LICENSE); Nunito yazı tipi
+OFL-1.1. Bağımlılık paketleri için lisans beyan edilmez (NOASSERTION):
+bu belge envanterdir, üçüncü taraf lisans yorumu yapmaz.
 Kullanım: python3 scripts/sbom.py [-o SBOM.spdx.json]
 Çıktı tarihi GT_SBOM_CREATED ortam değişkeninden, yoksa git HEAD
 zamanından, o da yoksa sabit epoch'tan gelir (tekrarlanabilir derleme).
@@ -110,7 +111,7 @@ def dosyalar():
                 continue
             tam = os.path.join(kok, ad)
             goreceli = "./" + os.path.relpath(tam, KOK).replace(os.sep, "/")
-            lisans = "OFL-1.1" if ad == "OFL.txt" else "NOASSERTION"
+            lisans = "OFL-1.1" if (ad == "OFL.txt" or "/fonts/" in goreceli) else "AGPL-3.0-or-later"
             sonuc.append({
                 "fileName": goreceli,
                 "checksums": [{"algorithm": "SHA256", "checksumValue": sha256(tam)}],
@@ -130,6 +131,7 @@ def belgesi():
         "downloadLocation": "NOASSERTION",
         "filesAnalyzed": True,
         "supplier": "NOASSERTION",
+        "licenseConcluded": "AGPL-3.0-or-later",
         "externalRefs": [{
             "referenceCategory": "PACKAGE-MANAGER",
             "referenceType": "purl",

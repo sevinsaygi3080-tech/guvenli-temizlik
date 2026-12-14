@@ -4,17 +4,18 @@ Source: https://github.com/sevinsaygi3080-tech/guvenli-temizlik
 
 Files: *
 Copyright: Güvenli Temizlik contributors
-License: LicenseRef-All-Rights-Reserved
+License: AGPL-3.0-or-later
 
 Files: guvenli-temizlik-ui/frontend/src/assets/fonts/*
 Copyright: 2016 The Nunito Project Authors (contact@sansoxygen.com)
 License: OFL-1.1
 
-License: LicenseRef-All-Rights-Reserved
- Bu paket, kamuya açık bir LICENSE dosyası içermez. Tüm hakları saklıdır;
- dağıtım ve yeniden dağıtım koşulları upstream sürdürücünün ayrıca
- bildireceği lisansa tabidir. Paketleyici bu alanı lisans seçildiğinde
- güncellemelidir.
+License: AGPL-3.0-or-later
+ Bu program özgür yazılımdır: GNU Affero Genel Kamu Lisansı'nın
+ 3. sürümü (ya da seçeceğiniz sonraki bir sürüm) koşullarıyla
+ dağıtılabilir ve/veya değiştirilebilir. Bu program yararlı olacağı
+ umuduyla dağıtılmaktadır, ancak HİÇBİR GARANTİ verilmez.
+ Tam metin: repodaki LICENSE dosyası ve /usr/share/common-licenses/AGPL-3.0.
 
 License: OFL-1.1
  SIL Open Font License 1.1 metni kaynak ağaçtaki

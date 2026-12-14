@@ -132,4 +132,19 @@ if bash scripts/ppa-yayin.sh imzala --changes packaging/aur/PKGBUILD --ppa denet
 fi
 echo "PASS: PPA otomasyonu kapıları (hazirla/imzala doğrulamaları)"
 
+# --- Lisans senkronu (Madde 13) ----------------------------------------------
+[[ -s LICENSE ]] || fail "LICENSE dosyası yok/boş"
+grep -Fq "GNU AFFERO GENERAL PUBLIC LICENSE" LICENSE || fail "LICENSE AGPL metni değil"
+grep -Fxq "license=('AGPL-3.0-or-later')" packaging/aur/PKGBUILD || fail "PKGBUILD lisansı AGPL değil"
+grep -Eq '^License:[[:space:]]+AGPL-3.0-or-later' packaging/fedora/guvenli-temizlik.spec || fail "spec lisansı AGPL değil"
+grep -Fq "License: AGPL-3.0-or-later" packaging/ppa/debian/copyright || fail "PPA copyright lisansı AGPL değil"
+if grep -rq "LicenseRef-All-Rights-Reserved" packaging/aur/PKGBUILD packaging/fedora/guvenli-temizlik.spec packaging/ppa/debian/copyright; then
+    fail "paket tanımlarında artık yer tutucu lisans var"
+fi
+_sbom_lic=$(mktemp "${TMPDIR:-/tmp}/gt-sbom-lic.XXXXXX")
+python3 scripts/sbom.py -o "$_sbom_lic" >/dev/null || fail "SBOM üretilemedi"
+grep -Fq '"licenseConcluded": "AGPL-3.0-or-later"' "$_sbom_lic" || fail "SBOM birinci taraf lisansı AGPL değil"
+rm -f "$_sbom_lic"
+echo "PASS: lisans senkronu (LICENSE + paket tanımları AGPL-3.0-or-later)"
+
 echo "Paketleme denetimi: OK"

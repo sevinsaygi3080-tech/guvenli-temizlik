@@ -15,10 +15,9 @@ man sayfası; sudoers örnekleri ve kaldırma/duman betikleri
 `/usr/share/doc/guvenli-temizlik/` altında belge olarak gelir ve
 `/etc/sudoers.d` altına kendiliğinden kurulmaz.
 
-> Lisans notu: repoda henüz `LICENSE` dosyası yok. Paket tanımları bu
-> yüzden `LicenseRef-All-Rights-Reserved` yer tutucusu taşır. Sürdürücü
-> lisansı seçtiğinde spec, PKGBUILD ve PPA `copyright` dosyası birlikte
-> güncellenmelidir; o zamana dek paketler kişisel dağıtım içindir.
+> Lisans notu: Proje **AGPL-3.0-or-later** ile lisanslanmıştır (`LICENSE`
+dosyası kökte). Paket tanımları (spec, PKGBUILD, PPA `copyright`) bu
+lisansı beyan eder; Nunito yazı tipi ayrıca OFL-1.1 altındadır.
 
 ## Fedora RPM
 
@@ -27,8 +26,8 @@ man sayfası; sudoers örnekleri ve kaldırma/duman betikleri
 sudo dnf install -y rpm-build golang nodejs npm gcc glibc-devel \
   pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel \
   systemd-rpm-macros desktop-file-utils
-scripts/build-rpm.sh 1.0.55 ./guvenli-temizlik-1.0.55-1.fc42.x86_64.rpm
-sudo dnf install -y ./guvenli-temizlik-1.0.55-1.fc42.x86_64.rpm
+scripts/build-rpm.sh 1.0.56 ./guvenli-temizlik-1.0.56-1.fc42.x86_64.rpm
+sudo dnf install -y ./guvenli-temizlik-1.0.56-1.fc42.x86_64.rpm
 ```
 
 Hızlı deneme için önceden derlenmiş arayüz verilebilir:
@@ -52,7 +51,7 @@ scripts/aur-yayin.sh hazirla --cikti ~/aur/guvenli-temizlik
 # Hazırlanan PKGBUILD/.SRCINFO'yu AUR deposuna kopyalayın:
 git clone ssh://aur@aur.archlinux.org/guvenli-temizlik.git ~/aur-repo
 cp ~/aur/guvenli-temizlik/PKGBUILD ~/aur/guvenli-temizlik/.SRCINFO ~/aur-repo/
-git -C ~/aur-repo commit -m "guvenli-temizlik 1.0.55-1" && git -C ~/aur-repo push
+git -C ~/aur-repo commit -m "guvenli-temizlik 1.0.56-1" && git -C ~/aur-repo push
 ```
 
 Ya da doğrudan: `scripts/aur-yayin.sh yayinla --repo ~/aur-repo` kopyalar
@@ -75,7 +74,7 @@ GT_PPA_UI_BIN_ARM64=/yol/guvenli-temizlik-ui-arm64 \
 # (GT_PPA_UI_BIN_* yoksa depodaki yerel derleme ana mimari için kullanılır;
 #  alt katmanda build-ppa-source.sh çağrılır.)
 
-scripts/ppa-yayin.sh imzala --changes ./ppa-cikti/guvenli-temizlik_1.0.55~ppa1_source.changes --ppa <launchpad-kimligi>
+scripts/ppa-yayin.sh imzala --changes ./ppa-cikti/guvenli-temizlik_1.0.56~ppa1_source.changes --ppa <launchpad-kimligi>
 ```
 
 İmzala adımı sürüm senkronunu doğrular, `debsign` + `dput` koşar.

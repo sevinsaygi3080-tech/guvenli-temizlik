@@ -1,11 +1,11 @@
 # Maintainer: Güvenli Temizlik Maintainers <maintainers@example.invalid>
 pkgname=guvenli-temizlik
-pkgver=1.0.55
+pkgver=1.0.56
 pkgrel=1
 pkgdesc="Güvenli ve öngörülebilir Linux disk temizliği"
 arch=('x86_64' 'aarch64')
 url="https://github.com/sevinsaygi3080-tech/guvenli-temizlik"
-license=('LicenseRef-All-Rights-Reserved')
+license=('AGPL-3.0-or-later')
 depends=('bash' 'python' 'webkit2gtk-4.1' 'gtk3' 'libsoup3')
 makedepends=('go' 'gcc' 'git' 'npm' 'pkgconf')
 source=("$pkgname::git+https://github.com/sevinsaygi3080-tech/guvenli-temizlik.git#tag=v$pkgver")
@@ -50,6 +50,7 @@ package() {
 
     local docdir="$pkgdir/usr/share/doc/$pkgname"
     install -Dm0644 README.md "$docdir/README.md"
+    install -Dm0644 LICENSE "$docdir/LICENSE"
     install -Dm0644 SECURITY.md "$docdir/SECURITY.md"
     install -Dm0644 THREAT_MODEL.md "$docdir/THREAT_MODEL.md"
     install -Dm0644 systemd/guvenli-temizlik.sudoers "$docdir/guvenli-temizlik.sudoers"

@@ -62,7 +62,7 @@ mkdir -p "$stage" "$work/SOURCES" "$work/SPECS" "$work/RPMS" "$work/SRPMS"
 # derleme çıktıları hariç). UI kaynak ağacı tar ile aktarılır; appicon.png
 # (build/appicon.png) korunur, yalnız build/bin dışarıda bırakılır.
 for f in guvenli-temizlik.sh install.sh guvenli-temizlik-safe-delete.py \
-         guvenli-temizlik-envanter.py README.md SECURITY.md THREAT_MODEL.md \
+         guvenli-temizlik-envanter.py README.md SECURITY.md THREAT_MODEL.md LICENSE \
          release-signing.pub \
          config-schema.tsv; do
     install -m 0644 "$root/$f" "$stage/$f"

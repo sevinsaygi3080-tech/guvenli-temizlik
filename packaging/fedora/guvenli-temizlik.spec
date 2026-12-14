@@ -1,15 +1,14 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.55" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.56" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
 # (build-rpm.sh, GT_RPM_UI_BIN ayarlıysa bu yolu otomatik açar.)
 #
-# Lisans: repoda LICENSE dosyası yoktur. Paket tanımı yer tutucuyu taşır;
-# sürdürücü lisansı seçtiğinde burayı ve AUR/PPA karşılıklarını birlikte
-# güncellemelidir.
+# Lisans: AGPL-3.0-or-later; tam metin depodaki LICENSE dosyasında.
+# AUR/PPA karşılıklarıyla birlikte senkron tutulur.
 
 %bcond_with prebuilt_ui
 %{!?gt_version:%global gt_version 0.0.0}
@@ -20,7 +19,7 @@ Name:           guvenli-temizlik
 Version:        %{gt_version}
 Release:        1%{?dist}
 Summary:        Güvenli ve öngörülebilir Linux disk temizliği
-License:        LicenseRef-All-Rights-Reserved
+License:        AGPL-3.0-or-later
 URL:            https://github.com/sevinsaygi3080-tech/guvenli-temizlik
 Source0:        %{name}-%{version}.tar.gz
 
@@ -101,7 +100,7 @@ install -m 0644 guvenli-temizlik-ui/build/appicon.png %{buildroot}%{_datadir}/pi
 install -m 0644 guvenli-temizlik-ui/build/appicon.png \
     %{buildroot}%{_datadir}/icons/hicolor/1024x1024/apps/%{name}.png
 
-install -m 0644 README.md SECURITY.md THREAT_MODEL.md release-signing.pub %{buildroot}%{_docdir}/%{name}/
+install -m 0644 README.md SECURITY.md THREAT_MODEL.md LICENSE release-signing.pub %{buildroot}%{_docdir}/%{name}/
 install -m 0644 systemd/guvenli-temizlik.sudoers %{buildroot}%{_docdir}/%{name}/
 install -m 0644 systemd/sudoers-profiles/*.sudoers %{buildroot}%{_docdir}/%{name}/sudoers-profiles/
 install -m 0755 scripts/sudoers-kur.sh %{buildroot}%{_docdir}/%{name}/sudoers-kur.sh
@@ -132,9 +131,13 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc README.md
 %doc SECURITY.md
 %doc THREAT_MODEL.md
+%doc LICENSE
 %doc release-signing.pub
 
 %changelog
+* Tue Dec 15 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.56-1
+- LICENSE eklendi: AGPL-3.0-or-later; paket tanımları senkronlandı.
+
 * Tue Dec 15 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.55-1
 - UI yol filtresi + ekran okuyucu duyuruları; hash zincirli işlem günlüğü;
   birim kaynak sınırları; AUR/PPA otomasyonu ve SPDX SBOM.
