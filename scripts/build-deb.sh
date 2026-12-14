@@ -28,6 +28,7 @@ lib="$stage/usr/lib/guvenli-temizlik"
 install -dm0755 "$lib" "$stage/DEBIAN" \
     "$stage/usr/bin" "$stage/usr/lib/systemd/user" \
     "$stage/usr/share/applications" "$stage/usr/share/doc/guvenli-temizlik" \
+    "$stage/usr/share/doc/guvenli-temizlik/sudoers-profiles" \
     "$stage/usr/share/man/man1"
 
 install -m0755 "$root/guvenli-temizlik.sh" "$lib/guvenli-temizlik.sh"
