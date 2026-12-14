@@ -46,6 +46,7 @@ step "Docker fixture testleri" bash guvenli-temizlik-docker-test.sh
 step "Doctor sağlık denetimi testleri" bash scripts/doctor-check.sh
 step "Bütçe budama testleri" bash scripts/budget-check.sh
 step "Kaldırma yolu testleri" bash scripts/kaldir-test.sh
+step "Erişilebilirlik (AT-SPI) odak denetimi" bash scripts/atspi-test.sh
 step "Python birim testleri" bash -c '
     python3 tests/test_category_and_safety.py
     python3 tests/test_envanter.py

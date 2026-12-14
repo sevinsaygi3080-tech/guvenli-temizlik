@@ -556,6 +556,16 @@ sekmelidir (plan dosyaları; dizinler, büyük dosyalar, büyüyenler,
 silinmiş-açık). Çıktı günlüğü de sekmelidir: her işlemin çıktısı kendi
 sekmesinde saklanır.
 
+**Erişilebilirlik (AT-SPI kanıtı):** Arayüzün klavye akışı ve odak
+sırası gerçek bir masaüstü oturumunda (`DISPLAY` + AT-SPI bus)
+ölçülür: `scripts/atispi-denetim.py` koşan uygulamanın erişilebilirlik
+ağacını gezerek her odaklanabilir öğenin **erisilebilir adını** (AT-SPI
+`get_name`) ve odak sırasını raporlar. `scripts/atspi-test.sh` bunu
+otomatik denetime bağlar: her odaklanabilir öğe isimli olmalı
+(WebKit'in kendi `scroll pane` kabı hariç), sekmeler ana komutlardan
+önce gelmeli. Grafik oturum yoksa SKIP sayılır (CI emülasyonu AT-SPI
+sağlamaz).
+
 ## Testler
 
 CI'daki adımların tamamını yerelde tek komutla koşmak için:
@@ -569,6 +579,7 @@ bash -n guvenli-temizlik.sh guvenli-temizlik-test.sh guvenli-temizlik-docker-tes
 bash ./guvenli-temizlik-test.sh
 bash ./guvenli-temizlik-docker-test.sh
 bash scripts/kaldir-test.sh
+bash scripts/atspi-test.sh        # AT-SPI odak denetimi (grafik oturumda)
 (cd guvenli-temizlik-ui && go test ./...)
 (cd guvenli-temizlik-ui/frontend && npm test)
 python3 tests/test_envanter.py
