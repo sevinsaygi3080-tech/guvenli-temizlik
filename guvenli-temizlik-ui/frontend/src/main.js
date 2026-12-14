@@ -614,7 +614,7 @@ function renderPlan(plan) {
     const more = s.count > shown.length
       ? `<div class="more-note">+${s.count - shown.length} dosya daha — onay penceresinde listelenir</div>` : '';
     const list = shown.length > 0
-      ? shown.map((p) => `<div class="file-row"><span class="p" title="${escapeHTML(p)}">${escapeHTML(p)}</span></div>`).join('') + more
+      ? shown.map((p, idx) => `<div class="file-row"><span class="p" title="${escapeHTML(p)}">${escapeHTML(p)}</span>${(s.signals || [])[idx] ? ` <span class="path-signals">${escapeHTML(s.signals[idx])}</span>` : ''}</div>`).join('') + more
       : '<div class="more-note">Dosya yolları özet için sınırlı; onay penceresinde görünür.</div>';
     return {label: `${s.id} · ${s.count} dosya`, html: list};
   });
@@ -652,7 +652,7 @@ function renderConfirmStep(step) {
       </div>
       <input class="path-filter" data-step="${escapeHTML(step.id)}" placeholder="Yolda ara..." />
       <ul class="modal-paths" id="paths-${escapeHTML(step.id)}">
-        ${paths.map((path) => `<li data-path="${escapeHTML(path.toLowerCase())}"><label><input type="checkbox" class="path-cb" value="${escapeHTML(path)}" ${excludedPaths.has(path) ? '' : 'checked'}> <code>${escapeHTML(path)}</code></label></li>`).join("")}
+        ${paths.map((path, idx) => `<li data-path="${escapeHTML(path.toLowerCase())}"><label><input type="checkbox" class="path-cb" value="${escapeHTML(path)}" ${excludedPaths.has(path) ? '' : 'checked'}> <code>${escapeHTML(path)}</code>${(step.signals || [])[idx] ? ` <span class="path-signals">${escapeHTML(step.signals[idx])}</span>` : ''}</label></li>`).join("")}
         ${remaining > 0 ? `<li class="modal-more">+${remaining} dosya daha…</li>` : ""}
       </ul>
     </li>

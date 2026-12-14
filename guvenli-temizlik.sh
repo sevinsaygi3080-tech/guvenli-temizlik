@@ -213,6 +213,78 @@ category_wanted() {
     [[ " $CATEGORY_FILTER " == *" $cat "* ]]
 }
 
+# big/dup aday satırına karar bağlamı (nötr sinyal): yol sınıfı, yaş/atime,
+# kopya sayısı, bilinen paket izi ve "yeniden indirilebilir olabilir" etiketi.
+# Silme kuralı değildir; yalnızca görüntülenen bağlamdır. Go tarafı
+# (app_plan_signals.go) aynı kuralları uygular.
+candidate_signals() {
+    local yol=$1 kopya=${2:-} etiket=${3:-kopya} sinyaller="" sinif="" paket=0 simdi
+    local _d _st _m _a _h gun
+    simdi=$(date +%s)
+    local _rel=$yol
+    if [[ $yol == "$HOME"/* ]]; then
+        _rel=${yol#"$HOME"/}
+    fi
+    _rel="/$_rel/"
+    if [[ $yol != "$HOME"/* ]]; then
+        sinif="dış"
+    else
+        case $_rel in
+            */.cache/* | */.npm/* | */.cargo/* | */.rustup/* | */.gradle/* | */.m2/* | */go/pkg/mod/*)
+                sinif="önbellek" ;;
+            */İndirilenler/* | */Downloads/* | */downloads/* | */download/* | */Download/*)
+                sinif="indirme" ;;
+            *)
+                sinif="ev"
+                _d=${yol%/*}
+                while [[ -n $_d ]]; do
+                    if [[ -e $_d/.git || -e $_d/package.json || -e $_d/pyproject.toml || \
+                          -e $_d/go.mod || -e $_d/Cargo.toml || -e $_d/pom.xml || \
+                          -e $_d/build.gradle || -e $_d/composer.json ]]; then
+                        sinif="proje"
+                        break
+                    fi
+                    [[ $_d == "$HOME" ]] && break
+                    _d=${_d%/*}
+                    [[ $_d == "$HOME" || $_d == "$HOME"/* ]] || break
+                done
+                ;;
+        esac
+    fi
+    case $_rel in
+        */.cache/pip/* | */.npm/_cacache/* | */.cargo/registry/* | \
+        */go/pkg/mod/* | */.gradle/caches/* | */.m2/repository/* | \
+        */.local/share/pnpm/store/*)
+            paket=1 ;;
+    esac
+    sinyaller+=$sinif
+    _st=$(stat -c '%Y %X %h' -- "$yol" 2>/dev/null) || _st=""
+    if [[ -n $_st ]]; then
+        read -r _m _a _h <<<"$_st"
+        if [[ $_m =~ ^[0-9]+$ ]]; then
+            gun=$(( (simdi - _m) / 86400 )); (( gun < 0 )) && gun=0
+            sinyaller+=" · yaş ${gun}g"
+        fi
+        if [[ $_a =~ ^[0-9]+$ ]] && (( _a > 0 )); then
+            gun=$(( (simdi - _a) / 86400 )); (( gun < 0 )) && gun=0
+            sinyaller+=" · erişim ${gun}g"
+        fi
+        if [[ $_h =~ ^[0-9]+$ ]] && (( _h > 1 )); then
+            sinyaller+=" · hardlink"
+        fi
+    fi
+    if [[ $kopya =~ ^[0-9]+$ ]] && (( kopya > 1 )); then
+        sinyaller+=" · $kopya $etiket"
+    fi
+    if (( paket == 1 )); then
+        sinyaller+=" · paket izi"
+    fi
+    if [[ $sinif == "önbellek" ]] || (( paket == 1 )); then
+        sinyaller+=" · yeniden indirilebilir olabilir"
+    fi
+    printf '%s' "$sinyaller"
+}
+
 category_filter_note() {
     if [[ -z $CATEGORY_FILTER ]]; then
         return 0
@@ -2296,9 +2368,11 @@ dup_prune() {
         printf '  Aynı içerik: %s, %s kopya [%s]\n' "$(human_bytes "$size")" "$(( ${#rest_list[@]} + 1 ))" "$(category_label "$(file_category "$keep")")"
         for i in "${!all_list[@]}"; do
             if (( i == 0 )); then
-                printf '  %2d) %s (en eski)\n' "$((i + 1))" "${all_list[i]}"
+                printf '  %2d) %s (en eski) (sinyaller: %s)\n' "$((i + 1))" "${all_list[i]}" \
+                    "$(candidate_signals "${all_list[i]}" "${#all_list[@]}")"
             else
-                printf '  %2d) %s\n' "$((i + 1))" "${all_list[i]}"
+                printf '  %2d) %s (sinyaller: %s)\n' "$((i + 1))" "${all_list[i]}" \
+                    "$(candidate_signals "${all_list[i]}" "${#all_list[@]}")"
             fi
         done
 
@@ -2564,9 +2638,14 @@ report_big_files() {
     fi
 
     local i total=0
+    local -A _boyut_say=()
+    for i in "${!paths[@]}"; do
+        _boyut_say["${sizes[i]}"]=$(( ${_boyut_say["${sizes[i]}"]:-0} + 1 ))
+    done
     for i in "${!paths[@]}"; do
         total=$((total + sizes[i]))
-        printf '  %2d) %10s  [%s] %s\n' "$((i + 1))" "$(human_bytes "${sizes[i]}")" "$(category_label "$(file_category "${paths[i]}")")" "${paths[i]}"
+        printf '  %2d) %10s  [%s] %s (sinyaller: %s)\n' "$((i + 1))" "$(human_bytes "${sizes[i]}")" "$(category_label "$(file_category "${paths[i]}")")" "${paths[i]}" \
+            "$(candidate_signals "${paths[i]}" "${_boyut_say["${sizes[i]}"]}" "aynı boyutta aday")"
     done
 
     # Plan modu: listedeki adaylar plana yazılır. dup adımında ele alınan yollar

@@ -125,6 +125,13 @@ Her grupta kopyalar numarayla listelenir; önce tutulacak kopyanın numarası
 doğrulanır; seçim yapılmazsa hiçbir kopya silinmez. `--dry-run` yalnızca
 listeler, `--plan` ise en eski kopyayı tutacak biçimde planı yazar.
 
+`dup`/`big` aday satırları nötr karar bağlamı (`sinyaller:`) taşır: yol sınıfı
+(önbellek/indirme/proje/ev/dış), yaş ve son erişim, kopya ya da aynı boyutta
+aday sayısı, hardlink ve bilinen paket izi; önbellek/paket izi varsa "yeniden
+indirilebilir olabilir" etiketi. Sinyaller silme kuralı değildir — karar yine
+kullanıcınındır; arayüz onay penceresinde de aynı sinyaller yolların yanında
+görünür.
+
 ## Ayarlar
 
 `--ayarlar` temizlik yapmaz; bir uçbirimde ayar ekranını açar ve şunları gösterir:

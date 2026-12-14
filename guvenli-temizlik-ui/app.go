@@ -289,6 +289,8 @@ type PlanPart struct {
 	Count int      `json:"count"`
 	Bytes int64    `json:"bytes"`
 	Paths []string `json:"paths"`
+	// Signals, Paths ile hizalı nötr karar bağlamı (sınıf/yaş/kopya/paket izi).
+	Signals []string `json:"signals"`
 }
 
 // PlanInfo describes a prepared plan. Applying it deletes exactly these files
@@ -1148,6 +1150,8 @@ func readPlan(path string) (PlanInfo, error) {
 	defer f.Close()
 
 	at := make(map[string]int)
+	dupKeepers := make(map[string]int)
+	var listedKeepers [][]string
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -1200,14 +1204,19 @@ func readPlan(path string) (PlanInfo, error) {
 			continue
 		}
 
+		if step == "dup" {
+			dupKeepers[fields[1]]++
+		}
 		i, ok := at[step]
 		if !ok {
 			i = len(info.Steps)
 			at[step] = i
 			info.Steps = append(info.Steps, PlanPart{ID: step})
+			listedKeepers = append(listedKeepers, nil)
 		}
 		if len(info.Steps[i].Paths) < planPathLimit {
 			info.Steps[i].Paths = append(info.Steps[i].Paths, fields[2])
+			listedKeepers[i] = append(listedKeepers[i], fields[1])
 		}
 		info.Steps[i].Count++
 		info.Steps[i].Bytes += size
@@ -1216,6 +1225,15 @@ func readPlan(path string) (PlanInfo, error) {
 	}
 	if err := scanner.Err(); err != nil {
 		return info, fmt.Errorf("plan dosyası okunamadı: %v", err)
+	}
+	for i := range info.Steps {
+		for j, pth := range info.Steps[i].Paths {
+			copies, label := 0, "kopya"
+			if info.Steps[i].ID == "dup" && j < len(listedKeepers[i]) {
+				copies = dupKeepers[listedKeepers[i][j]] + 1 // tutulan kopya dahil grup büyüklüğü
+			}
+			info.Steps[i].Signals = append(info.Steps[i].Signals, candidateSignals(pth, copies, label))
+		}
 	}
 	return info, nil
 }

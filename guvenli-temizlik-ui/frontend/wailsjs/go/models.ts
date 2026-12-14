@@ -360,6 +360,7 @@ export namespace main {
 	    count: number;
 	    bytes: number;
 	    paths: string[];
+	    signals: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new PlanPart(source);
@@ -371,6 +372,7 @@ export namespace main {
 	        this.count = source["count"];
 	        this.bytes = source["bytes"];
 	        this.paths = source["paths"];
+	        this.signals = source["signals"];
 	    }
 	}
 	export class PlanInfo {

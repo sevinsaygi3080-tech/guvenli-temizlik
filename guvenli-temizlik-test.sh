@@ -519,6 +519,32 @@ require_text "$HL_OUT" "Doğrulama: 1/1 yol artık yok" || exit 1
 echo "PASS: dup hardlink inode tekilleştirme (tasarruf şişmez)" >&2
 rm -rf "$HL_HOME"
 
+# Kontrol: big/dup aday satırları nötr risk sinyalleri taşır: yol sınıfı
+# (indirme/proje/ev), yaş/atime, kopya/aynı-boyut sayısı. Karar kullanıcıda;
+# sinyal yalnızca bağlamdır, silme davranışını değiştirmez.
+SIG_HOME="$TEST_HOME/sinyal-home"
+SIG_OUT="$TEST_HOME/sinyal.out"
+SIG_DUP_OUT="$TEST_HOME/sinyal-dup.out"
+mkdir -p "$SIG_HOME/Downloads" "$SIG_HOME/proje" "$SIG_HOME/.config" "$SIG_HOME/.local/state"
+printf '{}' > "$SIG_HOME/proje/package.json"
+head -c 20000 /dev/zero > "$SIG_HOME/Downloads/buyuk.iso"
+head -c 20000 /dev/zero > "$SIG_HOME/proje/video.mp4"
+cp "$SIG_HOME/proje/video.mp4" "$SIG_HOME/proje/kopya.mp4"
+touch -d '10 days ago' "$SIG_HOME/Downloads/buyuk.iso"
+env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$SIG_HOME" TMPDIR="$SIG_HOME" \
+    MIN_FILE_BYTES=4096 bash "$SRC" --dry-run --sadece big >"$SIG_OUT" 2>&1 </dev/null || {
+    echo "FAIL: sinyal big kuru koşusu başarısız oldu" >&2; exit 1; }
+require_text "$SIG_OUT" "indirme · yaş 10g" || exit 1
+require_text "$SIG_OUT" "proje · yaş 0g" || exit 1
+require_text "$SIG_OUT" "3 aynı boyutta aday" || exit 1
+env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$SIG_HOME" TMPDIR="$SIG_HOME" \
+    MIN_FILE_BYTES=4096 bash "$SRC" --dry-run --sadece dup >"$SIG_DUP_OUT" 2>&1 </dev/null || {
+    echo "FAIL: sinyal dup kuru koşusu başarısız oldu" >&2; exit 1; }
+require_text "$SIG_DUP_OUT" "3 kopya" || exit 1
+require_text "$SIG_DUP_OUT" "proje" || exit 1
+echo "PASS: big/dup aday sinyalleri (sınıf/yaş/kopya)" >&2
+rm -rf "$SIG_HOME"
+
 # Kontrol: tüm argüman hataları stderr'e yazılmalı, stdout temiz kalmalı
 # (stdout yönlendirilip ayrıştırılırsa hata mesajı veri sanılmasın).
 ARG_OUT="$TEST_HOME/arg.err.out"
@@ -1979,7 +2005,7 @@ DUP_SELECT_OUT="$REAL_OUT/dup-select.out"
 run_real_mutate "$DUP_SELECT_OUT" "$REAL_HOME/dupselect" dup \
     "Tutulacak kopya numarası" "" $'2\n1,3\n' >/dev/null 2>&1 || true
 kept=$(grep -E '^ +2\) ' "$DUP_SELECT_OUT" 2>/dev/null | awk 'NR == 1' | tr -d '\r' \
-    | sed -E 's/^ +[0-9]+\) //')
+    | sed -E 's/^ +[0-9]+\) //; s/ \(sinyaller: .*\)$//')
 if [[ -z $kept || ! -f $kept ]]; then
     echo "FAIL: seçilen tutulacak kopya korunmadı: '$kept'" >&2
     cat "$DUP_SELECT_OUT" >&2
