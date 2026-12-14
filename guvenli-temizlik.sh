@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.44"
+SCRIPT_VERSION="1.0.45"
 
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.

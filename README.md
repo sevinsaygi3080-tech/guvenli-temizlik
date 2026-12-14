@@ -387,6 +387,9 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
 
 ## Güvenlik
 
+- Tehdit modeli — `THREAT_MODEL.md` ve `SECURITY.md` (güven sınırları, varsayımlar, bildirim kanalı ve süreç).
+- Güven yolu: `SECURITY.md` (bildirim) + `THREAT_MODEL.md` (güven sınırları).
+
 - Tarayıcı profillerine, şifrelere, çerezlere, oturumlara ve tarayıcı verilerine
   dokunmaz; proje dosyaları, konteynere bağlı Docker imajları, volume'lar ve
   sanal ortamlar korunur.
