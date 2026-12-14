@@ -45,6 +45,7 @@ sed -i 's|%h/.local/bin/guvenli-temizlik|/usr/bin/guvenli-temizlik|g' \
 install -m0644 "$root/packaging/guvenli-temizlik.desktop" \
     "$stage/usr/share/applications/"
 install -m0644 "$root/README.md" "$stage/usr/share/doc/guvenli-temizlik/"
+install -m0644 "$root/release-signing.pub" "$stage/usr/share/doc/guvenli-temizlik/"
 # Man sayfası Debian politikası gereği sıkıştırılmış kurulur; -n damga
 # (tarih/dosya adı) eklemez, böylece tekrarlanan derlemeler aynı içeriği verir.
 install -m0644 "$root/man/guvenli-temizlik.1" "$stage/usr/share/man/man1/"

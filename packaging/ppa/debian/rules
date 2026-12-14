@@ -33,7 +33,7 @@ override_dh_auto_install:
 	install -m0644 packaging/guvenli-temizlik.desktop debian/guvenli-temizlik/usr/share/applications/
 	install -m0644 guvenli-temizlik-ui/build/appicon.png debian/guvenli-temizlik/usr/share/pixmaps/guvenli-temizlik.png
 	install -m0644 guvenli-temizlik-ui/build/appicon.png debian/guvenli-temizlik/usr/share/icons/hicolor/1024x1024/apps/guvenli-temizlik.png
-	install -m0644 README.md SECURITY.md THREAT_MODEL.md debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/
+	install -m0644 README.md SECURITY.md THREAT_MODEL.md release-signing.pub debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/
 	install -m0644 systemd/guvenli-temizlik.sudoers debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/
 	install -m0644 systemd/sudoers-profiles/*.sudoers debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/sudoers-profiles/
 	install -m0755 scripts/sudoers-kur.sh debian/guvenli-temizlik/usr/share/doc/guvenli-temizlik/

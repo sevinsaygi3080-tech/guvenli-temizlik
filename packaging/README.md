@@ -27,8 +27,8 @@ man sayfası; sudoers örnekleri ve kaldırma/duman betikleri
 sudo dnf install -y rpm-build golang nodejs npm gcc glibc-devel \
   pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel \
   systemd-rpm-macros desktop-file-utils
-scripts/build-rpm.sh 1.0.52 ./guvenli-temizlik-1.0.52-1.fc42.x86_64.rpm
-sudo dnf install -y ./guvenli-temizlik-1.0.52-1.fc42.x86_64.rpm
+scripts/build-rpm.sh 1.0.53 ./guvenli-temizlik-1.0.53-1.fc42.x86_64.rpm
+sudo dnf install -y ./guvenli-temizlik-1.0.53-1.fc42.x86_64.rpm
 ```
 
 Hızlı deneme için önceden derlenmiş arayüz verilebilir:
@@ -51,7 +51,7 @@ Yayınlamak için (sürdürücüde AUR hesabı ve SSH anahtarı gerekir):
 mkdir -p ~/aur/guvenli-temizlik && cd ~/aur/guvenli-temizlik
 cp /yol/guvenli-temizlik/packaging/aur/PKGBUILD .
 makepkg --printsrcinfo > .SRCINFO
-git init && git add PKGBUILD .SRCINFO && git commit -m "guvenli-temizlik 1.0.52-1"
+git init && git add PKGBUILD .SRCINFO && git commit -m "guvenli-temizlik 1.0.53-1"
 git remote add aur ssh://aur@aur.archlinux.org/guvenli-temizlik.git
 git push aur master
 ```
@@ -69,11 +69,11 @@ sürdürücünün Launchpad hesabı + OpenPGP anahtarıyla yapılır:
 GT_PPA_MAINTAINER="Ad Soyad <eposta@ornek>" \
 GT_PPA_UI_BIN_AMD64=/yol/guvenli-temizlik-ui-amd64 \
 GT_PPA_UI_BIN_ARM64=/yol/guvenli-temizlik-ui-arm64 \
-  scripts/build-ppa-source.sh 1.0.52 noble ./ppa-cikti
+  scripts/build-ppa-source.sh 1.0.53 noble ./ppa-cikti
 # (GT_PPA_UI_BIN_* yoksa depodaki yerel derleme ana mimari için kullanılır.)
 
-debsign ./ppa-cikti/guvenli-temizlik_1.0.52~ppa1_source.changes
-dput ppa:<launchpad-kimligi>/guvenli-temizlik ./ppa-cikti/guvenli-temizlik_1.0.52~ppa1_source.changes
+debsign ./ppa-cikti/guvenli-temizlik_1.0.53~ppa1_source.changes
+dput ppa:<launchpad-kimligi>/guvenli-temizlik ./ppa-cikti/guvenli-temizlik_1.0.53~ppa1_source.changes
 ```
 
 Arayüz ikilisi Launchpad builder'ları ağa erişemediğinden kaynakta

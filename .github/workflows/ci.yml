@@ -30,7 +30,7 @@ jobs:
       - name: Shellcheck (main script)
         run: shellcheck -s bash -S warning guvenli-temizlik.sh install.sh
       - name: Shellcheck (packaging scripts)
-        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh scripts/ci-deb-roundtrip.sh scripts/ci-arm64-smoke.sh scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh scripts/packaging-test.sh scripts/restore-drill-test.sh
+        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh scripts/ci-deb-roundtrip.sh scripts/ci-arm64-smoke.sh scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh scripts/packaging-test.sh scripts/restore-drill-test.sh scripts/release-imza-kur.sh
       - name: Run unit tests
         env:
           GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU: "1"

@@ -1,7 +1,7 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.52" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.53" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
@@ -101,7 +101,7 @@ install -m 0644 guvenli-temizlik-ui/build/appicon.png %{buildroot}%{_datadir}/pi
 install -m 0644 guvenli-temizlik-ui/build/appicon.png \
     %{buildroot}%{_datadir}/icons/hicolor/1024x1024/apps/%{name}.png
 
-install -m 0644 README.md SECURITY.md THREAT_MODEL.md %{buildroot}%{_docdir}/%{name}/
+install -m 0644 README.md SECURITY.md THREAT_MODEL.md release-signing.pub %{buildroot}%{_docdir}/%{name}/
 install -m 0644 systemd/guvenli-temizlik.sudoers %{buildroot}%{_docdir}/%{name}/
 install -m 0644 systemd/sudoers-profiles/*.sudoers %{buildroot}%{_docdir}/%{name}/sudoers-profiles/
 install -m 0755 scripts/sudoers-kur.sh %{buildroot}%{_docdir}/%{name}/sudoers-kur.sh
@@ -132,8 +132,12 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc README.md
 %doc SECURITY.md
 %doc THREAT_MODEL.md
+%doc release-signing.pub
 
 %changelog
+* Mon Dec 14 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.53-1
+- Kalıcı release imza anahtarı, --imza-dogrula ve imzalı --guncelle.
+
 * Mon Dec 14 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.52-1
 - Durum şeması sürüm bekçisi, tanınmayan yapılandırma anahtarı uyarısı ve
   geri alma tatbikatı testi.

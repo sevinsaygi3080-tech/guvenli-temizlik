@@ -2593,6 +2593,81 @@ require_text "$CFG_UNKNOWN_OUT" "Plan şeması desteklenmiyor" || exit 1
 echo "PASS: desteklenmeyen plan şeması uygulanmıyor" >&2
 rm -f "$PLAN_SCHEMA_FILE" "$CFG_UNKNOWN_OUT"
 
+# --- İmza doğrulama + imzalı güncelleme ---------------------------------------
+# Sahte release: test anahtarıyla imzalanmış kaynak arşivi. Doğrulama
+# geçmeden hiçbir şey değişmemeli; geçince betik+dosyalar atomik güncellenmeli.
+if command -v openssl >/dev/null 2>&1 && command -v tar >/dev/null 2>&1; then
+    GT_IMG_TMP=$(mktemp -d)
+    mkdir -p "$GT_IMG_TMP/bin" "$GT_IMG_TMP/assets" "$GT_IMG_TMP/srcroot/guvenli-temizlik-v9.9.9" "$GT_IMG_TMP/ev"
+    cp "$SRC_DIR/guvenli-temizlik.sh" "$GT_IMG_TMP/bin/guvenli-temizlik.sh"
+    cp "$SRC_DIR/guvenli-temizlik-safe-delete.py" "$SRC_DIR/guvenli-temizlik-envanter.py" "$GT_IMG_TMP/bin/"
+    cp "$GT_IMG_TMP/bin/guvenli-temizlik.sh" "$GT_IMG_TMP/srcroot/guvenli-temizlik-v9.9.9/guvenli-temizlik.sh"
+    cp "$GT_IMG_TMP/bin/guvenli-temizlik-safe-delete.py" "$GT_IMG_TMP/bin/guvenli-temizlik-envanter.py" "$GT_IMG_TMP/srcroot/guvenli-temizlik-v9.9.9/"
+    sed -i 's/^SCRIPT_VERSION=".*"/SCRIPT_VERSION="9.9.9"/' "$GT_IMG_TMP/srcroot/guvenli-temizlik-v9.9.9/guvenli-temizlik.sh"
+    tar -czf "$GT_IMG_TMP/assets/guvenli-temizlik-v9.9.9-src.tar.gz" -C "$GT_IMG_TMP/srcroot" guvenli-temizlik-v9.9.9
+    openssl genpkey -algorithm ed25519 -out "$GT_IMG_TMP/test.key" >/dev/null 2>&1
+    openssl pkey -in "$GT_IMG_TMP/test.key" -pubout -out "$GT_IMG_TMP/assets/SHA256SUMS.pub"
+    (cd "$GT_IMG_TMP/assets" && sha256sum guvenli-temizlik-v9.9.9-src.tar.gz > SHA256SUMS \
+        && openssl pkeyutl -sign -inkey "$GT_IMG_TMP/test.key" -rawin -in SHA256SUMS -out SHA256SUMS.sig)
+    python3 - "$GT_IMG_TMP/assets/release.json" <<'PY'
+import json, sys
+names = ["guvenli-temizlik-v9.9.9-src.tar.gz", "SHA256SUMS", "SHA256SUMS.sig", "SHA256SUMS.pub"]
+d = {"tag_name": "v9.9.9", "assets": [
+    {"name": n, "browser_download_url": "https://example.invalid/" + n} for n in names]}
+open(sys.argv[1], "w").write(json.dumps(d))
+PY
+    GT_IMG_OUT=$(mktemp)
+    set +e
+    env HOME="$GT_IMG_TMP/ev" XDG_STATE_HOME="$GT_IMG_TMP/durum" XDG_CONFIG_HOME="$GT_IMG_TMP/ev/.config" \
+        GT_RELEASE_PUBKEY="$GT_IMG_TMP/assets/SHA256SUMS.pub" \
+        GT_GUNCELLE_RELEASE_JSON="$GT_IMG_TMP/assets/release.json" \
+        GT_GUNCELLE_ASSET_DIR="$GT_IMG_TMP/assets" \
+        bash "$GT_IMG_TMP/bin/guvenli-temizlik.sh" --guncelle >"$GT_IMG_OUT" 2>&1
+    GT_IMG_RC=$?
+    set -e
+    if (( GT_IMG_RC != 0 )); then
+        echo "FAIL: imzalı güncelleme reddedildi (rc=$GT_IMG_RC)" >&2; cat "$GT_IMG_OUT" >&2; exit 1
+    fi
+    grep -q '^SCRIPT_VERSION="9.9.9"' "$GT_IMG_TMP/bin/guvenli-temizlik.sh" || {
+        echo "FAIL: güncelleme sonrası sürüm 9.9.9 değil" >&2; exit 1; }
+    find "$GT_IMG_TMP/durum" -name 'guncelle-yedek-*' -type d | grep -q . || {
+        echo "FAIL: güncelleme yedeği oluşmadı" >&2; exit 1; }
+    echo "PASS: imzalı güncelleme doğrulandı, yedek alındı, sürüm güncellendi" >&2
+    # --imza-dogrula (dosyalar aynı dizinde: özetler de denetlenir)
+    env GT_RELEASE_PUBKEY="$GT_IMG_TMP/assets/SHA256SUMS.pub" \
+        bash "$GT_IMG_TMP/bin/guvenli-temizlik.sh" --imza-dogrula "$GT_IMG_TMP/assets/SHA256SUMS" >"$GT_IMG_OUT" 2>&1 || {
+        echo "FAIL: --imza-dogrula başarısız" >&2; cat "$GT_IMG_OUT" >&2; exit 1; }
+    require_text "$GT_IMG_OUT" "İmza geçerli" || exit 1
+    require_text "$GT_IMG_OUT" "Özetler de doğrulandı" || exit 1
+    echo "PASS: --imza-dogrula imza+özetleri doğruluyor" >&2
+    # Kurcalama: arşiv değiştirilirse (özet tutmaz) güncelleme durur, betik aynı kalır.
+    cp "$SRC_DIR/guvenli-temizlik.sh" "$GT_IMG_TMP/bin/guvenli-temizlik.sh"
+    printf 'kurcalama' >> "$GT_IMG_TMP/assets/guvenli-temizlik-v9.9.9-src.tar.gz"
+    set +e
+    env HOME="$GT_IMG_TMP/ev" XDG_STATE_HOME="$GT_IMG_TMP/durum" XDG_CONFIG_HOME="$GT_IMG_TMP/ev/.config" \
+        GT_RELEASE_PUBKEY="$GT_IMG_TMP/assets/SHA256SUMS.pub" \
+        GT_GUNCELLE_RELEASE_JSON="$GT_IMG_TMP/assets/release.json" \
+        GT_GUNCELLE_ASSET_DIR="$GT_IMG_TMP/assets" \
+        bash "$GT_IMG_TMP/bin/guvenli-temizlik.sh" --guncelle >"$GT_IMG_OUT" 2>&1
+    GT_IMG_RC=$?
+    set -e
+    if (( GT_IMG_RC == 0 )); then
+        echo "FAIL: kurcalanmış arşivle güncelleme yapıldı" >&2; exit 1
+    fi
+    if grep -q '^SCRIPT_VERSION="9.9.9"' "$GT_IMG_TMP/bin/guvenli-temizlik.sh"; then
+        echo "FAIL: kurcalama sonrası betik güncellendi" >&2; exit 1
+    fi
+    echo "PASS: kurcalanmış arşiv reddediliyor, betik değişmiyor" >&2
+    # Gömülü açık anahtar ile release-signing.pub aynı olmalı.
+    grep -A 2 'BEGIN PUBLIC KEY' "$SRC" | head -n 3 | sed -e "s/^RELEASE_PUBKEY_PEM='//" -e "s/'$//" > "$GT_IMG_TMP/embedded.pub"
+    cmp -s "$GT_IMG_TMP/embedded.pub" "$SRC_DIR/release-signing.pub" || {
+        echo "FAIL: gömülü RELEASE_PUBKEY_PEM, release-signing.pub ile uyuşmuyor" >&2; exit 1; }
+    echo "PASS: gömülü release açık anahtarı dosyayla senkron" >&2
+    rm -rf "$GT_IMG_TMP" "$GT_IMG_OUT"
+else
+    echo "SKIP: imza/güncelleme testi için openssl+tar gerekli" >&2
+fi
+
 # --- Ayarlar ekranı ---------------------------------------------------------
 # --ayarlar yalnızca ayar/karar geçmişini gösterir ve yapılandırmayı yazar;
 # temizlik yapmaz, TTY ister (etkileşimli modla aynı kapı).

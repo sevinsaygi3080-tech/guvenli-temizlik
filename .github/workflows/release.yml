@@ -142,14 +142,23 @@ jobs:
           cd dist
           sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz > SHA256SUMS
           cat SHA256SUMS
-      - name: Sign checksums (ephemeral ed25519 key)
+      - name: Sign checksums (kalıcı anahtar varsa kalıcı, yoksa uçucu)
+        env:
+          GT_RELEASE_SIGNING_KEY: ${{ secrets.GT_RELEASE_SIGNING_KEY }}
         run: |
           cd dist
-          openssl genpkey -algorithm ed25519 -out release-key.pem
-          openssl pkey -in release-key.pem -pubout -out SHA256SUMS.pub
-          openssl pkeyutl -sign -inkey release-key.pem -rawin -in SHA256SUMS -out SHA256SUMS.sig
+          if [[ -n $GT_RELEASE_SIGNING_KEY ]]; then
+            printf '%s\n' "$GT_RELEASE_SIGNING_KEY" > /tmp/gt-release-key.pem
+            chmod 600 /tmp/gt-release-key.pem
+            echo 'Kalıcı imza anahtarı kullanılıyor (GT_RELEASE_SIGNING_KEY).'
+          else
+            openssl genpkey -algorithm ed25519 -out /tmp/gt-release-key.pem
+            echo 'UYARI: GT_RELEASE_SIGNING_KEY secret tanımlı değil; imzalar uçucu anahtarla atılacak ve kalıcı anahtarla doğrulanamayacak. Kurulum: scripts/release-imza-kur.sh + gh secret set GT_RELEASE_SIGNING_KEY'
+          fi
+          openssl pkey -in /tmp/gt-release-key.pem -pubout -out SHA256SUMS.pub
+          openssl pkeyutl -sign -inkey /tmp/gt-release-key.pem -rawin -in SHA256SUMS -out SHA256SUMS.sig
           openssl pkeyutl -verify -pubin -inkey SHA256SUMS.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
-          rm -f release-key.pem
+          rm -f /tmp/gt-release-key.pem
           ls -la
       - name: Create release
         env:
@@ -166,5 +175,6 @@ jobs:
             dist/SHA256SUMS \
             dist/SHA256SUMS.pub \
             dist/SHA256SUMS.sig \
+            release-signing.pub \
             --title "Güvenli Temizlik ${GITHUB_REF_NAME}" \
             --generate-notes

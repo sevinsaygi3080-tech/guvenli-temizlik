@@ -638,16 +638,25 @@ ikilisini derleyip GitHub Release yayımlar:
 - `guvenli-temizlik-vX.Y.Z-src.tar.gz` — `git archive` ile üretilmiş temiz
   kaynak arşivi (`tar xzf ... && ./install.sh` ile kurulur).
 - `SHA256SUMS` — varlıkların SHA-256 özetleri (`sha256sum -c SHA256SUMS`).
-- `SHA256SUMS.pub` / `SHA256SUMS.sig` — özet dosyasının sürüme özel
-  (uçucu) Ed25519 anahtarıyla imzası. İmza, özetlerin varlıklarla
-  tutarlılığını doğrular; kalıcı imzalayıcı kimliği değildir
-  (gizli anahtar yayınlanmaz, repoda da tutulmaz). Doğrulama:
+- `SHA256SUMS.pub` / `SHA256SUMS.sig` — özet dosyasının Ed25519 imzası.
+  İmza, betiğe gömülü **kalıcı** açık anahtarla doğrulanır
+  (`release-signing.pub` dosyası da Release'e eklenir; gizli anahtar
+  repoda tutulmaz, yalnızca dağıtım secret'ındadır — kurulum:
+  `scripts/release-imza-kur.sh`). Secret tanımlı değilse Release işi
+  uçucu anahtara düşer ve adımda UYARI basılır. Doğrulama:
 
   ```bash
-  openssl pkeyutl -verify -pubin -inkey SHA256SUMS.pub -rawin \
+  guvenli-temizlik --imza-dogrula SHA256SUMS   # imza + özetler (aynı dizinde)
+  # ya da elle:
+  openssl pkeyutl -verify -pubin -inkey release-signing.pub -rawin \
     -in SHA256SUMS -sigfile SHA256SUMS.sig
-  sha256sum -c SHA256SUMS
   ```
+
+- Güncelleme: `guvenli-temizlik --guncelle` en yeni sürümü indirir, imza ve
+  özeti doğrulamadan hiçbir şeyi değiştirmez; yerel kurulumda betik ve
+  yardımcılar atomik güncellenir (eskisi durum dizinine yedeklenir),
+  sistem paketinde apt/dnf kullanılır. `--guncelle-kontrol` yalnızca
+  yeni sürüm var mı diye bakar.
 
 Diğer dağıtımlar için paket tanımları repodadır (`packaging/README.md`):
 Arch için AUR `PKGBUILD`, Ubuntu için Launchpad PPA kaynak paketi

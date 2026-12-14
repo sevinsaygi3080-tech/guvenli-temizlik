@@ -94,6 +94,12 @@ Yalnızca bu boyut ve üzerindeki temizlik adımları sorulur (ör. 100M, 512k,
 .B \-\-cop-kutusu [DİZİN], \-\-cop-kutusu-temizle [DİZİN], \-\-cop-kutusu-durum [DİZİN], \-\-cop-kutusu-bosalt [DİZİN], \-\-geri-al [DİZİN]
 Çöp kutusu oturumlarını listeler, temizler, özetini gösterir, tamamen boşaltır ya da son oturumu geri alır; boşaltma makbuz basar.
 .TP
+.B \-\-imza-dogrula DOSYA [SIG]
+SHA256SUMS dosyasının Ed25519 imzasını betiğe gömülü kalıcı açık anahtarla doğrular (SIG verilmezse DOSYA.sig kullanılır); listedeki dosyalar aynı dizindeyse özetler de denetlenir.
+.TP
+.B \-\-guncelle, \-\-guncelle-kontrol
+En yeni sürümü GitHub Release'ten denetler. \-\-guncelle-kontrol yalnızca yeni sürüm olup olmadığını söyler; \-\-guncelle imza ve özet doğrulaması geçerse kurar (yerel kurulumda betik ve yardımcılar atomik değiştirilir, eskisi durum dizinine yedeklenir; sistem paketinde apt/dnf kullanılır). Doğrulama geçmeden hiçbir şey değiştirilmez.
+.TP
 .B \-\-devam, \-\-devam-sifirla
 Kesintiye uğrayan planı kaldığı yerden sürdürür ya da devam durumunu sıfırlar.
 .TP

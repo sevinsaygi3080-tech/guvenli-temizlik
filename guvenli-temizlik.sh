@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.52"
+SCRIPT_VERSION="1.0.53"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
 # keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN), işlem günlüğü
@@ -12,6 +12,21 @@ SCRIPT_VERSION="1.0.52"
 # Biçim değişikliğinde: burayı ve guvenli-temizlik-envanter.py SCHEMA_VERSION'ı
 # birlikte artır; eski sürüm okunmaya devam eder (göç = yeni başlıkla yazım).
 STATE_SCHEMA_VERSION=1
+
+# Kalıcı release imza anahtarı (AÇIK anahtar — güvenle gömülür; gizli anahtar
+# repoda tutulmaz, yalnızca dağıtım secret'ında: GT_RELEASE_SIGNING_KEY).
+# Parmak izi (SPKI DER sha256): b2db14bb46d5fb599b68c69205a0c7221d814736da3399c2df539248b20b36bd
+# Aynı anahtar release-signing.pub dosyasında da durur; sapma testlerde kilitlidir.
+# Anahtar değiştirilirse: scripts/release-imza-kur.sh çalıştır, gömülü kopyayı
+# ve dosyayı birlikte güncelle, eski anahtarı bir sürüm daha birlikte taşı.
+RELEASE_PUBKEY_PEM='-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAwVeJ0dVzz/bAPmGXyz/tQMDaBqfXDqldFUGVkJsWvBE=
+-----END PUBLIC KEY-----'
+GT_REPO="${GT_GUNCELLE_REPO:-sevinsaygi3080-tech/guvenli-temizlik}"
+GUNCELLE_MODE=0
+GUNCELLE_KONTROL=0
+IMZA_DOGRULA_FILE=""
+IMZA_DOGRULA_SIG=""
 
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
@@ -408,6 +423,9 @@ usage() {
         echo "  --cop-kutusu-temizle [D] [GÜN]  çöp kutusundaki GÜN'den (varsayılan: yapılandırma) eski oturumları temizler"
         echo "  --cop-kutusu-durum [D]  çöp kutusu özeti: toplam boyut, oturum sayısı, en eski oturum, sonraki otomatik budama"
         echo "  --cop-kutusu-bosalt [D]  çöp kutusundaki TÜM oturumları onayıyla kalıcı siler (makbuz basar)"
+        echo "  --imza-dogrula DOSYA [SIG]  SHA256SUMS imzasını gömülü kalıcı açık anahtarla doğrular (SIG yoksa DOSYA.sig)"
+        echo "  --guncelle        en yeni sürümü indirir, imzayı+özeti doğrular, yalnızca doğrulama geçerse kurar (yerel kurulumda betik+yardımcılar; sistem paketinde apt/dnf)"
+        echo "  --guncelle-kontrol  yalnızca yeni sürüm var mı diye bakar; hiçbir şey indirmez/kurmaz"
         echo "  --version, --surum  sürümü gösterir"
         echo "  --help, --yardim  bu metni gösterir"
         echo "  Etkileşimli mod onayları stdin'den okur; bir uçbirim (TTY) ister."
@@ -554,6 +572,26 @@ parse_args() {
                 printf 'guvenli-temizlik %s\n' "$SCRIPT_VERSION"
                 exit 0
                 ;;
+            --imza-dogrula)
+                if (( $# < 2 )); then
+                    echo "--imza-dogrula için SHA256SUMS dosyası gerekli." >&2
+                    usage
+                    exit 1
+                fi
+                IMZA_DOGRULA_FILE=$2
+                shift
+                if (( $# > 1 )) && [[ $2 != --* ]]; then
+                    IMZA_DOGRULA_SIG=$2
+                    shift
+                fi
+                ;;
+            --guncelle)
+                GUNCELLE_MODE=1
+                ;;
+            --guncelle-kontrol)
+                GUNCELLE_MODE=1
+                GUNCELLE_KONTROL=1
+                ;;
             --help | --yardim)
                 usage 1
                 exit 0
@@ -650,6 +688,14 @@ if (( VALIDATE_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -e
 fi
 if (( RESUME_FLAG == 1 || RESET_RESUME == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $ENVANTER_MODE -eq 1 ]]; then
     echo "--devam/--devam-sifirla diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
+if (( GUNCELLE_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_STATUS_MODE -eq 1 || $TRASH_EMPTY_MODE -eq 1 || $KESIF_MODE -eq 1 || $ENVANTER_MODE -eq 1 || $PAKET_MODE -eq 1 || $PAKET_KALDIR_MODE -eq 1 || $UYGULAMA_KALDIR_MODE -eq 1 || $KURULUM_MODE -eq 1 || -n $IMZA_DOGRULA_FILE ]]; then
+    echo "--guncelle diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
+if [[ -n $IMZA_DOGRULA_FILE ]] && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESTORE_MODE -eq 1 || $TRASH_MODE -eq 1 || $KESIF_MODE -eq 1 || $ENVANTER_MODE -eq 1 || $KURULUM_MODE -eq 1 ]]; then
+    echo "--imza-dogrula diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
 if (( RESTORE_MODE == 1 )) && [[ -n $PLAN_FILE || -n $APPLY_FILE || $DRY_RUN -eq 1 || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 ]]; then
@@ -788,7 +834,7 @@ unset _xdg_var
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
 # verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez. --evet de onay
 # sormaz ama yalnızca arayüzün ayarladığı GUVENLI_TEMIZLIK_UI=1 ile kabul edilir.
-if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $TRASH_STATUS_MODE -eq 0 && $ISLEM_GUNLUGU_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && $PAKET_MODE -eq 0 && $PAKET_KALDIR_MODE -eq 0 && $UYGULAMA_KALDIR_MODE -eq 0 && $KURULUM_MODE -eq 0 && ! -t 0 ]]; then
+if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $TRASH_STATUS_MODE -eq 0 && $ISLEM_GUNLUGU_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && $PAKET_MODE -eq 0 && $PAKET_KALDIR_MODE -eq 0 && $UYGULAMA_KALDIR_MODE -eq 0 && $KURULUM_MODE -eq 0 && $GUNCELLE_MODE -eq 0 && -z $IMZA_DOGRULA_FILE && ! -t 0 ]]; then
     echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
     echo "Etkileşimsiz kullanım için --dry-run, --plan, --apply, --kesif ya da --envanter kullan." >&2
     exit 1
@@ -5525,8 +5571,240 @@ kesif_report() {
     return 0
 }
 
+# --- Release imza doğrulama ve güncelleme ------------------------------------
+# İmza: SHA256SUMS, gömülü kalıcı açık anahtarla (RELEASE_PUBKEY_PEM)
+# doğrulanır. Uçucu anahtarla imzalanmış eski sürümler bu anahtarla
+# doğrulanamaz — bilerek: güven zinciri tek kimlikte tutulur.
+# GT_RELEASE_PUBKEY ortam değişkeni başka bir açık anahtar dosyası gösterir
+# (testlerde ve anahtar değişimi geçişinde kullanılır).
+release_pubkey_write() {
+    # $1: yazılacak yol
+    if [[ -n ${GT_RELEASE_PUBKEY:-} ]]; then
+        [[ -r $GT_RELEASE_PUBKEY ]] || return 1
+        cp -- "$GT_RELEASE_PUBKEY" "$1"
+    else
+        printf '%s\n' "$RELEASE_PUBKEY_PEM" >"$1"
+    fi
+}
+
+release_pubkey_fingerprint() {
+    # $1: pubkey dosyası → SPKI DER sha256 (varsa)
+    openssl pkey -pubin -in "$1" -outform DER 2>/dev/null | sha256sum 2>/dev/null | awk '{print $1}'
+}
+
+# SHA256SUMS + imzasını doğrular. 0 = imza geçerli.
+verify_sha256sums_signature() {
+    local sums=$1 sig=$2 pub tmpdir rc
+    [[ -r $sums ]] || { echo "SHA256SUMS okunamıyor: $sums" >&2; return 1; }
+    [[ -r $sig ]] || { echo "İmza dosyası okunamıyor: $sig" >&2; return 1; }
+    command -v openssl >/dev/null 2>&1 || { echo "openssl bulunamadı; imza doğrulanamıyor." >&2; return 1; }
+    tmpdir=$(mktemp -d) || return 1
+    pub="$tmpdir/release.pub"
+    release_pubkey_write "$pub" || { echo "Açık anahtar yazılamadı." >&2; rm -rf -- "$tmpdir"; return 1; }
+    if openssl pkeyutl -verify -pubin -inkey "$pub" -rawin -in "$sums" -sigfile "$sig" >/dev/null 2>&1; then
+        rc=0
+        echo "İmza geçerli (anahtar parmak izi: $(release_pubkey_fingerprint "$pub"))."
+    else
+        rc=1
+        echo "İmza GEÇERSİZ: $sums (sig: $sig)" >&2
+    fi
+    rm -rf -- "$tmpdir"
+    return $rc
+}
+
+imza_dogrula_calistir() {
+    local sums=$IMZA_DOGRULA_FILE sig=${IMZA_DOGRULA_SIG:-}
+    [[ -n $sig ]] || sig="${sums}.sig"
+    verify_sha256sums_signature "$sums" "$sig" || return 1
+    # İmza geçerliyse listelenen dosyalar da denetlenir (aynı dizindeyseler).
+    local dir eksik=0 dosya
+    dir=$(dirname -- "$sums")
+    while IFS= read -r dosya; do
+        [[ -n $dosya ]] || continue
+        if [[ ! -f $dir/$dosya ]]; then
+            eksik=$((eksik + 1))
+        fi
+    done < <(awk 'NF >= 2 {print $2}' "$sums" | sed 's/^\*//')
+    if (( eksik == 0 )); then
+        if (cd -- "$dir" && sha256sum -c -- "$sums" >/dev/null 2>&1); then
+            echo "Özetler de doğrulandı: listedeki tüm dosyalar SHA256SUMS ile eşleşiyor."
+        else
+            echo "Özet denetimi BAŞARISIZ: listedeki bir dosya değişmiş görünüyor." >&2
+            return 1
+        fi
+    else
+        echo "BILGI: özetlerin $eksik dosyası bu dizinde yok; yalnızca imza doğrulandı. Dosyaları aynı dizine indirip tekrar koşun."
+    fi
+    return 0
+}
+
+# İndirilecek dosya: GT_GUNCELLE_ASSET_DIR varsa oradan kopyalanır (testler),
+# yoksa curl (yoksa wget) ile indirilir.
+guncelle_fetch() {
+    local url=$1 dest=$2 name=$3
+    if [[ -n ${GT_GUNCELLE_ASSET_DIR:-} ]]; then
+        cp -- "$GT_GUNCELLE_ASSET_DIR/$name" "$dest"
+        return
+    fi
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 2 -o "$dest" "$url"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -O "$dest" "$url"
+    else
+        echo "curl ya da wget bulunamadı; güncelleme indirilemiyor." >&2
+        return 1
+    fi
+}
+
+guncelle_calistir() {
+    command -v python3 >/dev/null 2>&1 || { echo "python3 bulunamadı; güncelleme denetlenemiyor." >&2; return 1; }
+    command -v openssl >/dev/null 2>&1 || { echo "openssl bulunamadı; imza doğrulanamıyor (güncelleme yapılmaz)." >&2; return 1; }
+    command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum bulunamadı; özet doğrulanamıyor." >&2; return 1; }
+    local tmpdir release_json tag ver
+    tmpdir=$(mktemp -d) || return 1
+    release_json="$tmpdir/release.json"
+    if [[ -n ${GT_GUNCELLE_RELEASE_JSON:-} ]]; then
+        cp -- "$GT_GUNCELLE_RELEASE_JSON" "$release_json" || { rm -rf -- "$tmpdir"; return 1; }
+    else
+        local api="https://api.github.com/repos/${GT_REPO}/releases/latest"
+        if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --retry 2 -H 'Accept: application/vnd.github+json' -o "$release_json" "$api" \
+                || { echo "Sürüm bilgisi alınamadı: $api" >&2; rm -rf -- "$tmpdir"; return 1; }
+        elif command -v wget >/dev/null 2>&1; then
+            wget -q -O "$release_json" "$api" || { echo "Sürüm bilgisi alınamadı: $api" >&2; rm -rf -- "$tmpdir"; return 1; }
+        else
+            echo "curl ya da wget bulunamadı; güncelleme denetlenemiyor." >&2; rm -rf -- "$tmpdir"; return 1
+        fi
+    fi
+    tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("tag_name",""))' "$release_json" 2>/dev/null)
+    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Geçersiz sürüm etiketi: ${tag:-yok}" >&2; rm -rf -- "$tmpdir"; return 1; }
+    ver=${tag#v}
+    local en_yeni
+    en_yeni=$(printf '%s\n%s\n' "$SCRIPT_VERSION" "$ver" | LC_ALL=C sort -V | tail -n 1)
+    if [[ $en_yeni != "$ver" || $ver == "$SCRIPT_VERSION" ]]; then
+        echo "Güncel sürüm kullanılıyor ($SCRIPT_VERSION); en yeni sürüm: $tag."
+        rm -rf -- "$tmpdir"
+        return 0
+    fi
+    echo "Yeni sürüm var: $SCRIPT_VERSION -> $tag"
+    if (( GUNCELLE_KONTROL == 1 )); then
+        echo "--guncelle-kontrol: indirme/kurma yapılmadı. Kurmak için: $0 --guncelle"
+        rm -rf -- "$tmpdir"
+        return 0
+    fi
+    # Varlık adı kurulum düzenine göre seçilir.
+    local asset_name="" sistem_paketi=0
+    case $SCRIPT_DIR in
+        */lib/guvenli-temizlik) sistem_paketi=1 ;;
+    esac
+    if (( sistem_paketi )); then
+        if command -v dpkg >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+            local deb_arch
+            deb_arch=$(dpkg --print-architecture 2>/dev/null || uname -m)
+            [[ $deb_arch == arm64 ]] || deb_arch=amd64
+            asset_name="guvenli-temizlik_${ver}_${deb_arch}.deb"
+        elif command -v rpm >/dev/null 2>&1; then
+            asset_name="guvenli-temizlik-${tag}-1.fc42.$(uname -m).rpm"
+        else
+            echo "Sistem paketi düzeni algılandı ama apt/dnf bulunamadı; indirme yapılmadı." >&2
+            rm -rf -- "$tmpdir"; return 1
+        fi
+    else
+        asset_name="guvenli-temizlik-${tag}-src.tar.gz"
+    fi
+    local fname furl
+    for fname in SHA256SUMS SHA256SUMS.sig SHA256SUMS.pub "$asset_name"; do
+        furl=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(next((a.get("browser_download_url","") for a in d.get("assets",[]) if a.get("name")==sys.argv[2]), ""))' "$release_json" "$fname")
+        if [[ -z ${GT_GUNCELLE_ASSET_DIR:-} && -z $furl ]]; then
+            echo "Varlık sürümde yok: $fname" >&2; rm -rf -- "$tmpdir"; return 1
+        fi
+        guncelle_fetch "$furl" "$tmpdir/$fname" "$fname" || { echo "İndirilemedi: $fname" >&2; rm -rf -- "$tmpdir"; return 1; }
+    done
+    if [[ -f $tmpdir/SHA256SUMS.pub ]]; then
+        local gomulu indirilen
+        gomulu=$(mktemp); release_pubkey_write "$gomulu" || gomulu=""
+        indirilen=$(release_pubkey_fingerprint "$tmpdir/SHA256SUMS.pub")
+        if [[ -n $gomulu && $(release_pubkey_fingerprint "$gomulu") != "$indirilen" ]]; then
+            echo "İndirilen açık anahtar gömülü anahtarla uyuşmuyor; güncelleme durduruldu." >&2
+            rm -f -- "$gomulu"; rm -rf -- "$tmpdir"; return 1
+        fi
+        [[ -n $gomulu ]] && rm -f -- "$gomulu"
+    fi
+    verify_sha256sums_signature "$tmpdir/SHA256SUMS" "$tmpdir/SHA256SUMS.sig" \
+        || { echo "İmza doğrulanamadı; hiçbir şey değiştirilmedi." >&2; rm -rf -- "$tmpdir"; return 1; }
+    # Yalnızca kurulacak varlığın özeti denetlenir.
+    if ! awk -v a="$asset_name" '$2 == a || $2 == "*" a {print}' "$tmpdir/SHA256SUMS" | grep -q .; then
+        echo "Özet satırı yok: $asset_name" >&2; rm -rf -- "$tmpdir"; return 1
+    fi
+    awk -v a="$asset_name" '$2 == a || $2 == "*" a {print}' "$tmpdir/SHA256SUMS" > "$tmpdir/beklenen.txt"
+    if ! (cd -- "$tmpdir" && sha256sum -c -- beklenen.txt >/dev/null 2>&1); then
+        echo "Özet uyuşmuyor: $asset_name değiştirilmiş görünüyor; güncelleme durduruldu." >&2
+        rm -rf -- "$tmpdir"; return 1
+    fi
+    echo "İmza ve özet doğrulandı."
+    if (( sistem_paketi )); then
+        local rc=0
+        if [[ $asset_name == *.deb ]]; then
+            if (( EUID != 0 )) && command -v sudo >/dev/null 2>&1; then
+                sudo apt-get install -y -- "$tmpdir/$asset_name" || rc=1
+            elif (( EUID == 0 )); then
+                apt-get install -y -- "$tmpdir/$asset_name" || rc=1
+            else
+                echo "Sistem paketi güncellemesi yönetici yetkisi gerektiriyor (sudo yok)." >&2; rc=1
+            fi
+        else
+            if (( EUID != 0 )) && command -v sudo >/dev/null 2>&1; then
+                sudo dnf install -y -- "$tmpdir/$asset_name" || rc=1
+            elif (( EUID == 0 )); then
+                dnf install -y -- "$tmpdir/$asset_name" || rc=1
+            else
+                echo "Sistem paketi güncellemesi yönetici yetkisi gerektiriyor (sudo yok)." >&2; rc=1
+            fi
+        fi
+        rm -rf -- "$tmpdir"
+        if (( rc == 0 )); then echo "Güncelleme tamamlandı: $tag (paket yöneticisiyle kuruldu)."; fi
+        return $rc
+    fi
+    # Yerel kurulum: kaynak arşivinden betik + yardımcılar, önce yedek, sonra atomik değişim.
+    local acma="$tmpdir/ac"
+    mkdir -p -- "$acma" || { rm -rf -- "$tmpdir"; return 1; }
+    tar -xzf "$tmpdir/$asset_name" -C "$acma" >/dev/null 2>&1 \
+        || { echo "Kaynak arşivi açılamadı: $asset_name" >&2; rm -rf -- "$tmpdir"; return 1; }
+    local kaynak="$acma/guvenli-temizlik-${tag}"
+    local f
+    for f in guvenli-temizlik.sh guvenli-temizlik-safe-delete.py guvenli-temizlik-envanter.py; do
+        [[ -f $kaynak/$f ]] || { echo "Arşivde eksik: $f" >&2; rm -rf -- "$tmpdir"; return 1; }
+    done
+    local yedek
+    yedek="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/guncelle-yedek-$(date '+%Y%m%d-%H%M%S')"
+    mkdir -p -- "$yedek" || { rm -rf -- "$tmpdir"; return 1; }
+    for f in guvenli-temizlik.sh guvenli-temizlik-safe-delete.py guvenli-temizlik-envanter.py; do
+        [[ -f $SCRIPT_DIR/$f ]] && cp -a -- "$SCRIPT_DIR/$f" "$yedek/$f"
+    done
+    for f in guvenli-temizlik.sh guvenli-temizlik-safe-delete.py guvenli-temizlik-envanter.py; do
+        local gecici_new="$SCRIPT_DIR/.gt-guncelle-$$.tmp"
+        cp -- "$kaynak/$f" "$gecici_new" && mv -f -- "$gecici_new" "$SCRIPT_DIR/$f" \
+            || { echo "Kurulum başarısız: $f (yedek: $yedek)" >&2; rm -rf -- "$tmpdir"; return 1; }
+    done
+    chmod +x -- "$SCRIPT_DIR/guvenli-temizlik.sh" 2>/dev/null || true
+    rm -rf -- "$tmpdir"
+    echo "Güncelleme tamamlandı: $SCRIPT_VERSION -> $tag"
+    echo "Eski dosyalar yedeklendi: $yedek"
+    echo "Not: arayüz ikilisi (guvenli-temizlik-ui) bu komutla güncellenmez; Release'teki ikiliyi indirin ya da --kurulum yolunu kullanın."
+    return 0
+}
+
 # --- Çalıştırma ------------------------------------------------------------
 check_dependencies
+if [[ -n $IMZA_DOGRULA_FILE ]]; then
+    imza_dogrula_calistir
+    exit $?
+fi
+if (( GUNCELLE_MODE == 1 )); then
+    guncelle_calistir
+    exit $?
+fi
+
 
 # Çöp kutusu dizini varsayılanı (yalnızca mod etkinse anlamlı).
 if (( TRASH_MODE == 1 )) && [[ -z ${TRASH_DIR:-} ]]; then

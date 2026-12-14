@@ -63,6 +63,7 @@ mkdir -p "$stage" "$work/SOURCES" "$work/SPECS" "$work/RPMS" "$work/SRPMS"
 # (build/appicon.png) korunur, yalnız build/bin dışarıda bırakılır.
 for f in guvenli-temizlik.sh install.sh guvenli-temizlik-safe-delete.py \
          guvenli-temizlik-envanter.py README.md SECURITY.md THREAT_MODEL.md \
+         release-signing.pub \
          config-schema.tsv; do
     install -m 0644 "$root/$f" "$stage/$f"
 done
