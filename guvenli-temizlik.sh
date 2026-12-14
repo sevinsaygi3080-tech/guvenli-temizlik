@@ -97,6 +97,46 @@ STEP_TABLE=(
     "big:Büyük dosyalar"
 )
 
+# Silme semantiği matrisi — TEK KAYNAK (adım -> semantik anahtarı).
+# Anahtarlar Go StepInfo.Semantics sabitleri, README/man matrisi ve arayüz
+# SEMANTICS_LABELS ile aynıdır; sapma guvenli-temizlik-test.sh ile kilitlidir.
+#   yeniden-indirilebilir / gerçek-silme / komut-kaldırma = gerçek silme (kalıcı;
+#       çöp kutusu kullanılmaz, içerik yeniden indirilir/üretilir ya da eski log/
+#       süresi dolmuş geçici gibi geri getirilemez)
+#   kullanıcı-dosya (dup/big) = varsayılan KALICI silme; bilinçli onay ister,
+#       geri indirilemez. --cop-kutusu açıksa geçici karantina uygulanır.
+#   asla dokunma (bu tabloda adım yok): korunan yollar (sistem dizinleri,
+#       yapılandırma/durum dizinleri, dışlanan yollar) envanterde ölçülür ama
+#       hiçbir adım silmez; keşif/envanter/paket listeleme salt okunurdur.
+SEMANTICS_TABLE=(
+    "apt:yeniden-indirilebilir"
+    "journal:gerçek-silme"
+    "tmpfiles:gerçek-silme"
+    "npm:yeniden-indirilebilir"
+    "docker:komut-kaldırma"
+    "pip:yeniden-indirilebilir"
+    "pycache:yeniden-indirilebilir"
+    "dup:kullanıcı-dosya"
+    "big:kullanıcı-dosya"
+)
+
+step_semantics() {
+    local entry
+    for entry in "${SEMANTICS_TABLE[@]}"; do
+        [[ ${entry%%:*} == "$1" ]] && { printf '%s' "${entry#*:}"; return 0; }
+    done
+    return 1
+}
+
+# dup/big için bilinçli onay notu: varsayılan kalıcı silme, çöp açıksa karantina.
+print_semantics_note_user_file() {
+    if (( TRASH_MODE == 1 )); then
+        echo "  Semantik: kullanıcı dosyası — seçilenler çöp kutusuna geçici karantinaya alınır; kalıcı silme yalnızca çöp boşaltmayla olur."
+    else
+        echo "  Semantik: kullanıcı dosyası — varsayılan KALICI silme; geri indirilemez, geri alınamaz. Karantina için --cop-kutusu DİZİN ile çalıştırın."
+    fi
+}
+
 CATEGORY_TABLE=(
     "belgeler:Belgeler"
     "gorseller:Görseller"
@@ -2329,7 +2369,7 @@ dup_prune() {
     fi
 
     local size keep rest path potential=0 deleted_here=0
-    local groups_seen=0 groups_pruned=0 files_deleted=0 delete_failed=0 candidate snapshot
+    local groups_seen=0 groups_pruned=0 files_deleted=0 delete_failed=0 candidate snapshot sem_displayed=0
     local snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links i
     local -a rest_list=() deletable=() rest_snapshots=() deletable_snapshots=() pruned_paths=()
     local -a all_list=() all_snapshots=() targets=() target_snapshots=() delete_tokens=()
@@ -2422,6 +2462,10 @@ dup_prune() {
 
         # Etkileşimli mod: tutulacak kopya ve silinecekler numarayla seçilir.
         # Seçim yapılmazsa (Enter/Enter) hiçbir şey silinmez.
+        if (( sem_displayed == 0 )); then
+            print_semantics_note_user_file
+            sem_displayed=1
+        fi
         printf '  Tutulacak kopya numarası (Enter = 1): '
         keeper_answer=""
         IFS= read -r keeper_answer || keeper_answer=""
@@ -2704,6 +2748,7 @@ report_big_files() {
         return 0
     fi
 
+    print_semantics_note_user_file
     local answer="" token idx
     local -a selected=() tokens=()
     local -A picked=()
@@ -3449,6 +3494,15 @@ clean_step() {
     echo "======================================"
     echo "$name"
     echo "======================================"
+    local _sem_id="" _sem=""
+    _sem_id=$(step_id_for_label "$name" 2>/dev/null || true)
+    if [[ -n $_sem_id ]]; then
+        _sem=$(step_semantics "$_sem_id" 2>/dev/null || true)
+    fi
+    if [[ -n $_sem ]]; then
+        printf '  Semantik: %s
+' "$_sem"
+    fi
 
     # Boyut biliniyorsa karar ondan verilir: temizlenecek bir şey yoksa boş yere
     # sorulmaz. Ölçülemediyse (boş çıktı) sormak doğrudur.

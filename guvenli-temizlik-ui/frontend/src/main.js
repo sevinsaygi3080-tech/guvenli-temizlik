@@ -246,6 +246,11 @@ const SEMANTICS_LABELS = {
   'gerçek-silme': 'GERÇEK SİLME',
   'komut-kaldırma': 'KOMUTLA KALDIRMA',
   'kullanıcı-dosya': 'KULLANICI DOSYASI',
+  'asla-dokunulmaz': 'ASLA DOKUNULMAZ',
+};
+const SEMANTICS_TITLES = {
+  'kullanıcı-dosya': 'Varsayılan kalıcı silme (geri indirilemez); çöp kutusu açıksa geçici karantina uygulanır.',
+  'asla-dokunulmaz': 'Korunan yollar ölçülür ama silinmez.',
 };
 
 function renderSteps() {
@@ -255,7 +260,7 @@ function renderSteps() {
         <input type="checkbox" class="step-cb" value="${escapeHTML(s.id)}" checked>
         <span class="step-name">${escapeHTML(s.id)}</span>
         <span class="tag ${isPlanStepId(s.id) ? 'file' : 'sys'}">${isPlanStepId(s.id) ? 'PLAN İLE' : 'SİSTEM'}</span>
-        ${SEMANTICS_LABELS[s.semantics] ? `<span class="tag sem">${SEMANTICS_LABELS[s.semantics]}</span>` : ''}
+        ${SEMANTICS_LABELS[s.semantics] ? `<span class="tag sem"${SEMANTICS_TITLES[s.semantics] ? ` title="${escapeHTML(SEMANTICS_TITLES[s.semantics])}"` : ''}>${SEMANTICS_LABELS[s.semantics]}</span>` : ''}
       </span>
       <span class="step-desc">${escapeHTML(s.label)}</span>
     </label>

@@ -19,7 +19,12 @@ Gerçek silme; geri getirilemez (eski sistem günlükleri, süresi dolmuş geçi
 Komutla kaldırma; imaj ve paket yeniden çekilebilir ya da kurulabilir, yerel imajlar geri getirilemez.
 .TP
 .B dup, big
-Onaylı silme; çöp kutusu açıksa geri alınabilir, kapalıysa geri getirilemez.
+Onaylı KALICI silme (varsayılan); geri indirilemez. Çöp kutusu açıksa dosya
+geçici karantinaya alınır; kalıcı silme ancak çöp boşaltmayla olur.
+.TP
+.B korunan yollar
+Asla dokunma; sistem dizinleri, yapılandırma/durum dizinleri ve dışlanan
+yollar envanterde ölçülür ama hiçbir adım silmez.
 .TP
 .B \-\-kesif, \-\-envanter, \-\-paketler
 Salt okunur; hiçbir şey silinmez.

@@ -819,6 +819,54 @@ for step_id in apt journal tmpfiles npm docker pip pycache dup big; do
 done
 require_text "$MAN_PAGE" "Silme semantiği" || exit 1
 require_text "$MAN_PAGE" "Salt okunur; hiçbir şey silinmez" || exit 1
+# Matris kilidi: bash SEMANTICS_TABLE (tek kaynak), Go StepInfo sabitleri,
+# README satır anahtar sözcükleri ve man metni aynı haritayı taşımalı.
+require_text "$TEST_HOME/semantics-readme.txt" "geçici karantina" || exit 1
+require_text "$TEST_HOME/semantics-readme.txt" "Asla dokunma" || exit 1
+require_text "$TEST_HOME/semantics-readme.txt" "KALICI" || exit 1
+require_text "$MAN_PAGE" "Asla dokunma" || exit 1
+require_text "$MAN_PAGE" "geçici karantina" || exit 1
+sed -n '/^SEMANTICS_TABLE=(/,/^)/p' "$SRC_DIR/guvenli-temizlik.sh" > "$TEST_HOME/semantics-bash.txt"
+sem_expected() {
+    case "$1" in
+        apt|npm|pip|pycache) echo "yeniden-indirilebilir" ;;
+        journal|tmpfiles) echo "gerçek-silme" ;;
+        docker) echo "komut-kaldırma" ;;
+        dup|big) echo "kullanıcı-dosya" ;;
+        *) echo "" ;;
+    esac
+}
+sem_go_key() {
+    # Go sabit adı -> anahtar (app.go const tanımlarından)
+    local cname="$1" val=""
+    val=$(LC_ALL=C grep -oE "Semantics${cname} = \"[^\"]+\"" "$SRC_DIR/guvenli-temizlik-ui/app.go" | \
+        sed -E 's/.*"([^"]+)"/\1/')
+    printf '%s' "$val"
+}
+for step_id in apt journal tmpfiles npm docker pip pycache dup big; do
+    want=$(sem_expected "$step_id")
+    if ! grep -Fq "\"$step_id:$want\"" "$TEST_HOME/semantics-bash.txt"; then
+        echo "FAIL: bash SEMANTICS_TABLE sapıyor: $step_id -> $want" >&2
+        exit 1
+    fi
+    # LC_ALL=C: tr_TR collation'da [A-Za-z] 'i'yi kaçırır (SemanticsUserFile).
+    go_const=$(LC_ALL=C grep -oE "\{ID: \"$step_id\", Label: \"[^\"]*\", Semantics: Semantics[A-Za-z]+\}" \
+        "$SRC_DIR/guvenli-temizlik-ui/app.go" | LC_ALL=C grep -oE 'Semantics[A-Za-z]+' | head -1)
+    go_key=$(sem_go_key "${go_const#Semantics}")
+    if [[ $go_key != "$want" ]]; then
+        echo "FAIL: Go adım semantiği sapıyor: $step_id bash=$want go=$go_key" >&2
+        exit 1
+    fi
+done
+# README satır anahtar sözcükleri (adım bazında anlam kilidi).
+sem_readme_row() { grep -F "| \`$1\`" "$TEST_HOME/semantics-readme.txt" | head -1; }
+[[ $(sem_readme_row apt) == *"Yeniden indirilir"* ]] || { echo "FAIL: README apt satırı" >&2; exit 1; }
+[[ $(sem_readme_row journal) == *"Geri getirilemez"* ]] || { echo "FAIL: README journal satırı" >&2; exit 1; }
+[[ $(sem_readme_row docker) == *"Komutla kaldırma"* ]] || { echo "FAIL: README docker satırı" >&2; exit 1; }
+if ! grep -Fq "| \`dup\`, \`big\` | Onaylı KALICI silme" "$TEST_HOME/semantics-readme.txt"; then
+    echo "FAIL: README dup/big satırı KALICI vurgusunu taşımıyor" >&2
+    exit 1
+fi
 echo "PASS: silme semantiği matrisi README/man senkronu" >&2
 
 # Kontrol: betik sembolik bağlantı üzerinden (.deb düzeni:

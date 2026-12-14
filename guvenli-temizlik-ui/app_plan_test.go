@@ -391,6 +391,9 @@ func TestStepsAndCategoriesSanity(t *testing.T) {
 		default:
 			t.Errorf("adımın semantiği tanımsız: %+v", s)
 		}
+		if s.Semantics == SemanticsNeverTouch {
+			t.Errorf("asla-dokunulmaz bir adım seçilebilir olamaz: %+v", s)
+		}
 		if (s.ID == "dup" || s.ID == "big") && s.Semantics != SemanticsUserFile {
 			t.Errorf("dup/big kullanıcı dosyası semantiğinde olmalı: %+v", s)
 		}

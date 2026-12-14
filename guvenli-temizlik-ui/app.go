@@ -150,8 +150,14 @@ const (
 	SemanticsRealDelete = "gerçek-silme"
 	// SemanticsCommandRemove: removed through docker/package-manager commands.
 	SemanticsCommandRemove = "komut-kaldırma"
-	// SemanticsUserFile: user files; recoverable only when the trash box is on.
+	// SemanticsUserFile: user files. Default is PERMANENT deletion (the
+	// user's conscious choice; not re-downloadable); with the trash box on
+	// the file goes to quarantine instead and is only permanent on empty.
 	SemanticsUserFile = "kullanıcı-dosya"
+	// SemanticsNeverTouch: protected paths (system dirs, config/state dirs,
+	// excluded paths) are measured by inventory but never deleted. Not a
+	// selectable step; defined so the matrix has one vocabulary everywhere.
+	SemanticsNeverTouch = "asla-dokunulmaz"
 )
 
 type CategoryInfo struct {

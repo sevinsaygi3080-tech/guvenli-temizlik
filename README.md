@@ -93,7 +93,13 @@ Adım adları: `apt`, `journal`, `tmpfiles`, `npm`, `docker`, `pip`, `pycache`,
 ### Silme semantiği matrisi
 
 Her adımın ne yaptığı ve geri kazanılabilirliği (arayüzdeki adım kartları da
-bu ayrımı gösterir):
+bu ayrımı gösterir). Üç kip vardır: **gerçek silme** (kalıcı; çöp kutusu
+kullanılmaz), **geçici karantina** (yalnızca çöp kutusu açıkken ev dosyalarında;
+kalıcı silme ancak çöp boşaltmayla olur) ve **asla dokunma** (korunan yollar
+ölçülür ama silinmez). Önbellek adımları gerçek silmedir: içerik yeniden
+indirilir/üretilir, "çöpte kaldı, yer açılmadı" sürprizi olmaz. `dup`/`big`
+kullanıcı dosyalarında varsayılan davranış bilinçli KALICI silmedir; geri
+indirilemez, onay bunu kabul eder.
 
 | Adım | Semantik | Geri kazanım |
 | --- | --- | --- |
@@ -104,7 +110,8 @@ bu ayrımı gösterir):
 | `docker` | Komutla kaldırma | İmajlar yeniden çekilir; yerel imajlar geri getirilemez |
 | `pip` | Gerçek silme (önbellek) | Yeniden indirilir |
 | `pycache` | Gerçek silme (derleme artığı) | Yeniden üretilir |
-| `dup`, `big` | Onaylı silme | Çöp kutusu açıksa geri alınabilir; kapalıysa geri getirilemez |
+| `dup`, `big` | Onaylı KALICI silme (varsayılan) | Geri indirilemez; çöp kutusu açıksa geçici karantinaya alınır, boşaltınca kalıcı olur |
+| korunan yollar | Asla dokunma | Sistem dizinleri, yapılandırma/durum dizinleri ve dışlanan yollar envanterde ölçülür ama silinmez |
 | `--paket-kaldir` (arayüz) | Komutla kaldırma | Paket yeniden kurulabilir |
 | `--kesif`, `--envanter`, `--paketler` | Salt okunur | — |
 
