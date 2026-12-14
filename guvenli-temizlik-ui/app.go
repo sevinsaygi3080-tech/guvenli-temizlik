@@ -318,6 +318,10 @@ type PlanInfo struct {
 	Stale   int    `json:"stale"`
 	Skipped int    `json:"skipped"`
 	Failed  int    `json:"failed"`
+	// İşlem günlüğü: kesinti sonrası nerede kaldığı / ne silindi / ne kaldı.
+	JournalPath   string `json:"journalPath"`
+	JournalStatus string `json:"journalStatus"`
+	JournalText   string `json:"journalText"`
 }
 
 // BloatSpot is one measured location from the read-only bloat scan.
@@ -681,6 +685,9 @@ func (a *App) PendingPlan() (PlanInfo, error) {
 		info.Output = fmt.Sprintf("Plan durumu: %s (son koşu %s, %d. koşu: %d silinen, %d eski, %d atlanan, %d hatalı). Bekleyen: %d dosya; “Uygula” kaldığı yerden devam eder, silinmiş/değişmiş dosyalar atlanır.", info.Status, info.LastRun, info.Runs, info.Deleted, info.Stale, info.Skipped, info.Failed, info.FileCount)
 	} else {
 		info.Output = fmt.Sprintf("Yarım kalan plan: %d dosya. Uygulama kaldığı yerden devam eder; silinmiş dosyalar atlanır.", info.FileCount)
+	}
+	if info.JournalText != "" && (info.JournalStatus == "suruyor" || info.Status == "yarim" || info.JournalStatus == "yarim") {
+		info.Output += "\n\nİşlem günlüğü (kesinti/son koşu):\n" + info.JournalText
 	}
 	return info, nil
 }
@@ -1142,6 +1149,115 @@ func (a *App) discardPlan() {
 	a.planPath = ""
 }
 
+type journalRow struct {
+	status string
+	step   string
+	path   string
+	detail string
+}
+
+func readIslemGunlugu(path string) (status string, text string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", ""
+	}
+	defer f.Close()
+	var (
+		gdurum, sonuc, bas, kaynak, baglam string
+		order                              []string
+		seen                               = map[string]bool{}
+		rows                               = map[string]journalRow{}
+	)
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := sc.Text()
+		parts := strings.SplitN(line, "\t", 6)
+		if len(parts) == 0 {
+			continue
+		}
+		switch parts[0] {
+		case "# durum":
+			if len(parts) > 1 { gdurum = parts[1] }
+		case "# sonuc":
+			if len(parts) > 1 { sonuc = parts[1] }
+		case "# baslangic":
+			if len(parts) > 1 { bas = parts[1] }
+		case "# kaynak":
+			if len(parts) > 1 { kaynak = parts[1] }
+		case "# baglam":
+			if len(parts) > 1 { baglam = parts[1] }
+		case "secildi", "basladi", "bitti", "atlandi", "hata":
+			if len(parts) < 4 { continue }
+			p := parts[3]
+			if p == "" { p = parts[2] }
+			// format: event, step, path, detail...
+			step := parts[1]
+			yol := parts[2]
+			det := ""
+			if len(parts) > 3 { det = strings.Join(parts[3:], " ") }
+			if !seen[yol] { seen[yol] = true; order = append(order, yol) }
+			r := rows[yol]
+			r.status = parts[0]
+			r.step = step
+			r.path = yol
+			if det != "" || parts[0] != "secildi" { r.detail = det }
+			rows[yol] = r
+		}
+	}
+	if err := sc.Err(); err != nil && len(order) == 0 {
+		return "", ""
+	}
+	bitti, atlandi, hata, bekliyor, kesintide := 0, 0, 0, 0, 0
+	for _, yol := range order {
+		switch rows[yol].status {
+		case "bitti":
+			bitti++
+		case "atlandi":
+			atlandi++
+		case "hata":
+			hata++
+		case "basladi":
+			kesintide++; bekliyor++
+		default:
+			bekliyor++
+		}
+	}
+	status = gdurum
+	if sonuc != "" { status = sonuc }
+	var b strings.Builder
+	if kaynak != "" { fmt.Fprintf(&b, "Kaynak: %s\n", kaynak) }
+	if baglam != "" { fmt.Fprintf(&b, "Bağlam: %s\n", baglam) }
+	if bas != "" { fmt.Fprintf(&b, "Başlangıç: %s\n", bas) }
+	if gdurum != "" { fmt.Fprintf(&b, "Günlük durumu: %s\n", gdurum) }
+	if sonuc != "" { fmt.Fprintf(&b, "Sonuç: %s\n", sonuc) }
+	fmt.Fprintf(&b, "Sayım: bitti=%d atlandi=%d hata=%d bekliyor=%d kesintide=%d toplam=%d\n", bitti, atlandi, hata, bekliyor, kesintide, len(order))
+	if kesintide > 0 {
+		fmt.Fprintf(&b, "UYARI: %d adım 'başladı' durumunda kaldı (kesinti olabilir).\n", kesintide)
+	}
+	shown := 0
+	for _, yol := range order {
+		r := rows[yol]
+		if r.status == "basladi" || r.status == "bekliyor" || r.status == "secildi" {
+			fmt.Fprintf(&b, "[KALDI] %s  %s  %s\n", r.step, r.path, r.detail)
+			shown++
+			if shown >= 30 { fmt.Fprintln(&b, "... (kalanlar günlük dosyasında)"); break }
+		}
+	}
+	shown = 0
+	for _, yol := range order {
+		r := rows[yol]
+		if r.status == "hata" {
+			fmt.Fprintf(&b, "[HATA] %s  %s  %s\n", r.step, r.path, r.detail)
+			shown++
+			if shown >= 20 { fmt.Fprintln(&b, "... (hatalar günlük dosyasında)"); break }
+		}
+	}
+	if bitti > 0 {
+		fmt.Fprintf(&b, "Tamamlanan: %d yol.\n", bitti)
+	}
+	return status, strings.TrimSpace(b.String())
+}
+
 // readPlan collects the candidates, their sizes and (up to planPathLimit) their
 // paths from a plan file. A line is
 // <step>\t<keeper>\t<path>\t<8 snapshot fields>; the third snapshot field is the
@@ -1240,6 +1356,12 @@ func readPlan(path string) (PlanInfo, error) {
 			}
 			info.Steps[i].Signals = append(info.Steps[i].Signals, candidateSignals(pth, copies, label))
 		}
+	}
+	jp := path + ".islem.tsv"
+	if st, txt := readIslemGunlugu(jp); txt != "" || st != "" {
+		info.JournalPath = jp
+		info.JournalStatus = st
+		info.JournalText = txt
 	}
 	return info, nil
 }

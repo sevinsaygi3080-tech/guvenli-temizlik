@@ -86,6 +86,11 @@ Yalnızca bu boyut ve üzerindeki temizlik adımları sorulur (ör. 100M, 512k,
 .B \-\-devam, \-\-devam-sifirla
 Kesintiye uğrayan planı kaldığı yerden sürdürür ya da devam durumunu sıfırlar.
 .TP
+.B \-\-islem-gunlugu [DOSYA]
+Plan/apply işlem günlüğünü gösterir: kesinti sonrası nerede kaldığı, hangi
+yolların silindiği/atlandığı/hata verdiği ve hangilerinin beklediği. DOSYA
+verilmezse bekleyen planın günlüğü kullanılır.
+.TP
 .B \-\-paket-kaldir \-\- PAKET\&..., \-\-uygulama-kaldir TÜR UYGULAMA\&...
 Yalnızca arayüzden (GUVENLI_TEMIZLIK_UI=1) kullanılabilen yıkıcı modlar;
 \-\-simulasyon bayrağıyla prova edilebilir.

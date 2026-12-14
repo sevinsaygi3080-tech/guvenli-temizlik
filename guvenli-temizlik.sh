@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.38"
+SCRIPT_VERSION="1.0.39"
 
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
@@ -67,6 +67,8 @@ CATEGORY_FILTER=""
 # dosya adımında yinelenmez: aksi hâlde --apply tutulacak kopyayı silebilirdi.
 PLAN_FILE=""
 APPLY_FILE=""
+ISLEM_GUNLUGU_MODE=0
+ISLEM_GUNLUGU_FILE=""
 PLAN_COUNT=0
 declare -A PLAN_DUP_PATHS=()
 
@@ -378,6 +380,7 @@ usage() {
         echo "  --kurulum         betikleri, arayüzü, birimleri ve masaüstü başlatıcısını kurar (sonraki argümanlar install.sh'e iletilir)"
         echo "  --devam           kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası)"
         echo "  --devam-sifirla   devam noktasını siler"
+        echo "  --islem-gunlugu [DOSYA]  plan/apply işlem günlüğünü gösterir (varsayılan: bekleyen planın günlüğü ya da DOSYA.islem.tsv)"
         echo "  --cop-kutusu [D]  silinen ev dizini dosyalarını D dizinine (varsayılan: XDG state) taşıyıp manifest yazar; kalıcı silme yerine"
         echo "  --geri-al [D]     çöp kutusu oturumundaki dosyaları geri alır (varsayılan: en son oturum)"
         echo "  --cop-kutusu-temizle [D] [GÜN]  çöp kutusundaki GÜN'den (varsayılan: yapılandırma) eski oturumları temizler"
@@ -483,6 +486,13 @@ parse_args() {
                 TRASH_MODE=1
                 if (( $# > 1 )) && [[ $2 != --* ]]; then
                     TRASH_DIR=$2
+                    shift
+                fi
+                ;;
+            --islem-gunlugu)
+                ISLEM_GUNLUGU_MODE=1
+                if (( $# > 1 )) && [[ $2 != --* ]]; then
+                    ISLEM_GUNLUGU_FILE=$2
                     shift
                 fi
                 ;;
@@ -632,8 +642,12 @@ if (( TRASH_CLEAN_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPL
     echo "--cop-kutusu-temizle diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
-if (( TRASH_STATUS_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_EMPTY_MODE -eq 1 || $RESTORE_MODE -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER || $EVET -eq 1 ]]; then
+if (( TRASH_STATUS_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_EMPTY_MODE -eq 1 || $RESTORE_MODE -eq 1 || $ISLEM_GUNLUGU_MODE -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER || $EVET -eq 1 ]]; then
     echo "--cop-kutusu-durum diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
+if (( ISLEM_GUNLUGU_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_EMPTY_MODE -eq 1 || $TRASH_STATUS_MODE -eq 1 || $RESTORE_MODE -eq 1 || $KESIF_MODE -eq 1 || $ENVANTER_MODE -eq 1 || $PAKET_MODE -eq 1 || $PAKET_KALDIR_MODE -eq 1 || $UYGULAMA_KALDIR_MODE -eq 1 || $KURULUM_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $EVET -eq 1 ]]; then
+    echo "--islem-gunlugu diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
 if (( TRASH_EMPTY_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_STATUS_MODE -eq 1 || $RESTORE_MODE -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER ]]; then
@@ -752,7 +766,7 @@ unset _xdg_var
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
 # verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez. --evet de onay
 # sormaz ama yalnızca arayüzün ayarladığı GUVENLI_TEMIZLIK_UI=1 ile kabul edilir.
-if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $TRASH_STATUS_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && $PAKET_MODE -eq 0 && $PAKET_KALDIR_MODE -eq 0 && $UYGULAMA_KALDIR_MODE -eq 0 && $KURULUM_MODE -eq 0 && ! -t 0 ]]; then
+if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $TRASH_STATUS_MODE -eq 0 && $ISLEM_GUNLUGU_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && $PAKET_MODE -eq 0 && $PAKET_KALDIR_MODE -eq 0 && $UYGULAMA_KALDIR_MODE -eq 0 && $KURULUM_MODE -eq 0 && ! -t 0 ]]; then
     echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
     echo "Etkileşimsiz kullanım için --dry-run, --plan, --apply, --kesif ya da --envanter kullan." >&2
     exit 1
@@ -2103,20 +2117,35 @@ trash_empty_all() {
         echo '  Hiçbir oturum silinmedi.'
         return 0
     fi
-    for dir in "${paths[@]}"; do
+    local islem_gunlugu="$root/islem-gunlugu.tsv"
+    islem_gunlugu_baslat "$islem_gunlugu" "$root" "cop-kutusu-bosalt"
+    for idx in "${!paths[@]}"; do
+        islem_gunlugu_secildi "$islem_gunlugu" "cop" "${paths[idx]}" "$(basename -- "${paths[idx]}") $(human_bytes "${sizes[idx]}")"
+    done
+    printf '  İşlem günlüğü: %s\n' "$islem_gunlugu"
+    log_line "İşlem günlüğü: $islem_gunlugu"
+    for idx in "${!paths[@]}"; do
+        dir=${paths[idx]}
         if [[ $dir != "$root"/* ]]; then
             printf '  Güvenlik: kök dışında, atlandı: %s\n' "$dir" >&2
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "cop" "$dir" "kok_disinda"
             continue
         fi
+        islem_gunlugu_olay "$islem_gunlugu" "basladi" "cop" "$dir" "kalici_silme"
         if rm -rf -- "$dir"; then
             deleted=$((deleted + 1))
+            islem_gunlugu_olay "$islem_gunlugu" "bitti" "cop" "$dir" "silindi $(human_bytes "${sizes[idx]}")"
         else
             printf '  Silinemedi: %s\n' "$dir" >&2
+            islem_gunlugu_olay "$islem_gunlugu" "hata" "cop" "$dir" "silinemedi"
         fi
     done
     IFS=$'\t' read -r verified unverified <<<"$(receipt_verify_paths "${paths[@]}")"
+    local _ig_ozet="silinen=$deleted/${#paths[@]} dogrulanan=$verified/${#paths[@]} bayt=$total"
+    islem_gunlugu_bitir "$islem_gunlugu" "tamamlandi" "$_ig_ozet"
     printf '  Doğrulama: %s/%s yol artık yok\n' "$verified" "${#paths[@]}"
     printf 'Boşaltma makbuzu: %s oturum, %s bayt kalıcı silindi.\n' "$deleted" "$total"
+    printf 'İşlem günlüğü: %s\n' "$islem_gunlugu"
     print_receipt_block "çöp kutusu boşaltma: $deleted/${#paths[@]} oturum kalıcı silindi, $(human_bytes "$total") geri kazanıldı, doğrulanan $verified/${#paths[@]}"
     return 0
 }
@@ -2572,10 +2601,23 @@ dup_prune() {
         fi
 
         deleted_here=0
+        local _ig_dup="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/islem-gunlugu-dup.tsv"
+        if [[ -z ${_ig_dup_ready:-} ]]; then
+            if [[ -r "$_ig_dup" ]] && LC_ALL=C grep -q $'^# durum\tsuruyor$' "$_ig_dup" 2>/dev/null && ! LC_ALL=C grep -q $'^# sonuc\t' "$_ig_dup" 2>/dev/null; then
+                echo "    Önceki dup işlem günlüğü yarım kalmış (kesinti): $_ig_dup"
+            fi
+            islem_gunlugu_baslat "$_ig_dup" "birebir-aynilar" "dup"
+            _ig_dup_ready=1
+        fi
+        for i in "${!targets[@]}"; do
+            islem_gunlugu_secildi "$_ig_dup" "dup" "${targets[i]}" "$(human_bytes "$size")"
+        done
+        printf '    İşlem günlüğü: %s\n' "$_ig_dup" 
         for i in "${!targets[@]}"; do
             path=${targets[i]}
             IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode \
                 snap_mtime snap_ctime snap_links <<<"${target_snapshots[i]}"
+            islem_gunlugu_olay "$_ig_dup" "basladi" "dup" "$path" "silme"
             if remove_selected_home_file "$path" "$snap_home_device" "$snap_home_inode" \
                 "$snap_size" "$snap_device" "$snap_inode" "$snap_mtime" "$snap_ctime" \
                 "$snap_links" "$keeper_path"; then
@@ -2583,9 +2625,11 @@ dup_prune() {
                 deleted_here=$((deleted_here + 1))
                 files_deleted=$((files_deleted + 1))
                 TOTAL_GAIN=$((${TOTAL_GAIN:-0} + size))
+                islem_gunlugu_olay "$_ig_dup" "bitti" "dup" "$path" "silindi $(human_bytes "$size")"
             else
                 delete_failed=$((delete_failed + 1))
                 echo "    Dosya silinmedi: $path" >&2
+                islem_gunlugu_olay "$_ig_dup" "hata" "dup" "$path" "silinemedi"
             fi
         done
 
@@ -2610,6 +2654,10 @@ dup_prune() {
         FAILED_COUNT=$((FAILED_COUNT + 1))
     fi
 
+    if [[ -n ${_ig_dup:-} && -r ${_ig_dup:-} ]]; then
+        islem_gunlugu_bitir "$_ig_dup" "$([[ $delete_failed -gt 0 ]] && echo yarim || echo tamamlandi)" "silinen=${#pruned_paths[@]} basarisiz=$delete_failed"
+        log_line "İşlem günlüğü (dup): $_ig_dup"
+    fi
     # Silinen kopyalar paylaşılan taramadan düşülür; büyük dosya listesi taze
     # bir taramanın vereceği sonucu verir.
     if (( ${#pruned_paths[@]} > 0 )); then
@@ -2815,10 +2863,17 @@ report_big_files() {
 
     local deleted=0 deleted_bytes=0 failed=0
     local -a deleted_paths=()
+    local _ig="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/islem-gunlugu-big.tsv"
+    islem_gunlugu_baslat "$_ig" "buyuk-dosyalar" "big"
+    for idx in "${selected[@]}"; do
+        islem_gunlugu_secildi "$_ig" "big" "${paths[idx]}" "$(human_bytes "${sizes[idx]}")"
+    done
+    printf '  İşlem günlüğü: %s\n' "$_ig"
     for idx in "${selected[@]}"; do
         path=${paths[idx]}
         IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links \
             <<<"${snapshots[idx]}"
+        islem_gunlugu_olay "$_ig" "basladi" "big" "$path" "silme"
         if remove_selected_home_file "$path" "$snap_home_device" "$snap_home_inode" \
             "${sizes[idx]}" "$snap_device" "$snap_inode" "$snap_mtime" "$snap_ctime" "$snap_links"; then
             deleted=$((deleted + 1))
@@ -2826,12 +2881,15 @@ report_big_files() {
             deleted_paths+=("$path")
             if (( TRASH_MODE == 1 )); then
                 printf '  Çöp kutusuna taşındı: %s\n' "$path"
+                islem_gunlugu_olay "$_ig" "bitti" "big" "$path" "cop_kutusuna_tasindi $(human_bytes "${sizes[idx]}")"
             else
                 printf '  Silindi: %s\n' "$path"
+                islem_gunlugu_olay "$_ig" "bitti" "big" "$path" "silindi $(human_bytes "${sizes[idx]}")"
             fi
         else
             failed=$((failed + 1))
             printf '  Dosya silinmedi: %s\n' "$path" >&2
+            islem_gunlugu_olay "$_ig" "hata" "big" "$path" "silinemedi"
         fi
     done
 
@@ -2862,6 +2920,10 @@ report_big_files() {
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
         RESULTS+=("Büyük dosyalar|atlandı (silinemedi)")
         log_line "büyük dosyalar: silinemedi"
+    fi
+    if [[ -n ${_ig:-} ]]; then
+        islem_gunlugu_bitir "$_ig" "$([[ $failed -gt 0 ]] && echo yarim || echo tamamlandi)" "silinen=$deleted basarisiz=$failed secilen=${#selected[@]}"
+        log_line "İşlem günlüğü (big): $_ig"
     fi
 }
 
@@ -3837,6 +3899,171 @@ plan_summary_write() {
     mv -- "$tmp" "$1"
 }
 
+# --- İşlem günlüğü (transaction journal) -----------------------------------
+# Apply/temizlik öncesi seçilen yolları ve her adımın sonucunu küçük bir
+# TSV günlüğüne yazar. Kesinti sonrası "nerede kaldı, ne silindi, ne kaldı"
+# sorusuna bu dosya yanıt verir. Append-only: her olay ayrı satırdır; son
+# olay yolun durumunu belirler.
+islem_gunlugu_yolu() {
+    # $1: plan dosyası ya da bağlam adı
+    printf '%s.islem.tsv' "$1"
+}
+
+islem_gunlugu_yaz() {
+    # $1: günlük dosyası, kalanlar: sekmeyle birleştirilecek alanlar
+    local dosya=$1
+    shift
+    local satir="" alan
+    for alan in "$@"; do
+        # sekme/yeni satır taşımayı önle (tek satır = tek kayıt)
+        alan=${alan//$'\t'/ }
+        alan=${alan//$'\n'/ }
+        if [[ -z $satir ]]; then satir=$alan; else satir="$satir"$'\t'"$alan"; fi
+    done
+    printf '%s\n' "$satir" >>"$dosya" 2>/dev/null || true
+}
+
+islem_gunlugu_baslat() {
+    # $1: günlük dosyası  $2: plan/kaynak yolu  $3: bağlam (plan|cop-kutusu|...)
+    local dosya=$1 kaynak=$2 baglam=$3
+    mkdir -p -- "$(dirname -- "$dosya")" 2>/dev/null || true
+    : >"$dosya" 2>/dev/null || true
+    chmod 600 "$dosya" 2>/dev/null || true
+    islem_gunlugu_yaz "$dosya" "# islem-gunlugu" "1"
+    islem_gunlugu_yaz "$dosya" "# kaynak" "$kaynak"
+    islem_gunlugu_yaz "$dosya" "# baglam" "$baglam"
+    islem_gunlugu_yaz "$dosya" "# baslangic" "$(date '+%Y-%m-%d %H:%M:%S')"
+    islem_gunlugu_yaz "$dosya" "# durum" "suruyor"
+}
+
+islem_gunlugu_secildi() {
+    # $1: günlük dosyası  $2: adım  $3: yol  $4: ayrıntı (isteğe bağlı)
+    islem_gunlugu_yaz "$1" "secildi" "$2" "$3" "${4:-}"
+}
+
+islem_gunlugu_olay() {
+    # $1: günlük dosyası  $2: durum (basladi|bitti|atlandi|hata)
+    # $3: adım  $4: yol  $5: ayrıntı
+    islem_gunlugu_yaz "$1" "$2" "$3" "$4" "${5:-}"
+}
+
+islem_gunlugu_bitir() {
+    # $1: günlük dosyası  $2: sonuç durumu  $3: özet metni
+    islem_gunlugu_yaz "$1" "# sonuc" "$2" "$(date '+%Y-%m-%d %H:%M:%S')" "${3:-}"
+}
+
+# Günlüğü insan-okur özetler. Çıkış: her zaman 0 (bilgi amaçlı).
+islem_gunlugu_ozet() {
+    local dosya=$1
+    [[ -r $dosya ]] || return 0
+    LC_ALL=C awk -F'\t' '
+        function emit(p, st, step, detail) {
+            if (p == "") return
+            # ayrıntıda sekme kalmışsa birleştir
+            gsub(/\t/, " ", detail)
+            print st "\t" step "\t" p "\t" detail
+        }
+        $1 == "# durum" { gdurum=$2 }
+        $1 == "# sonuc" { sdurum=$2; ssum=$4; for(i=5;i<=NF;i++) ssum=ssum " " $i }
+        $1 == "# baslangic" { bas=$2 }
+        $1 == "# kaynak" { kaynak=$2 }
+        $1 == "# baglam" { baglam=$2 }
+        $1 == "secildi" { p=$3; if(!(p in seen)){ order[++n]=p; seen[p]=1 } step[p]=$2; if(!(p in st)) { st[p]="bekliyor"; detail[p]=$4 } }
+        $1 == "basladi" || $1 == "bitti" || $1 == "atlandi" || $1 == "hata" {
+            p=$3; if(!(p in seen)){ order[++n]=p; seen[p]=1 } step[p]=$2; st[p]=$1; detail[p]=$4; for(i=5;i<=NF;i++) detail[p]=detail[p] " " $i
+        }
+        END {
+            bitti=0; atlandi=0; hata=0; bekliyor=0; kesintide=0
+            for(i=1;i<=n;i++){ p=order[i]; s=st[p]
+                if(s=="bitti") bitti++
+                else if(s=="atlandi") atlandi++
+                else if(s=="hata") hata++
+                else if(s=="basladi") { kesintide++; bekliyor++ }
+                else { bekliyor++ }
+            }
+            print "KAYNAK\t" kaynak
+            print "BAGLAM\t" baglam
+            print "BASLANGIC\t" bas
+            print "DURUM\t" gdurum
+            print "SONUC\t" sdurum
+            print "OZET\t" ssum
+            print "SAYIM\tbitti=" bitti " atlandi=" atlandi " hata=" hata " bekliyor=" bekliyor " kesintide=" kesintide " toplam=" n
+            for(i=1;i<=n;i++){ p=order[i]; emit(p, st[p], step[p], detail[p]) }
+        }
+    ' "$dosya"
+}
+
+# Günlüğü CLI için okunur biçimde basar.
+islem_gunlugu_goster() {
+    local dosya=$1
+    if [[ ! -r $dosya ]]; then
+        echo "  İşlem günlüğü yok: $dosya"
+        return 0
+    fi
+    local line durum="" sonuc="" sayim="" bas="" kaynak="" baglam=""
+    local -a rows=()
+    while IFS= read -r line; do
+        case $line in
+            KAYNAK$'\t'*) kaynak=${line#KAYNAK$'\t'} ;;
+            BAGLAM$'\t'*) baglam=${line#BAGLAM$'\t'} ;;
+            BASLANGIC$'\t'*) bas=${line#BASLANGIC$'\t'} ;;
+            DURUM$'\t'*) durum=${line#DURUM$'\t'} ;;
+            SONUC$'\t'*) sonuc=${line#SONUC$'\t'} ;;
+            OZET$'\t'*) : ;;
+            SAYIM$'\t'*) sayim=${line#SAYIM$'\t'} ;;
+            *) rows+=("$line") ;;
+        esac
+    done < <(islem_gunlugu_ozet "$dosya")
+    echo "  İşlem günlüğü: $dosya"
+    [[ -n $kaynak ]] && echo "  Kaynak: $kaynak"
+    [[ -n $baglam ]] && echo "  Bağlam: $baglam"
+    [[ -n $bas ]] && echo "  Başlangıç: $bas"
+    [[ -n $durum ]] && echo "  Günlük durumu: $durum"
+    [[ -n $sonuc ]] && echo "  Sonuç: $sonuc"
+    [[ -n $sayim ]] && echo "  Sayım: $sayim"
+    local bitti=0 atlandi=0 hata=0 bekliyor=0 kesintide=0 st step yol ayr
+    for line in "${rows[@]}"; do
+        IFS=$'\t' read -r st step yol ayr <<<"$line"
+        case $st in
+            bitti) bitti=$((bitti+1)) ;;
+            atlandi) atlandi=$((atlandi+1)) ;;
+            hata) hata=$((hata+1)) ;;
+            basladi) kesintide=$((kesintide+1)); bekliyor=$((bekliyor+1)) ;;
+            bekliyor|"") bekliyor=$((bekliyor+1)) ;;
+        esac
+    done
+    if (( kesintide > 0 )); then
+        echo "  UYARI: Kesinti izi var — $kesintide adım 'başladı' durumunda kaldı (işlem yarıda kesilmiş olabilir)."
+    fi
+    if (( bekliyor > 0 )); then
+        echo "  Bekleyen/kaldığı yer: $bekliyor yol henüz tamamlanmadı."
+    fi
+    # Ayrıntılı liste: önce kesintide/bekleyen, sonra hata, sonra kısa özet
+    local shown=0
+    for line in "${rows[@]}"; do
+        IFS=$'\t' read -r st step yol ayr <<<"$line"
+        case $st in
+            basladi|bekliyor)
+                printf '  [KALDI] %s  %s  %s\n' "$step" "$yol" "${ayr:+($ayr)}"
+                shown=$((shown+1))
+                ;;
+        esac
+        (( shown >= 20 )) && { echo "  ... (kalanlar günlükte: $dosya)"; break; }
+    done
+    shown=0
+    for line in "${rows[@]}"; do
+        IFS=$'\t' read -r st step yol ayr <<<"$line"
+        if [[ $st == "hata" ]]; then
+            printf '  [HATA]  %s  %s  %s\n' "$step" "$yol" "${ayr:+($ayr)}"
+            shown=$((shown+1))
+        fi
+        (( shown >= 20 )) && { echo "  ... (hatalar günlükte: $dosya)"; break; }
+    done
+    if (( bitti > 0 )); then
+        echo "  Tamamlanan: $bitti yol."
+    fi
+}
+
 # --- Plan uygulama ---------------------------------------------------------
 # --apply yalnızca plan dosyasındaki yolları işler. Her yol silinmeden hemen önce
 # plan özetiyle yeniden karşılaştırılır: plan yazıldıktan sonra değişmiş,
@@ -3880,9 +4107,27 @@ apply_plan() {
     if ! plan_summary_write "$file" "yarim" "$PLAN_SUM_SATIR" "$PLAN_SUM_SILINEN" "$PLAN_SUM_ESKI" "$PLAN_SUM_ATLAN" "$PLAN_SUM_HATA" "$PLAN_SUM_RUNS"; then
         echo "  UYARI: plan yaşam döngüsü özeti yazılamadı: $file" >&2
     fi
+    local islem_gunlugu
+    islem_gunlugu=$(islem_gunlugu_yolu "$file")
+    if [[ -r "$islem_gunlugu" ]] && LC_ALL=C grep -q $'^# durum\tsuruyor$' "$islem_gunlugu" 2>/dev/null && ! LC_ALL=C grep -q $'^# sonuc\t' "$islem_gunlugu" 2>/dev/null; then
+        echo "  Önceki işlem günlüğü yarım kalmış görünüyor (kesinti sonrası):"
+        islem_gunlugu_goster "$islem_gunlugu"
+        echo
+    fi
+    islem_gunlugu_baslat "$islem_gunlugu" "$file" "plan-uygula"
+    # Apply öncesi: seçilen/plandaki aday yolları günlüğe yaz (kesintide kanıt).
+    local _jl _js _jk _jp _jsnap
+    while IFS= read -r _jl; do
+        case $_jl in ""|"#"*|"home"$'\t'*|"created"$'\t'*) continue ;; esac
+        IFS=$'\t' read -r _js _jk _jp _jsnap <<<"$_jl"
+        [[ $_js =~ ^(dup|big)$ && -n $_jp ]] || continue
+        islem_gunlugu_secildi "$islem_gunlugu" "$_js" "$_jp" "plan-satiri"
+    done < "$file" 
     log_line "=== Plan uygulanıyor: $file ==="
+    log_line "İşlem günlüğü: $islem_gunlugu"
     section "PLAN UYGULANMASI"
     printf '  Plan dosyası: %s\n' "$file"
+    printf '  İşlem günlüğü: %s\n' "$islem_gunlugu"
     echo "  Yalnızca plandaki yollar işlenir; her yol silinmeden hemen önce yeniden doğrulanır."
 
     local line step keeper path snapshot current keeper_arg f
@@ -3907,12 +4152,14 @@ apply_plan() {
         if [[ ! $step =~ ^(dup|big)$ || -z $path ]] || (( invalid )); then
             printf '  Geçersiz plan satırı, atlandı: %s\n' "$line" >&2
             failed=$((failed + 1))
+            islem_gunlugu_olay "$islem_gunlugu" "hata" "${step:-plan}" "${path:-$line}" "gecersiz_plan_satiri"
             continue
         fi
         planned=$((planned + 1))
         if [[ $path != "$HOME"/* ]]; then
             printf '  Ev dizini dışında, silinmedi: %s\n' "$path"
             skipped=$((skipped + 1))
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "ev_dizini_disinda"
             continue
         fi
         keeper_arg=""
@@ -3920,35 +4167,43 @@ apply_plan() {
             if [[ $keeper != "$HOME"/* ]]; then
                 printf '  Tutulacak dosya ev dizini dışında, silinmedi: %s\n' "$path"
                 skipped=$((skipped + 1))
+                islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "tutulan_ev_dizini_disinda"
                 continue
             fi
             keeper_arg=$keeper
         elif [[ $step == "dup" ]]; then
             printf '  Plan satırında tutulacak dosya yok, silinmedi: %s\n' "$path"
             skipped=$((skipped + 1))
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "tutulan_yok"
             continue
         fi
         if [[ $step == "big" && -n ${keepers["$path"]:-} ]]; then
             printf '  Aynı planda tutulacak dosya olarak geçiyor, silinmedi: %s\n' "$path"
             skipped=$((skipped + 1))
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "tutulan_olarak_isaretli"
             continue
         fi
         if ! current=$(snapshot_home_file "$path"); then
             printf '  Artık doğrulanamıyor (silinmiş ya da erişilemiyor), silinmedi: %s\n' "$path"
             stale=$((stale + 1))
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "dogrulanamadi"
             continue
         fi
         if [[ $current != "$snapshot" ]]; then
             printf '  Plandan sonra değişmiş, silinmedi: %s\n' "$path"
             stale=$((stale + 1))
             log_line "plan: plandan sonra değişmiş, silinmedi: $path"
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "plandan_sonra_degismis"
             continue
         fi
+        islem_gunlugu_olay "$islem_gunlugu" "basladi" "$step" "$path" "silme"
         if remove_selected_home_file "$path" "${fields[@]}" "$keeper_arg"; then
             if (( TRASH_MODE == 1 )); then
                 printf '  Çöp kutusuna taşındı: %s\n' "$path"
+                islem_gunlugu_olay "$islem_gunlugu" "bitti" "$step" "$path" "cop_kutusuna_tasindi $(human_bytes "${fields[2]}")"
             else
                 printf '  Silindi: %s\n' "$path"
+                islem_gunlugu_olay "$islem_gunlugu" "bitti" "$step" "$path" "silindi $(human_bytes "${fields[2]}")"
             fi
             deleted=$((deleted + 1))
             deleted_bytes=$((deleted_bytes + 10#${fields[2]}))
@@ -3958,6 +4213,7 @@ apply_plan() {
             printf '  Silinemedi: %s\n' "$path" >&2
             failed=$((failed + 1))
             log_line "plan: silinemedi: $path"
+            islem_gunlugu_olay "$islem_gunlugu" "hata" "$step" "$path" "silinemedi"
         fi
     done < "$file"
 
@@ -3999,9 +4255,14 @@ apply_plan() {
     if ! plan_summary_write "$file" "$plan_durum" "$planned" "$deleted" "$stale" "$skipped" "$failed" "$PLAN_SUM_RUNS"; then
         echo "  UYARI: plan yaşam döngüsü özeti yazılamadı: $file" >&2
     fi
+    local _j_ozet
+    _j_ozet="durum=$plan_durum silinen=$deleted eski=$stale atlanan=$skipped hata=$failed bekleyen=0"
+    islem_gunlugu_bitir "$islem_gunlugu" "$plan_durum" "$_j_ozet"
     print_receipt_block "plan: silinen $deleted yol ($(human_bytes "$deleted_bytes")), doğrulanan $verified/$deleted, doğrulanamayan $unverified, eski $stale, atlanan $skipped, başarısız $failed"
     printf 'Plan yaşam döngüsü: durum=%s koşu=%s satır=%s silinen=%s eski=%s atlanan=%s hatalı=%s\n' "$plan_durum" "$PLAN_SUM_RUNS" "$planned" "$deleted" "$stale" "$skipped" "$failed"
+    printf 'İşlem günlüğü: %s\n' "$islem_gunlugu"
     log_line "Plan yaşam döngüsü: durum=$plan_durum koşu=$PLAN_SUM_RUNS satır=$planned silinen=$deleted eski=$stale atlanan=$skipped hatalı=$failed"
+    log_line "İşlem günlüğü: $_j_ozet ($islem_gunlugu)"
     if (( failed > 0 )); then
         echo "Plan uygulanırken bazı satırlar işlenemedi (başarısız: $failed); çıkış kodu 1." >&2
         return 1
@@ -5011,6 +5272,56 @@ if (( TRASH_CLEAN_MODE == 1 )); then
     rc=$?
     log_line "=== Çöp kutusu temizleme bitti (çıkış $rc) ==="
     exit $rc
+fi
+
+# --islem-gunlugu: plan/apply işlem günlüğünü gösterir (salt okunur).
+if (( ISLEM_GUNLUGU_MODE == 1 )); then
+    section "İŞLEM GÜNLÜĞÜ"
+    _ig=""
+    if [[ -n ${ISLEM_GUNLUGU_FILE:-} ]]; then
+        if [[ -r "$ISLEM_GUNLUGU_FILE" ]] && LC_ALL=C head -1 "$ISLEM_GUNLUGU_FILE" 2>/dev/null | grep -q '^# islem-gunlugu'; then
+            _ig="$ISLEM_GUNLUGU_FILE"
+        elif [[ -r "${ISLEM_GUNLUGU_FILE}.islem.tsv" ]]; then
+            _ig="${ISLEM_GUNLUGU_FILE}.islem.tsv"
+        elif [[ -r "$ISLEM_GUNLUGU_FILE" ]]; then
+            _ig="$ISLEM_GUNLUGU_FILE"
+        else
+            _ig="${ISLEM_GUNLUGU_FILE}.islem.tsv"
+        fi
+    else
+        _state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
+        # Öncelik: yarım kalmış günlük, sonra en son bilinen günlükler.
+        _ig=""
+        for _cand in \
+            "$_state_home/guvenli-temizlik-ui/plan.tsv.islem.tsv" \
+            "$_state_home/guvenli-temizlik-ui/plan-yeni.tsv.islem.tsv" \
+            "$_state_home/guvenli-temizlik/islem-gunlugu-big.tsv" \
+            "$_state_home/guvenli-temizlik/islem-gunlugu-dup.tsv" \
+            "$_state_home/guvenli-temizlik/cop-kutusu/islem-gunlugu.tsv"; do
+            if [[ -r "$_cand" ]]; then
+                if LC_ALL=C grep -q $'^# durum\tsuruyor$' "$_cand" 2>/dev/null && ! LC_ALL=C grep -q $'^# sonuc\t' "$_cand" 2>/dev/null; then
+                    _ig="$_cand"
+                    break
+                fi
+                [[ -z $_ig ]] && _ig="$_cand"
+            fi
+        done
+        [[ -z $_ig ]] && _ig="$_state_home/guvenli-temizlik-ui/plan.tsv.islem.tsv"
+    fi
+    islem_gunlugu_goster "$_ig"
+    # Ek günlükler varsa kısa bilgi ver.
+    _state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
+    for _cand in \
+        "$_state_home/guvenli-temizlik-ui/plan.tsv.islem.tsv" \
+        "$_state_home/guvenli-temizlik-ui/plan-yeni.tsv.islem.tsv" \
+        "$_state_home/guvenli-temizlik/islem-gunlugu-big.tsv" \
+        "$_state_home/guvenli-temizlik/islem-gunlugu-dup.tsv" \
+        "$_state_home/guvenli-temizlik/cop-kutusu/islem-gunlugu.tsv"; do
+        if [[ -r "$_cand" && "$_cand" != "$_ig" ]]; then
+            echo "  Diğer günlük: $_cand"
+        fi
+    done
+    exit 0
 fi
 
 # --cop-kutusu-durum salt okunur özet basar; TTY istemez, hiçbir şeyi silmez.

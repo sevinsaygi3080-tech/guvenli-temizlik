@@ -388,6 +388,9 @@ export namespace main {
 	    stale: number;
 	    skipped: number;
 	    failed: number;
+	    journalPath: string;
+	    journalStatus: string;
+	    journalText: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new PlanInfo(source);
@@ -407,6 +410,9 @@ export namespace main {
 	        this.stale = source["stale"];
 	        this.skipped = source["skipped"];
 	        this.failed = source["failed"];
+	        this.journalPath = source["journalPath"];
+	        this.journalStatus = source["journalStatus"];
+	        this.journalText = source["journalText"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

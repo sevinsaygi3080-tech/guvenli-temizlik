@@ -628,6 +628,9 @@ function renderPlan(plan) {
     ? `<span class="stat warn">${plan.missing} dosya artık yok (atlandı)</span>` : '';
   const lifecycleChip = plan.status
     ? `<span class="stat">durum: ${escapeHTML(plan.status)} · ${plan.runs}. koşu (${escapeHTML(plan.lastRun || '?')}) · silinen ${plan.deleted} · eski ${plan.stale} · atlanan ${plan.skipped}${plan.failed ? ` · hatalı ${plan.failed}` : ''}</span>` : '';
+  const journal = (plan.journalText && (plan.journalStatus === 'suruyor' || plan.status === 'yarim' || plan.journalStatus === 'yarim'))
+    ? `<details class="receipt-details" open><summary>İşlem günlüğü (kesinti/son koşu)</summary><pre class="mono out">${escapeHTML(plan.journalText)}</pre></details>`
+    : '';
   showCard('planCard', `
     <div class="result-head">
       <h3>📋 Plan hazır</h3><span class="when">uygulama her yolu silmeden önce yeniden doğrular</span>
@@ -640,6 +643,7 @@ function renderPlan(plan) {
     </div>
     ${rows}
     ${planFiles}
+    ${journal}
     <p class="card-note">“Uygula”ya bastığınızda onay penceresi açılır; dosyaları tek tek hariç tutabilirsiniz.</p>
   `);
   syncApply();

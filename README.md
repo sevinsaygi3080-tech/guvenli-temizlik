@@ -28,7 +28,7 @@ eden test betikleri.
 ## Kullanım
 
 ```bash
-./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--envanter] [--ayarlar] [--dogrula] [--kurulum] [--devam] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
+./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--envanter] [--ayarlar] [--dogrula] [--kurulum] [--devam] [--islem-gunlugu [DOSYA]] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
 ```
 
 - `--dry-run` — hiçbir şey silinmez, tahmini kazanç raporlanır.
@@ -71,6 +71,7 @@ eden test betikleri.
 - `--kurulum` — betikleri, arayüz ikilisini (varsa), systemd kullanıcı birimlerini ve masaüstü başlatıcısını kurar; kalan argümanlar betiğin yanındaki `install.sh`'e iletilir. `--zamanlayicilar` dört zamanlayıcıyı da etkinleştirir, `--kaldır` her şeyi kaldırır. Temizlik yapmaz. Doğrudan kullanım: `./install.sh`.
 - `--devam` — kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası).
 - `--devam-sifirla` — devam noktasını siler.
+- `--islem-gunlugu [DOSYA]` — plan/apply işlem günlüğünü gösterir (seçilen yollar, başladı/bitti/atlandı/hata, kesintide kalan).
 - `--cop-kutusu [DİZİN]` — silinen ev dizini dosyalarını DİZİN'e (varsayılan:
   `$XDG_STATE_HOME/guvenli-temizlik/cop-kutusu`) taşır, manifest yazar; kalıcı
   silme yerine. Yalnızca `dup`/`big` dosya silmelerini kapsar; sistem
@@ -216,6 +217,19 @@ için:
 ```bash
 ./guvenli-temizlik.sh --devam-sifirla
 ```
+
+`--apply` (plan uygulama) ayrıca planın yanında küçük bir **işlem günlüğü**
+(`<plan>.islem.tsv`) yazar: seçilen yollar önceden kaydedilir, her yol
+`başladı/bitti/atlandı/hata` olarak işlenir. Kesinti sonrası nerede kaldığını
+görmek için:
+
+```bash
+./guvenli-temizlik.sh --islem-gunlugu /yol/plan.tsv
+```
+
+Yarım kalmış bir günlük varsa bir sonraki `--apply` bunu önce gösterir, sonra
+yeni koşunun günlüğünü yazar. Çöp kutusu boşaltma ve etkileşimli big/dup
+silme adımları da kendi işlem günlüğünü bırakır.
 
 ## Çöp kutusu (geri alınabilir silme)
 
