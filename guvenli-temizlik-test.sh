@@ -3166,6 +3166,36 @@ require_text "$DOGDUR_OUT" "sudoers" || exit 1
 require_text "$DOGDUR_OUT" "Zamanlayıcılar" || exit 1
 echo "PASS: --dogrula ortam doktoru (uyarılar çıkış kodunu değiştirmez)" >&2
 
+# --- Doktor: durum dosyaları sağlık denetimi -------------------------------
+DOK_HOME="$TEST_HOME/doktor-home"
+DOK_STATE="$DOK_HOME/.local/state/guvenli-temizlik"
+DOK_UI="$DOK_HOME/.local/state/guvenli-temizlik-ui"
+mkdir -p "$DOK_STATE/arsiv" "$DOK_UI" "$DOK_HOME/.config/systemd/user" "$DOK_HOME/.local/state/guvenli-temizlik/cop-kutusu/eski-oturum"
+head -c 200 /dev/zero > "$DOK_STATE/temizlik.log"
+touch "$DOK_STATE/arsiv/envanter-111.tsv" "$DOK_STATE/arsiv/envanter-222.tsv" "$DOK_STATE/arsiv/envanter-333.tsv"
+printf 'x' > "$DOK_STATE/cop-kutusu/eski-oturum/f.bin"
+printf 'x' > "$DOK_STATE/kesif-son.tsv"
+touch -d '40 days ago' "$DOK_STATE/kesif-son.tsv" "$DOK_STATE/cop-kutusu/eski-oturum"
+printf 'yarim\n' > "$DOK_UI/plan-yeni.tsv"
+printf '# guvenli-temizlik plan v1\nbig\t-\t/ev/x\t1\n' > "$DOK_UI/plan.tsv"
+printf '[Service]\nExecStart=/yok/boyle/betik\n' > "$DOK_HOME/.config/systemd/user/guvenli-temizlik-test.service"
+rc=0
+env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$DOK_HOME" TMPDIR="$DOK_HOME" \
+    LOG_MAX_BYTES=10 ENVANTER_HISTORY=1 bash "$SRC" --dogrula >"$TEST_HOME/doktor-durum.out" 2>&1 </dev/null || rc=$?
+if (( rc != 0 )); then
+    echo "FAIL: doktor durum denetimi çıkış kodu $rc (uyarılar kodu değiştirmemeli)" >&2; exit 1
+fi
+require_text "$TEST_HOME/doktor-durum.out" "Durum dosyaları:" || exit 1
+require_text "$TEST_HOME/doktor-durum.out" "Günlük döndürme eşiğini aşıyor" || exit 1
+require_text "$TEST_HOME/doktor-durum.out" "Envanter arşivi sınırın üstünde (3 > 1" || exit 1
+require_text "$TEST_HOME/doktor-durum.out" "Keşif görüntüsü eski (40 gün)" || exit 1
+require_text "$TEST_HOME/doktor-durum.out" "Yarım plan oluşturma artığı var" || exit 1
+require_text "$TEST_HOME/doktor-durum.out" "Bekleyen plan var" || exit 1
+require_text "$TEST_HOME/doktor-durum.out" "süresi dolmuş oturum var" || exit 1
+require_text "$TEST_HOME/doktor-durum.out" "Birim yolu kırık" || exit 1
+require_text "$TEST_HOME/doktor-durum.out" "Kilit bu süreçte" || exit 1
+echo "PASS: doktor durum dosyaları sağlık denetimi (günlük/arşiv/keşif/plan/çöp/kilit/birim)" >&2
+
 # Yazılamayan JSON yolu sıfır olmayan kodla çıkar (durum yine de yazılır ama
 # çağıran başarısızlığı görür).
 if env HOME="$ENV_HOME" XDG_STATE_HOME="$ENV_STATE" TMPDIR="$ENV_TMP" \

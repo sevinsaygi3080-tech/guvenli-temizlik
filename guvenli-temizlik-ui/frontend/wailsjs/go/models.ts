@@ -58,6 +58,20 @@ export namespace main {
 	        this.availableBytes = source["availableBytes"];
 	    }
 	}
+	export class DoctorFinding {
+	    level: string;
+	    text: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DoctorFinding(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.level = source["level"];
+	        this.text = source["text"];
+	    }
+	}
 	export class InventoryChanges {
 	    hasPrevious: boolean;
 	    deltaDiskBytes?: number;
@@ -272,38 +286,6 @@ export namespace main {
 	        this.alertPct = source["alertPct"];
 	        this.envOverride = source["envOverride"];
 	        this.configPath = source["configPath"];
-	    }
-	}
-	export class TrashStatusInfo {
-	    root: string;
-	    totalText: string;
-	    totalBytes: number;
-	    sessions: number;
-	    oldestName: string;
-	    oldestAgeDays: number;
-	    oldestDate: string;
-	    retentionDays: number;
-	    maxBytesText: string;
-	    maxSessionsText: string;
-	    nextPrune: string;
-
-	    static createFrom(source: any = {}) {
-	        return new TrashStatusInfo(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.root = source["root"];
-	        this.totalText = source["totalText"];
-	        this.totalBytes = source["totalBytes"];
-	        this.sessions = source["sessions"];
-	        this.oldestName = source["oldestName"];
-	        this.oldestAgeDays = source["oldestAgeDays"];
-	        this.oldestDate = source["oldestDate"];
-	        this.retentionDays = source["retentionDays"];
-	        this.maxBytesText = source["maxBytesText"];
-	        this.maxSessionsText = source["maxSessionsText"];
-	        this.nextPrune = source["nextPrune"];
 	    }
 	}
 	export class PackageItem {
@@ -608,11 +590,11 @@ export namespace main {
 	    id: string;
 	    label: string;
 	    semantics: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new StepInfo(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -665,6 +647,38 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class TrashStatusInfo {
+	    root: string;
+	    totalText: string;
+	    totalBytes: number;
+	    sessions: number;
+	    oldestName: string;
+	    oldestAgeDays: number;
+	    oldestDate: string;
+	    retentionDays: number;
+	    maxBytesText: string;
+	    maxSessionsText: string;
+	    nextPrune: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TrashStatusInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.root = source["root"];
+	        this.totalText = source["totalText"];
+	        this.totalBytes = source["totalBytes"];
+	        this.sessions = source["sessions"];
+	        this.oldestName = source["oldestName"];
+	        this.oldestAgeDays = source["oldestAgeDays"];
+	        this.oldestDate = source["oldestDate"];
+	        this.retentionDays = source["retentionDays"];
+	        this.maxBytesText = source["maxBytesText"];
+	        this.maxSessionsText = source["maxSessionsText"];
+	        this.nextPrune = source["nextPrune"];
+	    }
 	}
 
 }

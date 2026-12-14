@@ -34,6 +34,10 @@ export function DiscardPlan() {
   return window['go']['main']['App']['DiscardPlan']();
 }
 
+export function DoctorHealth() {
+  return window['go']['main']['App']['DoctorHealth']();
+}
+
 export function DryRunCleanup(arg1) {
   return window['go']['main']['App']['DryRunCleanup'](arg1);
 }

@@ -1,7 +1,7 @@
 import './style.css';
 import './app.css';
 
-import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DryRunCleanup, EmptyTrash,
+import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
   ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus} from '../wailsjs/go/main/App';
 import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
@@ -94,6 +94,7 @@ document.querySelector('#app').innerHTML = `
         <div id="scheduled-tasks-card"><div class="result-empty">Zamanlanmış görevler yükleniyor…</div></div>
         <div id="kesif-ayar-card"><div class="result-empty">Keşif eşikleri yükleniyor…</div></div>
         <div id="trash-card"><div class="result-empty">Çöp kutusu durumu yükleniyor…</div></div>
+        <div id="health-card"><div class="result-empty">Sağlık denetimi yükleniyor…</div></div>
       </section>
       <section>
         <div class="step-title">
@@ -232,6 +233,7 @@ loadProfile();
 loadScheduledTasks();
 loadKesifAyarlar();
 loadTrashStatus();
+loadDoctorHealth();
 LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
 
 function isPlanStepId(id) {
@@ -1309,6 +1311,39 @@ async function emptyTrashNow() {
     setBusy(false);
     loadTrashStatus();
   }
+}
+
+// Sağlık kartı: --dogrula doktorunun bulguları (salt okunur özet).
+function renderDoctorHealth(findings) {
+  const el = document.getElementById('health-card');
+  if (!el) return;
+  if (!findings) {
+    el.innerHTML = '<div class="result-empty">Sağlık denetimi okunamadı.</div>';
+    return;
+  }
+  const warns = findings.filter((f) => f.level === 'UYARI');
+  const infos = findings.filter((f) => f.level === 'BILGI');
+  const oks = findings.filter((f) => f.level === 'OK');
+  const row = (f) => `<div class="scan-desc"><span class="tag ${f.level === 'UYARI' ? 'file' : 'sys'}">${escapeHTML(f.level)}</span> ${escapeHTML(f.text)}</div>`;
+  el.innerHTML = `
+    <div class="result-card">
+      <div class="result-head">
+        <h3>🩺 Sağlık</h3><span class="when">durum dosyaları · salt okunur denetim</span>
+        <button id="doctor-refresh" class="btn small">Yenile</button>
+      </div>
+      <div class="scan-desc">${oks.length} uygun · ${warns.length} uyarı · ${infos.length} bilgi</div>
+      ${warns.map(row).join('')}
+      ${infos.map(row).join('')}
+    </div>`;
+  document.getElementById('doctor-refresh')?.addEventListener('click', loadDoctorHealth);
+}
+
+function loadDoctorHealth() {
+  const el = document.getElementById('health-card');
+  if (el) el.innerHTML = '<div class="result-empty">Sağlık denetimi koşuluyor…</div>';
+  DoctorHealth().then(renderDoctorHealth).catch(() => {
+    if (el) el.innerHTML = '<div class="result-empty">Sağlık denetimi okunamadı.</div>';
+  });
 }
 
 // Hatırlanan envanter: betiğin sakladığı son ölçümün özeti. Taze tarama

@@ -1170,6 +1170,22 @@ fi
 # yardımcılar ve parolasız sudo gibi sessizce devre dışı kalan koşulları
 # tek raporda gösterir. Bilgi amaçlı; hiçbiri çıkış kodunu değiştirmez
 # (asıl doğrulama ayar denetimidir, hatada zaten çıkılmıştır).
+trash_sessions_info() {
+    local root=$1 now dir mtime age size
+    [[ -d $root ]] || return 0
+    now=$(date +%s)
+    while IFS= read -r -d '' dir; do
+        [[ -d $dir ]] || continue
+        mtime=$(stat -c %Y -- "$dir" 2>/dev/null) || continue
+        [[ $mtime =~ ^[0-9]+$ ]] || continue
+        age=$(( (now - mtime) / 86400 ))
+        (( age < 0 )) && age=0
+        size=$(du_bytes "$dir") || size=0
+        [[ $size =~ ^[0-9]+$ ]] || size=0
+        printf '%s\t%s\t%s\t%s\n' "$dir" "$mtime" "$age" "$size"
+    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null | LC_ALL=C sort -z)
+}
+
 validate_doctor() {
     echo "Ortam doktoru (uyarılar çıkış kodunu değiştirmez):"
     local yardimci kaynak durum_dizini birim birim_dosya kurulu_birim durum
@@ -1286,6 +1302,109 @@ validate_doctor() {
     else
         echo "  [BILGI] notify-send yok; masaüstü bildirimleri atlanır"
     fi
+    # --- Durum dosyaları sağlık denetimi (salt okunur; boyutu/yaşı/bütünlüğü) ---
+    echo "  Durum dosyaları:"
+    local doc_dizin=$durum_dizini doc_dizin_ui doc_simdi doc_mtime doc_yas doc_boyut doc_sayi doc_toplam doc_kok doc_pid doc_birim doc_hedef
+    doc_simdi=$(date +%s)
+    if [[ -d $doc_dizin && ! -r $doc_dizin ]]; then
+        echo "  [UYARI] Durum dizini okunamıyor: $doc_dizin"
+    fi
+    # Temizlik günlüğü: döndürme eşiği aşılmış mı?
+    if [[ -f $doc_dizin/temizlik.log ]]; then
+        doc_boyut=$(stat -c %s -- "$doc_dizin/temizlik.log" 2>/dev/null || echo 0)
+        if [[ $doc_boyut =~ ^[0-9]+$ ]] && (( doc_boyut > LOG_MAX_BYTES )); then
+            echo "  [UYARI] Günlük döndürme eşiğini aşıyor ($(human_bytes "$doc_boyut") > $(human_bytes "$LOG_MAX_BYTES")); sonraki çalıştırmada döndürülür"
+        else
+            echo "  [OK] Günlük: $(human_bytes "${doc_boyut:-0}")"
+        fi
+    else
+        echo "  [BILGI] Günlük yok (henüz temizlik yapılmadı)"
+    fi
+    # Envanter durumu ve arşiv görüntüleri
+    if [[ -f $doc_dizin/envanter.tsv ]]; then
+        doc_boyut=$(stat -c %s -- "$doc_dizin/envanter.tsv" 2>/dev/null || echo 0)
+        doc_mtime=$(stat -c %Y -- "$doc_dizin/envanter.tsv" 2>/dev/null || echo "$doc_simdi")
+        doc_yas=$(( (doc_simdi - doc_mtime) / 86400 ))
+        if (( doc_yas > 30 )); then
+            echo "  [BILGI] Envanter durumu eski (${doc_yas} gün): $(human_bytes "${doc_boyut:-0}"), son ölçüm $(date -d "@$doc_mtime" '+%F' 2>/dev/null || echo '?')"
+        else
+            echo "  [OK] Envanter durumu: $(human_bytes "${doc_boyut:-0}"), son ölçüm $(date -d "@$doc_mtime" '+%F' 2>/dev/null || echo '?') (${doc_yas} gün önce)"
+        fi
+    else
+        echo "  [BILGI] Envanter durumu yok (henüz envanter koşulmadı)"
+    fi
+    if [[ -d $doc_dizin/arsiv ]]; then
+        doc_sayi=$(find "$doc_dizin/arsiv" -maxdepth 1 -type f -name 'envanter-*.tsv' 2>/dev/null | wc -l)
+        doc_sayi=${doc_sayi//[[:space:]]/}
+        if [[ $doc_sayi =~ ^[0-9]+$ ]] && (( ENVANTER_HISTORY > 0 && doc_sayi > ENVANTER_HISTORY )); then
+            echo "  [UYARI] Envanter arşivi sınırın üstünde ($doc_sayi > $ENVANTER_HISTORY görüntü); budama sonraki envanterde çalışır"
+        elif [[ $doc_sayi =~ ^[0-9]+$ ]] && (( doc_sayi > 0 )); then
+            echo "  [OK] Envanter arşivi: $doc_sayi görüntü"
+        fi
+    fi
+    # Keşif görüntüsü (Docker imaj envanteri ölçümleri dahil)
+    if [[ -f $doc_dizin/kesif-son.tsv ]]; then
+        doc_mtime=$(stat -c %Y -- "$doc_dizin/kesif-son.tsv" 2>/dev/null || echo "$doc_simdi")
+        doc_yas=$(( (doc_simdi - doc_mtime) / 86400 ))
+        if (( doc_yas > 30 )); then
+            echo "  [BILGI] Keşif görüntüsü eski (${doc_yas} gün): Docker imaj envanteri de bu görüntüde"
+        else
+            echo "  [OK] Keşif görüntüsü güncel (${doc_yas} gün önce; Docker envanteri dahil)"
+        fi
+    else
+        echo "  [BILGI] Keşif görüntüsü yok (henüz keşif koşulmadı)"
+    fi
+    # Plan artıkları (arayüz durumu)
+    doc_dizin_ui="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik-ui"
+    if [[ -e $doc_dizin_ui/plan-yeni.tsv ]]; then
+        echo "  [UYARI] Yarım plan oluşturma artığı var: $doc_dizin_ui/plan-yeni.tsv (arayüz açılışında temizlenir)"
+    fi
+    if [[ -f $doc_dizin_ui/plan.tsv ]]; then
+        doc_sayi=$(grep -cE '^(big|dup)\t' "$doc_dizin_ui/plan.tsv" 2>/dev/null || echo 0)
+        echo "  [BILGI] Bekleyen plan var ($doc_dizin_ui/plan.tsv, $doc_sayi satır); arayüzde Uygula ile sürer ya da Discard ile silinir"
+    elif [[ ! -e $doc_dizin_ui/plan-yeni.tsv ]]; then
+        echo "  [OK] Plan artığı yok"
+    fi
+    # Çöp kutusu meta verisi: boyut/sayı sınırları ve süresi dolmuş oturumlar
+    doc_kok="${TRASH_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu}"
+    doc_sayi=0; doc_toplam=0; doc_yas=0
+    while IFS=$'\t' read -r _satir _mtime _yas _boyut; do
+        [[ -n ${_satir:-} ]] || continue
+        doc_sayi=$((doc_sayi + 1))
+        doc_toplam=$((doc_toplam + ${_boyut:-0}))
+        if (( doc_sayi == 1 || _yas > doc_yas )); then doc_yas=${_yas:-0}; fi
+    done < <(trash_sessions_info "$doc_kok" 2>/dev/null || true)
+    if (( doc_sayi == 0 )); then
+        echo "  [OK] Çöp kutusu boş: $doc_kok"
+    elif { (( TRASH_MAX_BYTES > 0 && doc_toplam > TRASH_MAX_BYTES )); } || { (( TRASH_MAX_SESSIONS > 0 && doc_sayi > TRASH_MAX_SESSIONS )); }; then
+        echo "  [UYARI] Çöp kutusu kapasite sınırında/aştı ($doc_sayi oturum, $(human_bytes "$doc_toplam")); yeni silmede en eskiler budanır"
+    elif (( TRASH_RETENTION_DAYS > 0 && doc_yas >= TRASH_RETENTION_DAYS )); then
+        echo "  [BILGI] Çöp kutusunda süresi dolmuş oturum var ($doc_sayi oturum, $(human_bytes "$doc_toplam"), en eski ${doc_yas} gün); --cop-kutusu-temizle ile budanır"
+    else
+        echo "  [OK] Çöp kutusu: $doc_sayi oturum, $(human_bytes "$doc_toplam")"
+    fi
+    # Kilit: bu süreç zaten kilidi tutuyor olabilir (dogrula sırasında)
+    if [[ -f ${LOCK_FILE:-} ]]; then
+        doc_pid=$(tail -n 1 "$LOCK_FILE" 2>/dev/null || true)
+        if [[ $doc_pid == "$$" ]]; then
+            echo "  [BILGI] Kilit bu süreçte (PID $doc_pid); stale kilit yok"
+        elif [[ $doc_pid =~ ^[0-9]+$ ]] && kill -0 "$doc_pid" 2>/dev/null; then
+            echo "  [BILGI] Kilit başka süreçte (PID $doc_pid, $LOCK_FILE)"
+        elif [[ $doc_pid =~ ^[0-9]+$ ]]; then
+            echo "  [BILGI] Stale kilit dosyası var (sahibi PID $doc_pid artık yok; zararsız, flock sahiplenince üzerine yazılır)"
+        fi
+    fi
+    # Bozuk birim yolları: kurulu birimin ExecStart hedefi yoksa
+    for doc_birim in "$HOME/.config/systemd/user"/guvenli-temizlik-*.service; do
+        [[ -f $doc_birim ]] || continue
+        doc_hedef=$(sed -n 's/^ExecStart=-*//p' "$doc_birim" 2>/dev/null | head -n 1)
+        doc_hedef=${doc_hedef%%[[:space:]]*}
+        doc_hedef=${doc_hedef//%h/$HOME}
+        [[ $doc_hedef == /* && $doc_hedef != *%* ]] || continue
+        if [[ ! -e $doc_hedef ]]; then
+            echo "  [UYARI] Birim yolu kırık: ${doc_birim##*/} -> $doc_hedef (yok); birimi güncelleyin ya da yeniden kurun"
+        fi
+    done
     return 0
 }
 
@@ -1569,22 +1688,6 @@ trash_root_or_exit() {
 
 # Oturum listesi: yol<TAB>mtime<TAB>yaş(gün)<TAB>boyut(bayt) satırları.
 # Kök yoksa hiçbir şey basılmaz.
-trash_sessions_info() {
-    local root=$1 now dir mtime age size
-    [[ -d $root ]] || return 0
-    now=$(date +%s)
-    while IFS= read -r -d '' dir; do
-        [[ -d $dir ]] || continue
-        mtime=$(stat -c %Y -- "$dir" 2>/dev/null) || continue
-        [[ $mtime =~ ^[0-9]+$ ]] || continue
-        age=$(( (now - mtime) / 86400 ))
-        (( age < 0 )) && age=0
-        size=$(du_bytes "$dir") || size=0
-        [[ $size =~ ^[0-9]+$ ]] || size=0
-        printf '%s\t%s\t%s\t%s\n' "$dir" "$mtime" "$age" "$size"
-    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null | LC_ALL=C sort -z)
-}
-
 # --cop-kutusu-durum: salt okunur özet (toplam boyut, oturum sayısı, en eski
 # oturum, saklama/kapasite sınırları ve sonraki otomatik budama bilgisi).
 trash_status() {
