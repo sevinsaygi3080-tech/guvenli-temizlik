@@ -200,6 +200,10 @@ $EDITOR /tmp/temizlik.plani                         # planı gözden geçir
 - `big` adımında listedeki **tüm** adaylar plana yazılır ve `--apply` bunların
   hepsini siler; planı uygulamadan önce gözden geçir. Kapsamı değiştirmek için
   planı `--sadece`/`--atla` ile yeniden üret.
+- Aynı dosyaya yeniden plan üretmek önceki aday kümesiyle farkı yazar
+  (plan üstbilgisinde `# fark` satırı: eklenen/çıkan/değişen sayıları ve
+  baytları) ve özet çıktısında tek satırla gösterir; öncekinin zamanı
+  `# fark_oncesi` satırındadır. UI aynı bilgiyi `diff*` alanlarıyla okur.
 - Plan biçimi sekmeyle ayrılmıştır ve elle düzenlemek için tasarlanmamıştır;
   değiştirilen satırların özeti eşleşmeyeceği için o yollar silinmez.
 
@@ -306,6 +310,13 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
   işaretlenir; çıkış kodu değişmez (zamanlayıcıyı kırmaz). Uyarı ayrıca
   masaüstü bildirimi (`notify-send`, varsa) gönderir; `ENVANTER_BILDIRIM=0`
   ile kapatılır. Bildirim gönderilemezse sessizce geçilir.
+- **Artımlı tarama** (`ENVANTER_ARTIMLI=1`): derinliği en az 2 olan ve dizin
+  parmak izi (mtime/ctime/dev/ino) önceki görüntüyle aynı olan dizinler
+  inilmeden atlanır; satırları ve toplamları taşınır. Sınır: dosya içeriğinin
+  yerinde değişmesi üst dizinin mtime'ını değiştirmez, değişikliği ancak
+  üst dizin değişince (ekleme/silme/yeniden adlandırma) ya da tam taramada
+  görürsünüz. Envanter izleme içindir; silme kararları `big`/`dup`
+  adımlarında taze anlık görüntülerle verilir.
 - **Zamanlama**: `systemd/` altındaki kullanıcı birimleriyle haftalık
   otomatik takip kurulabilir:
 
@@ -459,7 +470,7 @@ döndürülür. Seçenekler de günlüğe yazılır.
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
 anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES, DURUM_MAX_BYTES, DURUM_MAX_AGE_DAYS,
-SCAN_DEPTH, SCAN_TIMEOUT, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM, KESIF_ALERT_BYTES, KESIF_ALERT_PCT, KESIF_EXTRA_MIN_BYTES, KESIF_EXTRA_LIMIT, KESIF_EXTRA_TIMEOUT, KESIF_SPOT_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, TRASH_MAX_BYTES, TRASH_MAX_SESSIONS, KORUNAN,
+SCAN_DEPTH, SCAN_TIMEOUT, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM, ENVANTER_ARTIMLI, KESIF_ALERT_BYTES, KESIF_ALERT_PCT, KESIF_EXTRA_MIN_BYTES, KESIF_EXTRA_LIMIT, KESIF_EXTRA_TIMEOUT, KESIF_SPOT_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, TRASH_MAX_BYTES, TRASH_MAX_SESSIONS, KORUNAN,
 HARIC/EXCLUDE, DUP_HASH, DOCKER_KORU_IMAJLAR). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
 Anahtarların varsayılanları, aralıkları, birimleri ve hangi yüzeylerde
 (man, `--dogrula`, `--ayarlar`, README, arayüz) göründükleri

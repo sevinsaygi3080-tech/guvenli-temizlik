@@ -318,6 +318,13 @@ type PlanInfo struct {
 	Stale   int    `json:"stale"`
 	Skipped int    `json:"skipped"`
 	Failed  int    `json:"failed"`
+	// Önceki plana göre fark (betiğin "# fark" üstbilgisi; ilk planda 0).
+	DiffAdded       int    `json:"diffAdded"`
+	DiffAddedBytes  int64  `json:"diffAddedBytes"`
+	DiffRemoved     int    `json:"diffRemoved"`
+	DiffRemovedBytes int64 `json:"diffRemovedBytes"`
+	DiffChanged     int    `json:"diffChanged"`
+	DiffPrevCreated string `json:"diffPrevCreated"`
 	// İşlem günlüğü: kesinti sonrası nerede kaldığı / ne silindi / ne kaldı.
 	JournalPath   string `json:"journalPath"`
 	JournalStatus string `json:"journalStatus"`
@@ -1281,6 +1288,32 @@ func readPlan(path string) (PlanInfo, error) {
 		// 11 alanın altında kaldığı için aşağıdaki kapıya takılmaz).
 		if strings.HasPrefix(line, "# durum: ") {
 			info.Status = strings.TrimSpace(strings.TrimPrefix(line, "# durum:"))
+			continue
+		}
+		if line == "# fark" || strings.HasPrefix(line, "# fark\t") {
+			for _, kv := range strings.Split(line, "\t")[1:] {
+				k, v, ok := strings.Cut(kv, "=")
+				if !ok {
+					continue
+				}
+				n, _ := strconv.ParseInt(v, 10, 64)
+				switch k {
+				case "eklenen":
+					info.DiffAdded = int(n)
+				case "eklenen_bayt":
+					info.DiffAddedBytes = n
+				case "cikan":
+					info.DiffRemoved = int(n)
+				case "cikan_bayt":
+					info.DiffRemovedBytes = n
+				case "degisen":
+					info.DiffChanged = int(n)
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "# fark_oncesi\t") {
+			info.DiffPrevCreated = strings.TrimSpace(strings.TrimPrefix(line, "# fark_oncesi\t"))
 			continue
 		}
 		if line == "# ozet" || strings.HasPrefix(line, "# ozet\t") {

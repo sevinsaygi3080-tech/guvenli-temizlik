@@ -146,9 +146,11 @@ kalır; güncel kayıtlar ve bekleyen plan budanmaz. Tarihsel arşivler, Docker
 imaj kayıtları, işlem günlükleri (plan artıkları) ve karar geçmişi yaş/üst
 sınırla atomik budanır.
 .TP
-.B ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM
+.B ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM, ENVANTER_ARTIMLI
 Kalıcı envanterin dosya alt sınırı, rapor sınırı, arşiv kaydı sayısı,
-büyüme uyarı eşiği ve bildirim anahtarı; guvenli-temizlik.conf
+büyüme uyarı eşiği, bildirim anahtarı ve artımlı tarama anahtarı (1:
+parmak izi değişmeyen derin dizinler önceki görüntüden alınır; yerinde
+içerik değişikliği üst dizin değişene dek görünmez); guvenli-temizlik.conf
 anahtarlarıyla aynıdır.
 .TP
 .B KESIF_ALERT_BYTES, KESIF_ALERT_PCT, KESIF_EXTRA_MIN_BYTES, KESIF_EXTRA_LIMIT, KESIF_EXTRA_TIMEOUT, KESIF_SPOT_TIMEOUT

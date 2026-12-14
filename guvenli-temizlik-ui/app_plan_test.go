@@ -439,6 +439,33 @@ func TestDiscardPlanKeepsStateDir(t *testing.T) {
 	}
 }
 
+func TestReadPlanDiffHeader(t *testing.T) {
+	home := t.TempDir()
+	victim := writeVictim(t, home, "planli.bin", 4096)
+	planPath := filepath.Join(t.TempDir(), "plan.tsv")
+	content := "# guvenli-temizlik plan v1\n" +
+		"home\t" + home + "\n" +
+		"created\t2026-01-03 09:00:00\n" +
+		"# durum: yazildi\n" +
+		"# ozet\tkosu=0\tsatir=1\tsilinen=0\teski=0\tatlan=0\thata=0\tzaman=2026-01-03 09:00:00\n" +
+		"# fark_oncesi\t2026-01-01 10:00:00\n" +
+		"# fark\teklenen=2\teklenen_bayt=3000\tcikan=1\tcikan_bayt=500\tdegisen=1\n" +
+		"big\t-\t" + victim + "\t1\t2\t4096\t4\t5\t6\t7\t8\n"
+	if err := os.WriteFile(planPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := readPlan(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.DiffAdded != 2 || info.DiffAddedBytes != 3000 || info.DiffRemoved != 1 || info.DiffRemovedBytes != 500 || info.DiffChanged != 1 {
+		t.Errorf("plan farkı yanlış ayrıştırıldı: %+v", info)
+	}
+	if info.DiffPrevCreated != "2026-01-01 10:00:00" {
+		t.Errorf("önceki plan zamanı yanlış: %q", info.DiffPrevCreated)
+	}
+}
+
 func TestReadPlanLifecycleSummary(t *testing.T) {
 	home := t.TempDir()
 	victim := writeVictim(t, home, "planli.bin", 4096)

@@ -855,5 +855,65 @@ class AnaTest(unittest.TestCase):
         self.assertEqual(rc, 1)
 
 
+class ArtimliEnvanterTest(unittest.TestCase):
+    """Artımlı tarama: parmak izi aynı derin dizinler atlanır; üst dizin
+    değişince yeni içerik yeniden taranır."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = os.path.join(self.tmp.name, "home")
+        self.durum = os.path.join(self.tmp.name, "state", "envanter.tsv")
+        self.json_yol = os.path.join(self.tmp.name, "r.json")
+        os.makedirs(self.home)
+        dolu(os.path.join(self.home, "Videolar", "film.mkv"), 3)
+        dolu(os.path.join(self.home, ".cache", "uyg", "onbellek.bin"), 2)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _kos(self, artimli=False):
+        argv = ["--home", self.home, "--durum-dosya", self.durum,
+                "--min-bayt", str(MB), "--limit", "20",
+                "--zaman-asimi", "60", "--simdi", str(SIMDI),
+                "--json", self.json_yol]
+        if artimli:
+            argv.append("--artimli")
+        self.assertEqual(envanter.ana(argv), 0)
+        with open(self.json_yol, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_degismeyen_agac_yeniden_kullanilir(self):
+        tam = self._kos()
+        artimli = self._kos(artimli=True)
+        # .cache/uyg (derinlik 2) yeniden kullanıldı; Videolar köke yakın
+        # (derinlik 1) olduğu için her koşuda yeniden inilir.
+        self.assertGreaterEqual(artimli["incremental_reused_dirs"], 1)
+        # Toplamlar tam taramayla aynı: taşınan dizin toplamları kaybolmadı.
+        for alan in ("total_disk_bytes", "total_apparent_bytes",
+                     "scanned_files", "tracked_files", "counted_files"):
+            self.assertEqual(artimli[alan], tam[alan], alan)
+
+    def test_icerik_degiskligi_ust_dizin_degisene_kadar_gorulmez(self):
+        self._kos()
+        yol = os.path.join(self.home, ".cache", "uyg", "onbellek.bin")
+        dolu(yol, 4)  # Yerinde yazım: .cache/uyg mtime'ı değişmez.
+        artimli = self._kos(artimli=True)
+        self.assertGreaterEqual(artimli["incremental_reused_dirs"], 1)
+        self.assertEqual(artimli["total_apparent_bytes"], 5 * MB)
+
+    def test_yeni_dosya_ust_dizin_mtime_degistirir(self):
+        tam = self._kos()
+        dolu(os.path.join(self.home, ".cache", "uyg", "yeni.bin"), 2)
+        artimli = self._kos(artimli=True)
+        self.assertEqual(artimli["incremental_reused_dirs"], 0)
+        self.assertEqual(artimli["total_apparent_bytes"],
+                         tam["total_apparent_bytes"] + 2 * MB)
+        # Taşınan satırlar artımlı koşuda da duruyor.
+        satirlar, _home, _bozuk, _meta = envanter.oncekiyi_oku(self.durum)
+        yollar = [s["yol"] for s in satirlar]
+        self.assertTrue(any(y.endswith("yeni.bin") for y in yollar))
+        self.assertTrue(any(y.endswith("onbellek.bin") for y in yollar))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

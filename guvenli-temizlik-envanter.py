@@ -209,7 +209,12 @@ def dir_anahtar(home, yol, seviye):
     return os.sep.join(parca[:seviye])
 
 
-def yuru(home, esik, sure_siniri):
+def _sifir_dizinagg():
+    return {"gorulen": 0, "sayi": 0, "disk": 0, "gorunur": 0,
+            "kucuk_sayi": 0, "kucuk_disk": 0, "atlanan_isim": 0}
+
+
+def yuru(home, esik, sure_siniri, artimli=False, onceki=None):
     """HOME altındaki düzenli dosyaları ölçer.
 
     Dönüş: (satırlar, istatistik sözlüğü). Satır: yol, gorunur, disk, mtime,
@@ -221,22 +226,98 @@ def yuru(home, esik, sure_siniri):
     izlenmez. Süre aşılırsa yarım kalan tarama kısmi sayılır ve olduğu gibi
     döndürülür: big adımının aksine kısmi sonuç "hiçbir şey" yerine "eksik
     bilgiyle" raporlanır.
+
+    Artımlı kip (artimli + onceki=(satırlar, meta)): derinliği >= 2 olan ve
+    parmak izi (dizin mtime/ctime/dev/ino) önceki görüntüyle birebir aynı
+    dizinler inilmeden atlanır; satırları ve dizin toplamları önceki
+    görüntüden taşınır. Sınır: dosya İÇERİĞİNİN yerinde değişmesi üst
+    dizinin mtime'ını değiştirmez; bu yüzden artımlı görüntü değişiklikleri
+    ancak üst dizin değişince (ekleme/silme/yeniden adlandırma) ya da tam
+    taramada görür. Envanter yalnızca izleme içindir; silme kararları
+    big/dup adımlarında taze anlık görüntülerle verilir.
     """
     satirlar = []
     ist = {"gorulen": 0, "atlanen_isim": 0, "reddedilen": 0, "tamam": True,
-           "kucuk_sayi": 0, "kucuk_disk": 0, "dizinler": {1: {}, 2: {}}}
+           "kucuk_sayi": 0, "kucuk_disk": 0, "dizinler": {1: {}, 2: {}},
+           "dizinagg": {}, "artimli_dizin": 0}
     son_tarih = time.monotonic() + sure_siniri
     sayilan_ino = set()
-    yigin = [home]
+    prev_agg = {}
+    prev_by_prefix = {}
+    if artimli and onceki:
+        _prev_rows, _prev_meta = onceki
+        prev_agg = (_prev_meta or {}).get("dizinagg") or {}
+        for r in _prev_rows:
+            rel_r = goreceli(home, r["yol"])
+            parca_r = rel_r.split(os.sep)
+            for d in range(2, len(parca_r)):
+                prev_by_prefix.setdefault(os.sep.join(parca_r[:d]), []).append(r)
+    agg_direct = {}
+    fp_map = {}
+
+    def agg_ekle(hedef, kaynak):
+        for k in ("gorulen", "sayi", "disk", "gorunur",
+                  "kucuk_sayi", "kucuk_disk", "atlanan_isim"):
+            hedef[k] += kaynak.get(k, 0)
+
+    yigin = [(home, ".", None, False)]
     sayac = 0
     while yigin:
-        dizin = yigin.pop()
+        dizin, rel, ust_rel, bitti = yigin.pop()
+        if bitti:
+            toplam = agg_direct.pop(rel, _sifir_dizinagg())
+            kayit = dict(toplam)
+            fp = fp_map.get(rel)
+            if fp:
+                kayit.update(fp)
+            ist["dizinagg"][rel] = kayit
+            if ust_rel is not None:
+                agg_ekle(agg_direct.setdefault(ust_rel, _sifir_dizinagg()), toplam)
+            continue
+        # Parmak izi (yalnızca alt dizinlerde; kök her koşuda inilir).
+        fp = None
+        if rel != ".":
+            try:
+                st_d = os.lstat(dizin)
+                fp = {"mtime_ns": st_d.st_mtime_ns, "ctime_ns": st_d.st_ctime_ns,
+                      "dev": st_d.st_dev, "ino": st_d.st_ino}
+                fp_map[rel] = fp
+            except OSError:
+                ist["reddedilen"] += 1
+        # Artımlı yeniden kullanım: derinlik >= 2 ve parmak izi aynıysa inme.
+        if artimli and fp is not None and os.sep in rel:
+            pagg = prev_agg.get(rel)
+            if pagg and all(pagg.get(k) == fp[k]
+                            for k in ("mtime_ns", "ctime_ns", "dev", "ino")):
+                tasinan = {k: int(pagg.get(k, 0)) for k in
+                           ("gorulen", "sayi", "disk", "gorunur",
+                            "kucuk_sayi", "kucuk_disk", "atlanan_isim")}
+                agg_direct[rel] = tasinan
+                ist["gorulen"] += tasinan["gorulen"]
+                ist["atlanen_isim"] += tasinan["atlanan_isim"]
+                ist["kucuk_sayi"] += tasinan["kucuk_sayi"]
+                ist["kucuk_disk"] += tasinan["kucuk_disk"]
+                parca = rel.split(os.sep)
+                for seviye, anahtar in ((1, parca[0]), (2, os.sep.join(parca[:2]))):
+                    g = ist["dizinler"][seviye].setdefault(
+                        anahtar, {"disk": 0, "gorunur": 0, "sayi": 0})
+                    g["disk"] += tasinan["disk"]
+                    g["gorunur"] += tasinan["gorunur"]
+                    g["sayi"] += tasinan["sayi"]
+                for r in prev_by_prefix.get(rel, []):
+                    satirlar.append(dict(r))
+                    sayilan_ino.add((r["dev"], r["ino"]))
+                ist["artimli_dizin"] += 1
+                yigin.append((dizin, rel, ust_rel, True))
+                continue
         try:
             with os.scandir(dizin) as it:
                 girdiler = sorted(it, key=lambda g: g.name)
         except OSError:
             ist["reddedilen"] += 1
             continue
+        dogrudan = agg_direct.setdefault(rel, _sifir_dizinagg())
+        alt_dizinler = []
         for girdi in girdiler:
             sayac += 1
             if sayac % 512 == 0 and time.monotonic() > son_tarih:
@@ -244,7 +325,7 @@ def yuru(home, esik, sure_siniri):
                 return satirlar, ist
             try:
                 if girdi.is_dir(follow_symlinks=False):
-                    yigin.append(girdi.path)
+                    alt_dizinler.append(girdi.path)
                     continue
                 if not girdi.is_file(follow_symlinks=False):
                     continue
@@ -253,6 +334,7 @@ def yuru(home, esik, sure_siniri):
                 ist["reddedilen"] += 1
                 continue
             ist["gorulen"] += 1
+            dogrudan["gorulen"] += 1
             gorunur = st.st_size
             disk = (st.st_blocks or 0) * 512
             yol = girdi.path
@@ -260,6 +342,9 @@ def yuru(home, esik, sure_siniri):
             sayildi = 1 if anahtar not in sayilan_ino else 0
             sayilan_ino.add(anahtar)
             if sayildi:
+                dogrudan["sayi"] += 1
+                dogrudan["disk"] += disk
+                dogrudan["gorunur"] += gorunur
                 for seviye in (1, 2):
                     g = ist["dizinler"][seviye].setdefault(
                         dir_anahtar(home, yol, seviye),
@@ -271,11 +356,14 @@ def yuru(home, esik, sure_siniri):
                 if sayildi:
                     ist["kucuk_sayi"] += 1
                     ist["kucuk_disk"] += disk
+                    dogrudan["kucuk_sayi"] += 1
+                    dogrudan["kucuk_disk"] += disk
                 continue
             if not isim_guvenli(yol):
                 # TSV/JSON bu adları güvenle taşıyamaz; sessizce yutmak
                 # yerine say. (Dizin toplamına yukarıda zaten girdi.)
                 ist["atlanen_isim"] += 1
+                dogrudan["atlanan_isim"] += 1
                 continue
             satirlar.append({
                 "yol": yol, "gorunur": gorunur, "disk": disk,
@@ -283,8 +371,12 @@ def yuru(home, esik, sure_siniri):
                 "dev": st.st_dev, "ino": st.st_ino, "nlink": st.st_nlink,
                 "kategori": kategori(yol), "sayildi": sayildi,
             })
+        yigin.append((dizin, rel, ust_rel, True))
+        for alt in alt_dizinler:
+            alt_rel = alt[len(home) + 1:] if alt.startswith(home + os.sep) else \
+                goreceli(home, alt)
+            yigin.append((alt, alt_rel, rel, False))
     return satirlar, ist
-
 
 def oncekiyi_oku(dosya):
     """Önceki durum dosyasını okur.
@@ -295,7 +387,7 @@ def oncekiyi_oku(dosya):
     """
     satirlar, home, bozuk = [], None, 0
     meta = {"created": None, "complete": True, "fs": None, "schema": None,
-            "dizinler": {1: {}, 2: {}}}
+            "dizinler": {1: {}, 2: {}}, "dizinagg": {}}
     try:
         with open(dosya, encoding="utf-8", errors="surrogateescape") as fh:
             for satir in fh:
@@ -334,6 +426,21 @@ def oncekiyi_oku(dosya):
                                 "disk": int(parca[2]),
                                 "gorunur": int(parca[3]),
                                 "sayi": int(parca[4]),
+                            }
+                        except ValueError:
+                            bozuk += 1
+                    elif len(parca) == 13 and parca[0] == "dizinagg":
+                        # rel, mtime_ns, ctime_ns, dev, ino, disk, gorunur, sayi,
+                        # gorulen, kucuk_sayi, kucuk_disk, atlanan_isim
+                        try:
+                            meta["dizinagg"][parca[1]] = {
+                                "mtime_ns": int(parca[2]), "ctime_ns": int(parca[3]),
+                                "dev": int(parca[4]), "ino": int(parca[5]),
+                                "disk": int(parca[6]), "gorunur": int(parca[7]),
+                                "sayi": int(parca[8]), "gorulen": int(parca[9]),
+                                "kucuk_sayi": int(parca[10]),
+                                "kucuk_disk": int(parca[11]),
+                                "atlanan_isim": int(parca[12]),
                             }
                         except ValueError:
                             bozuk += 1
@@ -662,6 +769,7 @@ def rapor_veri(home, satirlar, ist, eski, eski_home, limit, esik, simdi,
         "denied": ist["reddedilen"],
         "small_files": ist.get("kucuk_sayi", 0),
         "small_disk_bytes": ist.get("kucuk_disk", 0),
+        "incremental_reused_dirs": ist.get("artimli_dizin", 0),
         "history": [{"created_epoch": n["epoch"],
                      "total_disk_bytes": n["total_disk"],
                      "complete": n["complete"]} for n in tarihce],
@@ -861,6 +969,11 @@ def metin_rapor(veri, durum_dosya, bozuk_onceki):
                  "gündür değişmemiş, sparse = görünür boyut yanıltıcı.")
     satir.append("  Dizin toplamları eşik altı dosyaları da içerir; izlenen "
                  "dosya detayı durum dosyasındadır.")
+    if veri.get("incremental_reused_dirs"):
+        satir.append("  Artımlı tarama: %d dizin parmak izi değişmediği için "
+                     "önceki görüntüden alındı (yerinde içerik değişikliği "
+                     "üst dizin değişene dek görünmez)."
+                     % veri["incremental_reused_dirs"])
     satir.append("  Bu dosya envanteri durum dosyasında saklanır: %s"
                  % durum_dosya)
     satir.append("  Alt dizin detayı için durum dosyasını yola göre "
@@ -870,7 +983,8 @@ def metin_rapor(veri, durum_dosya, bozuk_onceki):
     return "\n".join(satir) + "\n"
 
 
-def durumu_yaz(dosya, home, satirlar, tamam, simdi, dizinler=None, fs=None):
+def durumu_yaz(dosya, home, satirlar, tamam, simdi, dizinler=None, fs=None,
+               dizinagg=None):
     dizin = os.path.dirname(os.path.abspath(dosya))
     os.makedirs(dizin, mode=0o700, exist_ok=True)
     fd, gecici = tempfile.mkstemp(dir=dizin, prefix=".envanter-tmp-")
@@ -894,6 +1008,19 @@ def durumu_yaz(dosya, home, satirlar, tamam, simdi, dizinler=None, fs=None):
                     g = dizinler[seviye][yol]
                     fh.write("# dir%d\t%s\t%d\t%d\t%d\n"
                              % (seviye, yol, g["disk"], g["gorunur"], g["sayi"]))
+            # Artımlı tarama parmak izleri: kök dışı her dizin için. Sekme/
+            # satırsonu içeren göreli adlar TSV'de taşınamaz; o dizinler hiç
+            # yeniden kullanılmaz (her koşuda yeniden inilir).
+            for yol in sorted(dizinagg or {}):
+                if yol == "." or "\t" in yol or "\n" in yol or "\r" in yol:
+                    continue
+                a = dizinagg[yol]
+                fh.write("# dizinagg\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n"
+                         % (yol, a.get("mtime_ns", 0), a.get("ctime_ns", 0),
+                            a.get("dev", 0), a.get("ino", 0), a.get("disk", 0),
+                            a.get("gorunur", 0), a.get("sayi", 0),
+                            a.get("gorulen", 0), a.get("kucuk_sayi", 0),
+                            a.get("kucuk_disk", 0), a.get("atlanan_isim", 0)))
             for s in sorted(satirlar, key=lambda x: x["yol"]):
                 fh.write("\t".join([
                     s["yol"], str(s["gorunur"]), str(s["disk"]),
@@ -958,6 +1085,9 @@ def ana(argv=None):
     p.add_argument("--min-bayt", type=int, default=1048576)
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--zaman-asimi", type=int, default=60)
+    p.add_argument("--artimli", action="store_true",
+                   help="parmak izi değişmeyen alt dizinleri önceki görüntüden "
+                        "al; içerik değişiklikleri üst dizin değişince görülür")
     p.add_argument("--uyari-bayti", type=int, default=0,
                    help="büyüme uyarı eşiği; 0 = kapalı")
     p.add_argument("--bildirim", type=int, default=None,
@@ -998,7 +1128,9 @@ def ana(argv=None):
     arsiv_dizin = arsivle(args.durum_dosya, eski_meta.get("created"),
                           args.arsiv_siniri)
     gecmis = arsiv_gecmisi(arsiv_dizin, home)
-    satirlar, ist = yuru(home, args.min_bayt, args.zaman_asimi)
+    satirlar, ist = yuru(home, args.min_bayt, args.zaman_asimi,
+                         artimli=args.artimli,
+                         onceki=(eski, eski_meta))
     acik_kayitlar, acik_durum = acik_silinmisler()
     veri = rapor_veri(home, satirlar, ist, eski, eski_home, args.limit,
                       args.min_bayt, simdi, args.zaman_asimi,
@@ -1008,7 +1140,8 @@ def ana(argv=None):
                       uyari_bayti=args.uyari_bayti)
     try:
         durumu_yaz(args.durum_dosya, home, satirlar, ist["tamam"], simdi,
-                   ist.get("dizinler"), veri.get("filesystem"))
+                   ist.get("dizinler"), veri.get("filesystem"),
+                   dizinagg=ist.get("dizinagg"))
     except OSError as exc:
         print("envanter: durum dosyası yazılamadı: %s" % exc, file=sys.stderr)
         return 1

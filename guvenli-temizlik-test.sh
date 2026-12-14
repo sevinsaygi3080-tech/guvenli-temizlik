@@ -2593,6 +2593,30 @@ require_text "$CFG_UNKNOWN_OUT" "Plan şeması desteklenmiyor" || exit 1
 echo "PASS: desteklenmeyen plan şeması uygulanmıyor" >&2
 rm -f "$PLAN_SCHEMA_FILE" "$CFG_UNKNOWN_OUT"
 
+# --- Plan farkı (önceki plana göre) --------------------------------------------
+PD_HOME=$(mktemp -d)
+PD_PLAN=$(mktemp)
+PD_OUT=$(mktemp)
+mkdir -p "$PD_HOME/proj"
+head -c 3000 /dev/zero > "$PD_HOME/proj/a.bin"
+env HOME="$PD_HOME" XDG_STATE_HOME="$PD_HOME/state" XDG_CONFIG_HOME="$PD_HOME/.config" MIN_FILE_BYTES=1024 \
+    "$SRC" --plan "$PD_PLAN" --sadece big >"$PD_OUT" 2>&1 || true
+require_text "$PD_PLAN" "a.bin" || exit 1
+# İkinci plandan önce: a büyür (boyutu değişen), b eklenir (yeni).
+head -c 500 /dev/zero >> "$PD_HOME/proj/a.bin"
+head -c 2000 /dev/zero > "$PD_HOME/proj/b.bin"
+env HOME="$PD_HOME" XDG_STATE_HOME="$PD_HOME/state" XDG_CONFIG_HOME="$PD_HOME/.config" MIN_FILE_BYTES=1024 \
+    "$SRC" --plan "$PD_PLAN" --sadece big >"$PD_OUT" 2>&1 || true
+require_text "$PD_OUT" "Önceki plana göre fark" || exit 1
+require_text "$PD_PLAN" "# fark" || exit 1
+if ! grep -Eq $'^# fark\teklenen=1\teklenen_bayt=2000\tcikan=0\tcikan_bayt=0\tdegisen=1$' "$PD_PLAN"; then
+    echo "FAIL: plan fark satırı beklenenden farklı" >&2
+    grep '^# fark' "$PD_PLAN" >&2
+    exit 1
+fi
+echo "PASS: plan farkı eklenen/değişen olarak hesaplanıyor" >&2
+rm -rf "$PD_HOME" "$PD_PLAN" "$PD_OUT"
+
 # --- İmza doğrulama + imzalı güncelleme ---------------------------------------
 # Sahte release: test anahtarıyla imzalanmış kaynak arşivi. Doğrulama
 # geçmeden hiçbir şey değişmemeli; geçince betik+dosyalar atomik güncellenmeli.

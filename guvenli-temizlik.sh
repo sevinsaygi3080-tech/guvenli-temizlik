@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.53"
+SCRIPT_VERSION="1.0.54"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
 # keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN), işlem günlüğü
@@ -2543,7 +2543,25 @@ require_safe_delete_runtime() {
 # boyut, aygıt/inode, mtime, ctime ve bağlantı sayısı. --apply bu özetle "hâlâ
 # değişmemiş mi?" kontrolünü yapar; eskimiş ya da elle düzenlenmiş satırlar
 # eşleşmez ve o yol silinmez.
+PLAN_PREV_TMP=""
 plan_begin() {
+    # Önceki planın aday haritası (adım/yol/boyut) geçici dosyada saklanır;
+    # üretim bitince plan_diff_write farkı yeni planın üstbilgisine yazar.
+    PLAN_PREV_TMP=""
+    if [[ -r $PLAN_FILE ]]; then
+        local _pt=""
+        _pt=$(mktemp "${TMPDIR:-/tmp}/gt-plan-onceki.XXXXXX" 2>/dev/null) || _pt=""
+        if [[ -n $_pt ]]; then
+            if LC_ALL=C awk -F'\t' '
+                $1 == "created" { print "# onceki_created\t" $2 }
+                ($1 == "dup" || $1 == "big") && NF >= 11 && $6 ~ /^[0-9]+$/ { print $1 "\t" $3 "\t" $6 }
+            ' "$PLAN_FILE" >"$_pt" 2>/dev/null && [[ -s $_pt ]]; then
+                PLAN_PREV_TMP=$_pt
+            else
+                rm -f -- "$_pt"
+            fi
+        fi
+    fi
     mkdir -p -- "$(dirname -- "$PLAN_FILE")" || return 1
     local simdi
     simdi=$(date '+%Y-%m-%d %H:%M:%S')
@@ -2557,6 +2575,47 @@ plan_begin() {
             printf '# ozet\tkosu=0\tsatir=0\tsilinen=0\teski=0\tatlan=0\thata=0\tzaman=%s\n' "$simdi"
         } >"$PLAN_FILE"
     )
+}
+
+# Yeni plan ile önceki plan arasındaki farkı hesaplar: üstbilgiye
+# "# fark" satırı (eklenen/çıkan/değişen sayıları+baytları) ve
+# "# fark_oncesi" (önceki planın created zamanı) yazar; özet basar.
+# Aday anahtarı adım+yoldur; boyut anlık görüntüdeki 3. alandan gelir.
+plan_diff_write() {
+    [[ -n ${PLAN_PREV_TMP:-} && -r $PLAN_PREV_TMP ]] || return 0
+    local fark_line fark_oncesi="" eklenen=0 eklenen_bayt=0 cikan=0 cikan_bayt=0 degisen=0 tmp=""
+    fark_oncesi=$(LC_ALL=C awk -F'\t' '$1 == "# onceki_created" {print $2; exit}' "$PLAN_PREV_TMP")
+    local sayilar
+    sayilar=$(LC_ALL=C awk -F'\t' '
+        BEGIN { eklenen = eklenen_bayt = cikan = cikan_bayt = degisen = 0 }
+        FNR == NR { if ($1 == "dup" || $1 == "big") { k = $1 SUBSEP $2; eski[k] = $3 } ; next }
+        ($1 == "dup" || $1 == "big") && NF >= 11 && $6 ~ /^[0-9]+$/ {
+            k = $1 SUBSEP $3
+            if (k in eski) { if ($6 != eski[k]) { degisen++ } delete eski[k] }
+            else { eklenen++; eklenen_bayt += $6 }
+        }
+        END { for (k in eski) { cikan++; cikan_bayt += eski[k] } print eklenen" "eklenen_bayt" "cikan" "cikan_bayt" "degisen }
+    ' "$PLAN_PREV_TMP" "$PLAN_FILE") || sayilar=""
+    [[ $sayilar == *" "* ]] || { rm -f -- "$PLAN_PREV_TMP"; PLAN_PREV_TMP=""; return 0; }
+    read -r eklenen eklenen_bayt cikan cikan_bayt degisen <<<"$sayilar"
+    fark_line=$(printf '# fark\teklenen=%s\teklenen_bayt=%s\tcikan=%s\tcikan_bayt=%s\tdegisen=%s' "$eklenen" "$eklenen_bayt" "$cikan" "$cikan_bayt" "$degisen")
+    tmp=$(mktemp "$(dirname -- "$PLAN_FILE")/.plan-fark.XXXXXX" 2>/dev/null) || tmp=""
+    if [[ -n $tmp ]]; then
+        if LC_ALL=C awk -v f="$fark_line" -v fo="# fark_oncesi\t$fark_oncesi" '
+            substr($0, 1, 6) == "# fark" { next }
+            { print }
+            substr($0, 1, 7) == "# ozet\t" { if (fo != "# fark_oncesi\t") print fo; print f }
+        ' "$PLAN_FILE" >"$tmp" 2>/dev/null; then
+            chmod 600 "$tmp" 2>/dev/null || true
+            mv -- "$tmp" "$PLAN_FILE" 2>/dev/null || rm -f -- "$tmp"
+        else
+            rm -f -- "$tmp"
+        fi
+    fi
+    rm -f -- "$PLAN_PREV_TMP"
+    PLAN_PREV_TMP=""
+    echo "  Önceki plana göre fark${fark_oncesi:+ ($fark_oncesi)}: +$eklenen yeni ($(human_bytes "${eklenen_bayt:-0}")), -$cikan çıkan ($(human_bytes "${cikan_bayt:-0}")), $degisen boyutu değişen."
+    return 0
 }
 
 plan_add() {
@@ -5992,6 +6051,9 @@ if (( ENVANTER_MODE == 1 )); then
     if [[ -n $JSON_FILE ]]; then
         envanter_args+=(--json "$JSON_FILE")
     fi
+    if [[ ${ENVANTER_ARTIMLI:-0} == 1 ]]; then
+        envanter_args+=(--artimli)
+    fi
     _envanter_rc=0
     python3 "$ENVANTER_HELPER" "${envanter_args[@]}" || _envanter_rc=$?
     prune_state_budget
@@ -6235,6 +6297,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
     fi
     echo "Hiçbir dosya silinmedi. Gerçek temizlik için --dry-run olmadan çalıştır."
 elif [[ -n $PLAN_FILE ]]; then
+    plan_diff_write
     section "PLAN ÖZETİ"
 
     print_table "ADIM" "PLANLANAN" "${SUMMARY[@]}"
