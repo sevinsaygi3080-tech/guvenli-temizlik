@@ -353,6 +353,8 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
 - `MIN_FILE_BYTES` — büyük dosya eşiği (varsayılan 10485760).
 - `BIG_LIST_LIMIT` — listelenecek büyük dosya sayısı (varsayılan 15).
 - `LOG_MAX_BYTES` — günlük döndürme eşiği (varsayılan 1048576).
+- `DURUM_MAX_BYTES` — aracın kalıcı kayıtlarının toplam üst sınırı, bayt (varsayılan 52428800; 0 = kapalı). Çöp kutusu içeriği hariçtir; güncel envanter/keşif görüntüleri ve bekleyen plan korunur, tarihsel arşivler/Docker kayıtları/karar geçmişi budanır.
+- `DURUM_MAX_AGE_DAYS` — tarihsel durum kayıtlarının yaş sınırı, gün (varsayılan 90; 0 = kapalı, 0–3650).
 - `SCAN_TIMEOUT`, `SCAN_DEPTH` — tarama sınırları.
 - `TRASH_DIR` — `--cop-kutusu` verilmediğinde kullanılan varsayılan çöp kutusu
   kökü (varsayılan `$XDG_STATE_HOME/guvenli-temizlik/cop-kutusu`). Mutlak yol
@@ -397,7 +399,7 @@ döndürülür. Seçenekler de günlüğe yazılır.
 ## Yapılandırma
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
-anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES,
+anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES, DURUM_MAX_BYTES, DURUM_MAX_AGE_DAYS,
 SCAN_DEPTH, SCAN_TIMEOUT, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM, KESIF_ALERT_BYTES, KESIF_ALERT_PCT, KESIF_EXTRA_MIN_BYTES, KESIF_EXTRA_LIMIT, KESIF_EXTRA_TIMEOUT, KESIF_SPOT_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, TRASH_MAX_BYTES, TRASH_MAX_SESSIONS, KORUNAN,
 HARIC/EXCLUDE, DUP_HASH, DOCKER_KORU_IMAJLAR). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
 Anahtarların varsayılanları, aralıkları, birimleri ve hangi yüzeylerde

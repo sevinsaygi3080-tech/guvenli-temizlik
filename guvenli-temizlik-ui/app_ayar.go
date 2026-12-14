@@ -163,3 +163,54 @@ func (a *App) KesifAyarlariKaydet(alertBytes int64, alertPct int) error {
 	}
 	return os.Rename(tmpName, path)
 }
+
+// DurumAyarlari, aracın kendi kalıcı kayıtlarının büyüme bütçesidir.
+// Betikle aynı öncelik: ortam değişkeni > yapılandırma dosyası > varsayılan.
+type DurumAyarlari struct {
+	MaxBytes    int64  `json:"maxBytes"`
+	MaxAgeDays  int    `json:"maxAgeDays"`
+	EnvOverride bool   `json:"envOverride"`
+	ConfigPath  string `json:"configPath"`
+}
+
+const (
+	durumMaxBytesDefault   = 52428800 // 50 MiB
+	durumMaxAgeDaysDefault = 90
+)
+
+// DurumAyarlari etkin durum bütçesini döndürür.
+func (a *App) durumAyarlari() DurumAyarlari {
+	path, err := kesifConfigPath()
+	out := DurumAyarlari{
+		MaxBytes:   durumMaxBytesDefault,
+		MaxAgeDays: durumMaxAgeDaysDefault,
+		ConfigPath: path,
+	}
+	if err == nil {
+		if v, ok := readConfigValue(path, "DURUM_MAX_BYTES"); ok {
+			parseNonNegativeInt(v, &out.MaxBytes)
+		}
+		if v, ok := readConfigValue(path, "DURUM_MAX_AGE_DAYS"); ok {
+			var days int64
+			parseNonNegativeInt(v, &days)
+			if days <= 3650 {
+				out.MaxAgeDays = int(days)
+			}
+		}
+	} else {
+		out.ConfigPath = ""
+	}
+	if v, set := os.LookupEnv("DURUM_MAX_BYTES"); set {
+		out.EnvOverride = true
+		parseNonNegativeInt(v, &out.MaxBytes)
+	}
+	if v, set := os.LookupEnv("DURUM_MAX_AGE_DAYS"); set {
+		out.EnvOverride = true
+		var days int64
+		parseNonNegativeInt(v, &days)
+		if days <= 3650 {
+			out.MaxAgeDays = int(days)
+		}
+	}
+	return out
+}

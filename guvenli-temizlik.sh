@@ -655,7 +655,7 @@ if [[ -r $CONFIG_FILE ]]; then
         cfg_value=${cfg_value%"${cfg_value##*[![:space:]]}"}
         [[ -z $cfg_key ]] && continue
         case $cfg_key in
-            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|SCAN_DEPTH|SCAN_TIMEOUT|ENVANTER_MIN_BYTES|ENVANTER_LIMIT|ENVANTER_HISTORY|ENVANTER_ALERT_BYTES|ENVANTER_BILDIRIM|KESIF_ALERT_BYTES|KESIF_ALERT_PCT|KESIF_EXTRA_MIN_BYTES|KESIF_EXTRA_LIMIT|KESIF_EXTRA_TIMEOUT|KESIF_SPOT_TIMEOUT)
+            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|DURUM_MAX_BYTES|DURUM_MAX_AGE_DAYS|SCAN_DEPTH|SCAN_TIMEOUT|ENVANTER_MIN_BYTES|ENVANTER_LIMIT|ENVANTER_HISTORY|ENVANTER_ALERT_BYTES|ENVANTER_BILDIRIM|KESIF_ALERT_BYTES|KESIF_ALERT_PCT|KESIF_EXTRA_MIN_BYTES|KESIF_EXTRA_LIMIT|KESIF_EXTRA_TIMEOUT|KESIF_SPOT_TIMEOUT)
                 if [[ -z ${!cfg_key+x} ]]; then
                     printf -v "$cfg_key" '%s' "$cfg_value"
                 fi
@@ -1113,6 +1113,11 @@ ENVANTER_HISTORY=${ENVANTER_HISTORY:-30}
 ENVANTER_ALERT_BYTES=${ENVANTER_ALERT_BYTES:-0}
 ENVANTER_BILDIRIM=${ENVANTER_BILDIRIM:-1}
 LOG_MAX_BYTES=${LOG_MAX_BYTES:-1048576}
+# Aracın kendi kalıcı kayıtlarının toplam üst sınırı ve tarihsel kayıt yaşı.
+# 0 = ilgili sınır kapalı. Çöp kutusu içeriği ve güncel/bekleyen kayıtlar
+# bu budamaya girmez; yalnızca tarihsel kayıtlar ve artık geçici dosyalar.
+DURUM_MAX_BYTES=${DURUM_MAX_BYTES:-52428800}
+DURUM_MAX_AGE_DAYS=${DURUM_MAX_AGE_DAYS:-90}
 # Birebir aynı dosya gruplamasında özet için okunan örnek boyutu (dosyanın başı ve
 # sonu). Küçük değer daha az okuma ama daha çok aday demek; silme yine cmp ile
 # birebir doğrulandığı için bu değer yalnızca maliyeti etkiler. Sabit tutulur;
@@ -1154,6 +1159,8 @@ require_int_setting TRASH_MAX_SESSIONS "$TRASH_MAX_SESSIONS" 0 100000 || SETTING
 require_int_setting MIN_FILE_BYTES "$MIN_FILE_BYTES" || SETTINGS_OK=0
 require_int_setting BIG_LIST_LIMIT "$BIG_LIST_LIMIT" 1 100000 || SETTINGS_OK=0
 require_int_setting LOG_MAX_BYTES "$LOG_MAX_BYTES" || SETTINGS_OK=0
+require_int_setting DURUM_MAX_BYTES "$DURUM_MAX_BYTES" 0 || SETTINGS_OK=0
+require_int_setting DURUM_MAX_AGE_DAYS "$DURUM_MAX_AGE_DAYS" 0 3650 || SETTINGS_OK=0
 require_int_setting SCAN_DEPTH "$SCAN_DEPTH" 0 64 || SETTINGS_OK=0
 require_int_setting SCAN_TIMEOUT "$SCAN_TIMEOUT" 1 86400 || SETTINGS_OK=0
 require_int_setting ENVANTER_MIN_BYTES "$ENVANTER_MIN_BYTES" || SETTINGS_OK=0
@@ -1165,6 +1172,168 @@ if (( SETTINGS_OK == 0 )); then
     echo "Ayar hatası: yukarıdaki değerleri düzeltip tekrar dene (kaynak: ortam değişkeni ya da $CONFIG_FILE)." >&2
     exit 1
 fi
+
+# --- Durum bütçesi -----------------------------------------------------------
+# Kalıcı kayıtlar (çöp kutusu içeriği hariç) toplamı: betik durumu + arayüz
+# durumu. Güncel envanter/keşif görüntüleri, bekleyen plan ve günlük korunur;
+# budama yalnızca tarihsel arşivleri, Docker imaj kayıtlarını, eski günlüğü,
+# karar geçmişini ve artık geçici dosyaları hedefler. Yazma çalıştırmalarında
+# (temizlik, zamanlanan keşif/envanter) otomatik; --dogrula salt okunur kalır.
+STATE_PRUNED_BYTES=0
+STATE_PRUNED_FILES=0
+
+state_usage_bytes() {
+    local kok="${XDG_STATE_HOME:-$HOME/.local/state}" toplam=0 boyut dosya
+    local cop_kok="$kok/guvenli-temizlik/cop-kutusu"
+    [[ -n ${HOME:-} ]] || { printf '0'; return 0; }
+    if [[ -d $kok/guvenli-temizlik ]]; then
+        while IFS= read -r -d '' dosya; do
+            case $dosya in
+                "$cop_kok" | "$cop_kok"/*) continue ;;
+            esac
+            boyut=$(stat -c %s -- "$dosya" 2>/dev/null) || boyut=0
+            [[ $boyut =~ ^[0-9]+$ ]] && toplam=$((toplam + boyut))
+        done < <(find "$kok/guvenli-temizlik" -type f -print0 2>/dev/null)
+    fi
+    if [[ -d $kok/guvenli-temizlik-ui ]]; then
+        while IFS= read -r -d '' dosya; do
+            boyut=$(stat -c %s -- "$dosya" 2>/dev/null) || boyut=0
+            [[ $boyut =~ ^[0-9]+$ ]] && toplam=$((toplam + boyut))
+        done < <(find "$kok/guvenli-temizlik-ui" -type f -print0 2>/dev/null)
+    fi
+    printf '%s' "$toplam"
+}
+
+state_prune_temps() {
+    local kok="${XDG_STATE_HOME:-$HOME/.local/state}" simdi=$1 kesim dizin dosya mtime boyut
+    local -a dizinler=("$kok/guvenli-temizlik" "$kok/guvenli-temizlik/arsiv" "$kok/guvenli-temizlik-ui")
+    kesim=$((simdi - 86400))
+    for dizin in "${dizinler[@]}"; do
+        [[ -d $dizin ]] || continue
+        while IFS= read -r -d '' dosya; do
+            mtime=$(stat -c %Y -- "$dosya" 2>/dev/null) || continue
+            [[ $mtime =~ ^[0-9]+$ ]] || continue
+            (( mtime < kesim )) || continue
+            boyut=$(stat -c %s -- "$dosya" 2>/dev/null) || boyut=0
+            [[ $boyut =~ ^[0-9]+$ ]] || boyut=0
+            if rm -f -- "$dosya" 2>/dev/null; then
+                STATE_PRUNED_BYTES=$((STATE_PRUNED_BYTES + boyut))
+                STATE_PRUNED_FILES=$((STATE_PRUNED_FILES + 1))
+            fi
+        done < <(find "$dizin" -maxdepth 1 -type f \( -name '*.tmp' -o -name '*.tmp.*' -o -name '.arsiv-tmp-*' -o -name 'plan-yeni.tsv' \) -print0 2>/dev/null)
+    done
+}
+
+state_prune_candidates() {
+    local dizin=$1 kalip=$2 korunacak_en_yeni=$3 simdi=$4
+    [[ -d $dizin ]] || return 0
+    local -a dosyalar=()
+    local dosya mtime boyut kesim idx kalan
+    local kayit
+    while IFS= read -r -d '' kayit; do
+        dosya=${kayit#*$'\t'}
+        [[ -n $dosya ]] && dosyalar+=("$dosya")
+    done < <(find "$dizin" -maxdepth 1 -type f -name "$kalip" -printf '%T@\t%p\0' 2>/dev/null | LC_ALL=C sort -z -n)
+    kalan=${#dosyalar[@]}
+    (( kalan > 0 )) || return 0
+    if (( DURUM_MAX_AGE_DAYS > 0 )); then
+        kesim=$((simdi - DURUM_MAX_AGE_DAYS * 86400))
+        for ((idx = 0; idx < ${#dosyalar[@]}; idx++)); do
+            dosya=${dosyalar[idx]}
+            [[ -f $dosya ]] || continue
+            mtime=$(stat -c %Y -- "$dosya" 2>/dev/null) || continue
+            [[ $mtime =~ ^[0-9]+$ ]] || continue
+            (( mtime < kesim )) || continue
+            boyut=$(stat -c %s -- "$dosya" 2>/dev/null) || boyut=0
+            [[ $boyut =~ ^[0-9]+$ ]] || boyut=0
+            if rm -f -- "$dosya" 2>/dev/null; then
+                STATE_PRUNED_BYTES=$((STATE_PRUNED_BYTES + boyut))
+                STATE_PRUNED_FILES=$((STATE_PRUNED_FILES + 1))
+                dosyalar[idx]=""
+                kalan=$((kalan - 1))
+            fi
+        done
+    fi
+    if (( DURUM_MAX_BYTES > 0 )); then
+        for ((idx = 0; idx < ${#dosyalar[@]}; idx++)); do
+            (( kalan > korunacak_en_yeni )) || break
+            dosya=${dosyalar[idx]}
+            [[ -n $dosya && -f $dosya ]] || continue
+            (( $(state_usage_bytes) > DURUM_MAX_BYTES )) || break
+            boyut=$(stat -c %s -- "$dosya" 2>/dev/null) || boyut=0
+            [[ $boyut =~ ^[0-9]+$ ]] || boyut=0
+            if rm -f -- "$dosya" 2>/dev/null; then
+                STATE_PRUNED_BYTES=$((STATE_PRUNED_BYTES + boyut))
+                STATE_PRUNED_FILES=$((STATE_PRUNED_FILES + 1))
+                kalan=$((kalan - 1))
+            fi
+        done
+    fi
+}
+
+state_prune_decisions() {
+    local simdi=$1 kesim kesim_metin gecici eski boyut
+    [[ -f $DECISIONS_FILE ]] || return 0
+    if (( DURUM_MAX_AGE_DAYS > 0 )); then
+        kesim=$((simdi - DURUM_MAX_AGE_DAYS * 86400))
+        kesim_metin=$(date -d "@$kesim" '+%Y-%m-%d %H:%M:%S' 2>/dev/null) || kesim_metin=""
+        if [[ -n $kesim_metin ]]; then
+            gecici=$(mktemp "${DECISIONS_FILE%/*}/.kararlar-tmp-XXXXXX" 2>/dev/null) || gecici=""
+            if [[ -n $gecici ]]; then
+                eski=$(stat -c %s -- "$DECISIONS_FILE" 2>/dev/null) || eski=0
+                if LC_ALL=C awk -F '\t' -v kesim="$kesim_metin" '$1 >= kesim' "$DECISIONS_FILE" >"$gecici" 2>/dev/null; then
+                    boyut=$(stat -c %s -- "$gecici" 2>/dev/null) || boyut=0
+                    [[ $eski =~ ^[0-9]+$ && $boyut =~ ^[0-9]+$ ]] || boyut=$eski
+                    if (( boyut < eski )) && mv -f -- "$gecici" "$DECISIONS_FILE" 2>/dev/null; then
+                        STATE_PRUNED_BYTES=$((STATE_PRUNED_BYTES + eski - boyut))
+                        STATE_PRUNED_FILES=$((STATE_PRUNED_FILES + 1))
+                    else
+                        rm -f -- "$gecici" 2>/dev/null || true
+                    fi
+                else
+                    rm -f -- "$gecici" 2>/dev/null || true
+                fi
+            fi
+        fi
+    fi
+    if (( DURUM_MAX_BYTES > 0 )) && (( $(state_usage_bytes) > DURUM_MAX_BYTES )); then
+        eski=$(stat -c %s -- "$DECISIONS_FILE" 2>/dev/null) || eski=0
+        if [[ $eski =~ ^[0-9]+$ ]] && (( eski > 65536 )); then
+            gecici=$(mktemp "${DECISIONS_FILE%/*}/.kararlar-tmp-XXXXXX" 2>/dev/null) || gecici=""
+            if [[ -n $gecici ]] && tail -n 200 -- "$DECISIONS_FILE" >"$gecici" 2>/dev/null; then
+                boyut=$(stat -c %s -- "$gecici" 2>/dev/null) || boyut=0
+                if [[ $boyut =~ ^[0-9]+$ ]] && (( boyut < eski )) && mv -f -- "$gecici" "$DECISIONS_FILE" 2>/dev/null; then
+                    STATE_PRUNED_BYTES=$((STATE_PRUNED_BYTES + eski - boyut))
+                    STATE_PRUNED_FILES=$((STATE_PRUNED_FILES + 1))
+                else
+                    rm -f -- "$gecici" 2>/dev/null || true
+                fi
+            else
+                [[ -n $gecici ]] && rm -f -- "$gecici" 2>/dev/null || true
+            fi
+        fi
+    fi
+}
+
+prune_state_budget() {
+    local kok="${XDG_STATE_HOME:-$HOME/.local/state}" simdi
+    STATE_PRUNED_BYTES=0
+    STATE_PRUNED_FILES=0
+    [[ -n ${HOME:-} ]] || return 0
+    simdi=$(date +%s)
+    state_prune_temps "$simdi"
+    state_prune_candidates "$kok/guvenli-temizlik/arsiv" 'envanter-*.tsv' 1 "$simdi"
+    state_prune_candidates "$kok/guvenli-temizlik" 'docker-imajlar-*.txt' 1 "$simdi"
+    state_prune_candidates "$kok/guvenli-temizlik" 'temizlik.log.1' 0 "$simdi"
+    state_prune_decisions "$simdi"
+}
+
+report_state_prune() {
+    if (( STATE_PRUNED_BYTES > 0 )); then
+        printf 'Durum bütçesi budaması: %s açıldı (%s kayıt/dosya).\n' \
+            "$(human_bytes "$STATE_PRUNED_BYTES")" "$STATE_PRUNED_FILES"
+    fi
+}
 
 # Ortam doktoru (--dogrula bölümü): zamanlayıcılar, birim senkronu,
 # yardımcılar ve parolasız sudo gibi sessizce devre dışı kalan koşulları
@@ -1365,6 +1534,15 @@ validate_doctor() {
     elif [[ ! -e $doc_dizin_ui/plan-yeni.tsv ]]; then
         echo "  [OK] Plan artığı yok"
     fi
+    # Toplam durum bütçesi (çöp kutusu içeriği hariç; salt okunur ölçüm).
+    doc_toplam=$(state_usage_bytes)
+    if (( DURUM_MAX_BYTES == 0 )); then
+        echo "  [OK] Durum bütçesi: $(human_bytes "$doc_toplam") (sınır kapalı; çöp kutusu hariç)"
+    elif (( doc_toplam <= DURUM_MAX_BYTES )); then
+        echo "  [OK] Durum bütçesi: $(human_bytes "$doc_toplam") / $(human_bytes "$DURUM_MAX_BYTES") (çöp kutusu hariç; tarihsel kayıt yaşı ${DURUM_MAX_AGE_DAYS} gün)"
+    else
+        echo "  [UYARI] Durum bütçesi aşılıyor: $(human_bytes "$doc_toplam") / $(human_bytes "$DURUM_MAX_BYTES") (çöp kutusu hariç); sonraki yazma çalıştırmasında tarihsel kayıtlar budanır (güncel kayıtlar ve bekleyen plan korunur)"
+    fi
     # Çöp kutusu meta verisi: boyut/sayı sınırları ve süresi dolmuş oturumlar
     doc_kok="${TRASH_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu}"
     doc_sayi=0; doc_toplam=0; doc_yas=0
@@ -1419,6 +1597,8 @@ if (( VALIDATE_MODE == 1 )); then
     echo "  MIN_FILE_BYTES=$MIN_FILE_BYTES"
     echo "  BIG_LIST_LIMIT=$BIG_LIST_LIMIT"
     echo "  LOG_MAX_BYTES=$LOG_MAX_BYTES"
+    echo "  DURUM_MAX_BYTES=$DURUM_MAX_BYTES"
+    echo "  DURUM_MAX_AGE_DAYS=$DURUM_MAX_AGE_DAYS"
     echo "  SCAN_DEPTH=$SCAN_DEPTH"
     echo "  SCAN_TIMEOUT=$SCAN_TIMEOUT"
     echo "  ENVANTER_MIN_BYTES=$ENVANTER_MIN_BYTES"
@@ -1954,10 +2134,21 @@ dup_groups() {
     # farklı dosyalar burada ayrışır, tam karşılaştırma silme anında cmp ile yapılır.
     # Dosya örnekten küçükse "baş" zaten tüm dosyadır: tek okuma yeter, aynı
     # baytları tail ile ikinci kez okumak gereksizdi.
-    local size mtime path sample samples="" shortlist
+    local size mtime path sample ino samples="" shortlist
+    local -A seen_ino=()
     while IFS=$'\t' read -r size mtime path; do
         if [[ -z $path ]]; then
             continue
+        fi
+        # Hardlink aynı inode'dur: ikinci adını kopya saymak tasarrufu şişirir
+        # (bir adı silmek alan açmaz, makbuz yanıltır). Aynı (dev,inode) bir
+        # kez incelenir; ilk ad kalır, gerçek kopya ayrıca yer kaplar.
+        ino=$(stat -c '%d:%i' -- "$path" 2>/dev/null || true)
+        if [[ -n $ino ]]; then
+            if [[ -n ${seen_ino["$ino"]:-} ]]; then
+                continue
+            fi
+            seen_ino["$ino"]=1
         fi
         if [[ ${DUP_HASH:-sample} == full ]]; then
             sample=$(sha256sum -- "$path" 2>/dev/null)
@@ -2642,6 +2833,11 @@ setup_log() {
         echo "Uyarı: günlük dosyasına yazılamıyor; günlük tutulmayacak."
         LOG_FILE=""
     fi
+    prune_state_budget
+    if (( STATE_PRUNED_BYTES > 0 )); then
+        echo "Durum bütçesi budaması: $(human_bytes "$STATE_PRUNED_BYTES") açıldı ($STATE_PRUNED_FILES kayıt/dosya)."
+        log_line "Durum bütçesi budaması: $(human_bytes "$STATE_PRUNED_BYTES") açıldı ($STATE_PRUNED_FILES kayıt/dosya)."
+    fi
 }
 
 log_line() {
@@ -2874,6 +3070,8 @@ settings_menu() {
         printf '  Keşif büyüme uyarı eşikleri (KESIF_ALERT_BYTES): %s, (KESIF_ALERT_PCT): %%%s\n' \
             "$(human_bytes "${KESIF_ALERT_BYTES:-2147483648}")" "${KESIF_ALERT_PCT:-50}"
         printf '  Günlük sınırı (LOG_MAX_BYTES): %s\n' "$(human_bytes "$LOG_MAX_BYTES")"
+        printf '  Durum bütçesi (DURUM_MAX_BYTES): %s, tarihsel kayıt yaşı (DURUM_MAX_AGE_DAYS): %s gün — şu anki durum: %s\n' \
+            "$(human_bytes "$DURUM_MAX_BYTES")" "$DURUM_MAX_AGE_DAYS" "$(human_bytes "$(state_usage_bytes)")"
         if [[ -n $(current_skip_ids) ]]; then
             echo '  Kalıcı atlanan adımlar (ATLA):'
             print_skip_list
@@ -4402,6 +4600,8 @@ kesif_snapshot_isle() {
         return 1
     fi
     echo "Zamanlanmış keşif görüntüsü yazıldı: $dosya"
+    prune_state_budget
+    report_state_prune
     if (( ${#uyarilar[@]} > 0 )); then
         for u in "${uyarilar[@]}"; do
             echo "BÜYÜME UYARISI: $u"
@@ -4646,8 +4846,9 @@ if (( SETTINGS_MODE == 1 )); then
     exit 0
 fi
 
-# --kesif yalnızca ölçer ve raporlar; hiçbir dosya silinmez, taşınmaz ya da
-# değiştirilmez. Onay sormaz, TTY istemez.
+# --kesif yalnızca ölçer ve raporlar; ölçülen hiçbir dosya silinmez,
+# taşınmaz ya da değiştirilmez (zamanlanan kipte kendi görüntü kaydı yazılır
+# ve durum bütçesi tarihsel kayıtları budayabilir). Onay sormaz, TTY istemez.
 if (( KESIF_MODE == 1 )); then
     kesif_report || exit 1
     exit 0
@@ -4678,8 +4879,9 @@ if (( UYGULAMA_KALDIR_MODE == 1 )); then
 fi
 
 # --envanter ev dizinindeki eşik üstü dosyaları kalıcı durum dosyasıyla
-# izler; taradığı hiçbir dosyayı silmez/taşımez. Yazdığı tek şey kendi
-# envanter.tsv durum dosyası (0600, atomik) ve istenirse --json raporudur.
+# izler; taradığı hiçbir dosyayı silmez/taşımaz. Yazdığı tek şey kendi
+# envanter.tsv durum dosyası (0600, atomik), istenirse --json raporu ve
+# durum bütçesi kapsamında kendi tarihsel kayıtlarının budanmasıdır.
 # Süre sınırı SCAN_TIMEOUT kullanılır; aşılırsa kısmi görüntü "KISMİ"
 # uyarısıyla saklanır, sessizce tam sayılmaz.
 if (( ENVANTER_MODE == 1 )); then
@@ -4699,8 +4901,11 @@ if (( ENVANTER_MODE == 1 )); then
     if [[ -n $JSON_FILE ]]; then
         envanter_args+=(--json "$JSON_FILE")
     fi
-    python3 "$ENVANTER_HELPER" "${envanter_args[@]}"
-    exit $?
+    _envanter_rc=0
+    python3 "$ENVANTER_HELPER" "${envanter_args[@]}" || _envanter_rc=$?
+    prune_state_budget
+    report_state_prune
+    exit $_envanter_rc
 fi
 
 CHECKPOINT_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/devam.nokta"

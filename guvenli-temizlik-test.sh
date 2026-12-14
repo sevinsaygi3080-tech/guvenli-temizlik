@@ -496,6 +496,29 @@ require_text "$DUP_RC_OUT" "Doğrulama: 1/1 yol artık yok" || exit 1
 echo "PASS: etkileşimli dup adımı makbuzu" >&2
 rm -rf "$DUP_RC_HOME"
 
+# Kontrol: hardlink aynı inode'dur; ikinci adı kopya sayılmaz (tasarruf
+# şişmesin, adı silmek alan açmaz). Grup {a, c} olmalı: b (hardlink) kalır,
+# gerçek kopya c silinir.
+HL_HOME="$TEST_HOME/dup-hardlink-home"
+HL_OUT="$TEST_HOME/dup-hardlink.out"
+mkdir -p "$HL_HOME/proj" "$HL_HOME/.config" "$HL_HOME/.local/state"
+head -c 8192 /dev/urandom > "$HL_HOME/proj/a.bin"
+ln "$HL_HOME/proj/a.bin" "$HL_HOME/proj/b.bin"
+cp "$HL_HOME/proj/a.bin" "$HL_HOME/proj/c.bin"
+touch -d '2020-01-01' "$HL_HOME/proj/a.bin" "$HL_HOME/proj/b.bin"
+touch -d '2021-01-01' "$HL_HOME/proj/c.bin"
+run_real "$HL_OUT" $'\n2' \
+    env HOME="$HL_HOME" XDG_CONFIG_HOME="$HL_HOME/.config" \
+    XDG_STATE_HOME="$HL_HOME/.local/state" MIN_FILE_BYTES=4096 \
+    "$SRC" --sadece dup || true
+if [[ ! -f $HL_HOME/proj/a.bin || ! -f $HL_HOME/proj/b.bin || -e $HL_HOME/proj/c.bin ]]; then
+    echo "FAIL: hardlink dup davranışı yanlış (a=$(test -f "$HL_HOME/proj/a.bin" && echo var || echo yok), b=$(test -f "$HL_HOME/proj/b.bin" && echo var || echo yok), c=$(test -e "$HL_HOME/proj/c.bin" && echo var || echo yok))" >&2
+    exit 1
+fi
+require_text "$HL_OUT" "Doğrulama: 1/1 yol artık yok" || exit 1
+echo "PASS: dup hardlink inode tekilleştirme (tasarruf şişmez)" >&2
+rm -rf "$HL_HOME"
+
 # Kontrol: tüm argüman hataları stderr'e yazılmalı, stdout temiz kalmalı
 # (stdout yönlendirilip ayrıştırılırsa hata mesajı veri sanılmasın).
 ARG_OUT="$TEST_HOME/arg.err.out"
@@ -3181,7 +3204,7 @@ printf '# guvenli-temizlik plan v1\nbig\t-\t/ev/x\t1\n' > "$DOK_UI/plan.tsv"
 printf '[Service]\nExecStart=/yok/boyle/betik\n' > "$DOK_HOME/.config/systemd/user/guvenli-temizlik-test.service"
 rc=0
 env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$DOK_HOME" TMPDIR="$DOK_HOME" \
-    LOG_MAX_BYTES=10 ENVANTER_HISTORY=1 bash "$SRC" --dogrula >"$TEST_HOME/doktor-durum.out" 2>&1 </dev/null || rc=$?
+    LOG_MAX_BYTES=10 ENVANTER_HISTORY=1 DURUM_MAX_BYTES=10 bash "$SRC" --dogrula >"$TEST_HOME/doktor-durum.out" 2>&1 </dev/null || rc=$?
 if (( rc != 0 )); then
     echo "FAIL: doktor durum denetimi çıkış kodu $rc (uyarılar kodu değiştirmemeli)" >&2; exit 1
 fi
@@ -3194,7 +3217,47 @@ require_text "$TEST_HOME/doktor-durum.out" "Bekleyen plan var" || exit 1
 require_text "$TEST_HOME/doktor-durum.out" "süresi dolmuş oturum var" || exit 1
 require_text "$TEST_HOME/doktor-durum.out" "Birim yolu kırık" || exit 1
 require_text "$TEST_HOME/doktor-durum.out" "Kilit bu süreçte" || exit 1
+require_text "$TEST_HOME/doktor-durum.out" "Durum bütçesi aşılıyor" || exit 1
 echo "PASS: doktor durum dosyaları sağlık denetimi (günlük/arşiv/keşif/plan/çöp/kilit/birim)" >&2
+
+# --- Durum bütçesi: yaş budaması yazma çalıştırmasında çalışır, güncel ve
+# bekleyen kayıtlar korunur. Tetikleyici: --envanter (sonrası bütçe geçişi).
+BUD_HOME="$TEST_HOME/budama-home"
+BUD_STATE="$BUD_HOME/.local/state/guvenli-temizlik"
+BUD_UI="$BUD_HOME/.local/state/guvenli-temizlik-ui"
+mkdir -p "$BUD_STATE/arsiv" "$BUD_UI" "$BUD_HOME/proje"
+printf 'veri' > "$BUD_HOME/proje/dosya.bin"
+head -c 100 /dev/zero > "$BUD_STATE/arsiv/envanter-000000000001.tsv"
+head -c 100 /dev/zero > "$BUD_STATE/arsiv/envanter-000000000002.tsv"
+head -c 100 /dev/zero > "$BUD_STATE/arsiv/envanter-000000000003.tsv"
+head -c 100 /dev/zero > "$BUD_STATE/arsiv/envanter-000000000004.tsv"
+head -c 100 /dev/zero > "$BUD_STATE/docker-imajlar-1.txt"
+head -c 100 /dev/zero > "$BUD_STATE/temizlik.log.1"
+printf '2020-01-01 00:00:00\tapt\thayır\n%s\tapt\tevet\n' "$(date '+%Y-%m-%d %H:%M:%S')" > "$BUD_STATE/kararlar.tsv"
+printf 'tmp' > "$BUD_UI/plan-yeni.tsv"
+printf 'bekleyen plan' > "$BUD_UI/plan.tsv"
+touch -d '40 days ago' "$BUD_STATE/arsiv/envanter-000000000001.tsv" "$BUD_STATE/docker-imajlar-1.txt" "$BUD_STATE/temizlik.log.1"
+touch -d '3 days ago' "$BUD_STATE/arsiv/envanter-000000000002.tsv"
+touch -d '2 days ago' "$BUD_STATE/arsiv/envanter-000000000003.tsv"
+touch -d '1 day ago' "$BUD_STATE/arsiv/envanter-000000000004.tsv"
+touch -d '2 days ago' "$BUD_UI/plan-yeni.tsv"
+env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$BUD_HOME" TMPDIR="$BUD_HOME" \
+    DURUM_MAX_BYTES=10 DURUM_MAX_AGE_DAYS=30 SCAN_TIMEOUT=30 \
+    bash "$SRC" --envanter >"$TEST_HOME/durum-budama.out" 2>&1 || {
+    echo "FAIL: --envanter bütçe budaması koşusunda başarısız oldu" >&2; exit 1; }
+require_text "$TEST_HOME/durum-budama.out" "Durum bütçesi budaması:" || exit 1
+for korunacak in "$BUD_STATE/arsiv/envanter-000000000004.tsv" "$BUD_STATE/envanter.tsv" "$BUD_UI/plan.tsv"; do
+    [[ -f $korunacak ]] || { echo "FAIL: durum budaması korunacak kaydı sildi: $korunacak" >&2; exit 1; }
+done
+for silinecek in "$BUD_STATE/arsiv/envanter-000000000001.tsv" "$BUD_STATE/arsiv/envanter-000000000002.tsv" "$BUD_STATE/arsiv/envanter-000000000003.tsv" "$BUD_STATE/docker-imajlar-1.txt" "$BUD_STATE/temizlik.log.1" "$BUD_UI/plan-yeni.tsv"; do
+    [[ ! -e $silinecek ]] || { echo "FAIL: durum budaması eski kaydı silmedi: $silinecek" >&2; exit 1; }
+done
+if grep -Fq '2020-01-01' "$BUD_STATE/kararlar.tsv"; then
+    echo "FAIL: durum budaması eski karar satırını silmedi" >&2; exit 1
+fi
+require_text "$BUD_STATE/kararlar.tsv" "evet" || exit 1
+echo "PASS: durum bütçesi yaş+bayt budaması (arşiv/docker/günlük/kararlar/plan artığı; güncel kayıt korunur)" >&2
+rm -rf "$BUD_HOME"
 
 # Yazılamayan JSON yolu sıfır olmayan kodla çıkar (durum yine de yazılır ama
 # çağıran başarısızlığı görür).

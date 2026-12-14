@@ -54,6 +54,7 @@ func NewApp() *App {
 // startup resolves the cleanup script path and reattaches a plan that is still
 // waiting to be applied.
 func (a *App) startup(ctx context.Context) {
+	a.pruneStateBudget()
 	a.restorePlan()
 
 	// Script is expected one level above the UI project (parent of guvenli-temizlik-ui)
@@ -850,6 +851,7 @@ func saveKesifHistory(history []kesifCacheEntry) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
+	history = pruneKesifHistoryForBudget(history, (&App{}).durumAyarlari(), time.Now().Unix())
 	data, err := json.Marshal(kesifCacheV2{Version: 2, Scans: history})
 	if err != nil {
 		return

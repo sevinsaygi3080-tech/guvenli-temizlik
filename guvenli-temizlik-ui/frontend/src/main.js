@@ -1321,9 +1321,10 @@ function renderDoctorHealth(findings) {
     el.innerHTML = '<div class="result-empty">Sağlık denetimi okunamadı.</div>';
     return;
   }
-  const warns = findings.filter((f) => f.level === 'UYARI');
+  const budget = findings.find((f) => f.text.startsWith('Durum bütçesi:'));
+  const warns = findings.filter((f) => f.level === 'UYARI' && f !== budget);
   const infos = findings.filter((f) => f.level === 'BILGI');
-  const oks = findings.filter((f) => f.level === 'OK');
+  const oks = findings.filter((f) => f.level === 'OK' && f !== budget);
   const row = (f) => `<div class="scan-desc"><span class="tag ${f.level === 'UYARI' ? 'file' : 'sys'}">${escapeHTML(f.level)}</span> ${escapeHTML(f.text)}</div>`;
   el.innerHTML = `
     <div class="result-card">
@@ -1332,6 +1333,7 @@ function renderDoctorHealth(findings) {
         <button id="doctor-refresh" class="btn small">Yenile</button>
       </div>
       <div class="scan-desc">${oks.length} uygun · ${warns.length} uyarı · ${infos.length} bilgi</div>
+      ${budget ? `<div class="scan-desc"><span class="tag ${budget.level === 'UYARI' ? 'file' : 'sys'}">DURUM</span> ${escapeHTML(budget.text)}</div>` : ''}
       ${warns.map(row).join('')}
       ${infos.map(row).join('')}
     </div>`;

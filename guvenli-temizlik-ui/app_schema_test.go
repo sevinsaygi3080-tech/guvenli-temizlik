@@ -62,6 +62,14 @@ func TestConfigSchemaGoKeys(t *testing.T) {
 			if got, _ := strconv.Atoi(def); got != kesifAlertPctDefault {
 				t.Errorf("KESIF_ALERT_PCT varsayılanı şema (%s) != Go (%d)", def, kesifAlertPctDefault)
 			}
+		case "DURUM_MAX_BYTES":
+			if got, _ := strconv.ParseInt(def, 10, 64); got != durumMaxBytesDefault {
+				t.Errorf("DURUM_MAX_BYTES varsayılanı şema (%s) != Go (%d)", def, durumMaxBytesDefault)
+			}
+		case "DURUM_MAX_AGE_DAYS":
+			if got, _ := strconv.Atoi(def); got != durumMaxAgeDaysDefault {
+				t.Errorf("DURUM_MAX_AGE_DAYS varsayılanı şema (%s) != Go (%d)", def, durumMaxAgeDaysDefault)
+			}
 		}
 	}
 	for key := range goKeys {
