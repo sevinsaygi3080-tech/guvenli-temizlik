@@ -1815,6 +1815,32 @@ receipt_verify_paths() {
     printf '%s\t%s\n' "$verified" "$unverified"
 }
 
+# Konsolide silme makbuzu: kosu sonunda tek blok olarak stdout'a basilir ve
+# gunluge TEK yazisla eklenir. Adim satirlari RESULTS girdilerinden gelir
+# (komut adimlarinda once/sonra + kazanc, dosya adimlarinda silinen yol ve
+# dogrulama sayilari zaten oradadir). --apply icin ozet satirlari parametre
+# olarak verilir. Arayuz karti "Makbuz ozeti:" satirlarini alir.
+print_receipt_block() {
+    local _blok="=== Silme makbuzu ==="$'\n' _girdi _ad _detay _satir
+    if (( $# > 0 )); then
+        for _satir in "$@"; do
+            _blok+="Makbuz özeti: $_satir"$'\n'
+        done
+    else
+        for _girdi in "${RESULTS[@]}"; do
+            _ad=${_girdi%%|*}
+            _detay=${_girdi#*|}
+            _blok+="Makbuz özeti: $_ad: $_detay"$'\n'
+        done
+        _blok+="Makbuz özeti: Toplam kazanç $(gain_text "${TOTAL_GAIN:-}") | başarılı $OK_COUNT | atlanan $SKIPPED_COUNT | hatalı $FAILED_COUNT"$'\n'
+    fi
+    _blok+="=== Silme makbuzu sonu ==="
+    printf '%s\n' "$_blok"
+    if [[ -n ${LOG_FILE:-} ]]; then
+        printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$_blok" >>"$LOG_FILE" || true
+    fi
+}
+
 ensure_trash_session() {
     if [[ -z ${TRASH_SESSION_DIR:-} ]]; then
         prune_trash_capacity "$TRASH_DIR" || true
@@ -3889,6 +3915,7 @@ apply_plan() {
     if ! plan_summary_write "$file" "$plan_durum" "$planned" "$deleted" "$stale" "$skipped" "$failed" "$PLAN_SUM_RUNS"; then
         echo "  UYARI: plan yaşam döngüsü özeti yazılamadı: $file" >&2
     fi
+    print_receipt_block "plan: silinen $deleted yol ($(human_bytes "$deleted_bytes")), doğrulanan $verified/$deleted, doğrulanamayan $unverified, eski $stale, atlanan $skipped, başarısız $failed"
     printf 'Plan yaşam döngüsü: durum=%s koşu=%s satır=%s silinen=%s eski=%s atlanan=%s hatalı=%s\n' "$plan_durum" "$PLAN_SUM_RUNS" "$planned" "$deleted" "$stale" "$skipped" "$failed"
     log_line "Plan yaşam döngüsü: durum=$plan_durum koşu=$PLAN_SUM_RUNS satır=$planned silinen=$deleted eski=$stale atlanan=$skipped hatalı=$failed"
     if (( failed > 0 )); then
@@ -5249,6 +5276,7 @@ else
     echo "  Not: kazançlar önce/sonra ölçümüyle belirlenir; Docker adımı tahmine dayalıdır."
     printf '  Başarılı: %s, atlandı: %s, başarısız: %s\n' \
         "$OK_COUNT" "$SKIPPED_COUNT" "$FAILED_COUNT"
+    print_receipt_block
     log_line "=== Özet: başarılı $OK_COUNT, atlandı $SKIPPED_COUNT, başarısız $FAILED_COUNT, kazanç $(gain_text "${TOTAL_GAIN:-}") ==="
     if [[ -n $LOG_FILE ]]; then
         echo "  Günlük: $LOG_FILE"

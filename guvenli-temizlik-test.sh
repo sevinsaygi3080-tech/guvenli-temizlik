@@ -456,6 +456,15 @@ fi
 require_text "$PYC_RC_OUT" "Makbuz: önce " || exit 1
 require_text "$PYC_RC_OUT" ", sonra " || exit 1
 require_text "$PYC_RC_HOME/.local/state/guvenli-temizlik/temizlik.log" "önce " || exit 1
+# Konsolide blok: stdout'ta tek blok ve adım özet satırları; günlükte tek yazış.
+require_text "$PYC_RC_OUT" "=== Silme makbuzu ===" || exit 1
+require_text "$PYC_RC_OUT" "Makbuz özeti:" || exit 1
+require_text "$PYC_RC_OUT" "=== Silme makbuzu sonu ===" || exit 1
+require_text "$PYC_RC_HOME/.local/state/guvenli-temizlik/temizlik.log" "=== Silme makbuzu ===" || exit 1
+if [[ $(grep -c '=== Silme makbuzu ===' "$PYC_RC_HOME/.local/state/guvenli-temizlik/temizlik.log") != 1 ]]; then
+    echo "FAIL: günlükte silme makbuzu bloğu tek olmalı" >&2
+    exit 1
+fi
 echo "PASS: temizlik adımı makbuzu (önce/sonra + günlük)" >&2
 rm -rf "$PYC_RC_HOME"
 
@@ -2242,6 +2251,10 @@ require_text "$PLAN_A" "satir=2" || exit 1
 require_text "$PLAN_A" "silinen=1" || exit 1
 require_text "$PLAN_A" "eski=1" || exit 1
 require_text "$TEST_HOME/plan-apply.out" "Plan yaşam döngüsü: durum=uygulandi koşu=1 satır=2 silinen=1 eski=1 atlanan=0 hatalı=0" || exit 1
+# --apply da konsolide makbuz bloğunu stdout'a basar (plan satırı + doğrulama).
+require_text "$TEST_HOME/plan-apply.out" "=== Silme makbuzu ===" || exit 1
+require_text "$TEST_HOME/plan-apply.out" "Makbuz özeti: plan: silinen 1 yol" || exit 1
+require_text "$TEST_HOME/plan-apply.out" "doğrulanan 1/1" || exit 1
 # Aynı plan ikinci kez uygulanınca hiçbir şey silinmemeli (artık eskimiş satırlar).
 if ! plan_run "$TEST_HOME/plan-apply2.out" --apply "$PLAN_A"; then
     echo "FAIL: --apply ikinci kez eskimiş planla çalışmadı" >&2
