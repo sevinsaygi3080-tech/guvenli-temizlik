@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.39"
+SCRIPT_VERSION="1.0.40"
 
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
@@ -858,7 +858,27 @@ fi
 # Aynı HOME üzerinde iki temizlik süreci tarama/silme yarışına girerdi.
 # flock varsa süreç başına tek örnek çalışır; yoksa sessizce atlanır.
 LOCK_FILE="${TMPDIR:-/tmp}/guvenli-temizlik-${UID:-$(id -u)}.lock"
+LOCK_FILE_PREV_PID=""
+LOCK_FILE_PREV_STATE="yok"   # yok|bos|canli|stale|bozuk|okunamadi
 if command -v flock >/dev/null 2>&1; then
+    # Önceki sahip bilgisini doctor için sakla (dosyayı açmadan önce; >>
+    # açılışı yoksa oluşturur ve "bos" yanıltması üretirdi).
+    if [[ -r $LOCK_FILE ]]; then
+        LOCK_FILE_PREV_PID=$(tail -n 1 "$LOCK_FILE" 2>/dev/null || true)
+        if [[ -z $LOCK_FILE_PREV_PID ]]; then
+            LOCK_FILE_PREV_STATE="bos"
+        elif [[ $LOCK_FILE_PREV_PID =~ ^[0-9]+$ ]] && kill -0 "$LOCK_FILE_PREV_PID" 2>/dev/null; then
+            LOCK_FILE_PREV_STATE="canli"
+        elif [[ $LOCK_FILE_PREV_PID =~ ^[0-9]+$ ]]; then
+            LOCK_FILE_PREV_STATE="stale"
+        else
+            LOCK_FILE_PREV_STATE="bozuk"
+        fi
+    elif [[ -e $LOCK_FILE ]]; then
+        LOCK_FILE_PREV_STATE="okunamadi"
+    else
+        LOCK_FILE_PREV_STATE="yok"
+    fi
     # >> (ekleme) ile açılır: > kısaltması yarışan süreci bekleyen kilit
     # dosyasındaki sahibi PID satırını silirdi.
     exec 9>>"$LOCK_FILE"
@@ -1469,10 +1489,10 @@ report_state_prune() {
     fi
 }
 
-# Ortam doktoru (--dogrula bölümü): zamanlayıcılar, birim senkronu,
-# yardımcılar ve parolasız sudo gibi sessizce devre dışı kalan koşulları
-# tek raporda gösterir. Bilgi amaçlı; hiçbiri çıkış kodunu değiştirmez
-# (asıl doğrulama ayar denetimidir, hatada zaten çıkılmıştır).
+# Ortam doktoru (--dogrula bölümü): bağımlılıklar, zamanlayıcı/birim senkronu,
+# kilit/plan artığı, config yinelenen anahtar ve durum/log dizini-dosyası
+# sağlık sinyallerini yerel/çevrimdışı raporlar. Bilgi amaçlı; hiçbiri çıkış
+# kodunu değiştirmez (asıl doğrulama ayar denetimidir, hatada zaten çıkılmıştır).
 trash_sessions_info() {
     local root=$1 now dir mtime age size
     [[ -d $root ]] || return 0
@@ -1590,31 +1610,70 @@ validate_doctor() {
         done
     fi
     durum_dizini="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik"
-    if [[ ! -e $durum_dizini || -w $durum_dizini ]]; then
-        echo "  [OK] Durum dizini: $durum_dizini"
-    else
+    if [[ -e $durum_dizini && ! -r $durum_dizini ]]; then
+        echo "  [UYARI] Durum dizini okunamıyor: $durum_dizini"
+    elif [[ -e $durum_dizini && ! -w $durum_dizini ]]; then
         echo "  [UYARI] Durum dizini yazılamıyor: $durum_dizini"
-    fi
-    if command -v python3 >/dev/null 2>&1; then
-        echo "  [OK] python3 bulundu"
+    elif [[ ! -e $durum_dizini ]]; then
+        echo "  [BILGI] Durum dizini henüz yok: $durum_dizini (ilk çalıştırmada oluşur)"
     else
-        echo "  [UYARI] python3 yok (güvenli silme ve envanter çalışmaz)"
+        echo "  [OK] Durum dizini: $durum_dizini"
     fi
+    local _log_yolu_erken="${LOG_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/temizlik.log}"
+    local _log_dir
+    _log_dir=$(dirname -- "$_log_yolu_erken")
+    if [[ $_log_dir != "$durum_dizini" ]]; then
+        if [[ -e $_log_dir && ! -r $_log_dir ]]; then
+            echo "  [UYARI] Log dizini okunamıyor: $_log_dir"
+        elif [[ -e $_log_dir && ! -w $_log_dir ]]; then
+            echo "  [UYARI] Log dizini yazılamıyor: $_log_dir"
+        fi
+    fi
+    echo "  Bağımlılıklar:"
+    local _dep
+    for _dep in du find awk sha256sum python3 systemctl; do
+        if command -v "$_dep" >/dev/null 2>&1; then
+            echo "  [OK] Bağımlılık: $_dep"
+        else
+            case $_dep in
+                python3) echo "  [UYARI] Bağımlılık eksik: $_dep (güvenli silme ve envanter çalışmaz)" ;;
+                systemctl) echo "  [BILGI] Bağımlılık yok: $_dep (systemd olmayan ortamda zamanlayıcı denetimi atlanır)" ;;
+                sha256sum) echo "  [UYARI] Bağımlılık eksik: $_dep (imza/doğrulama işleri etkilenebilir)" ;;
+                *) echo "  [UYARI] Bağımlılık eksik: $_dep" ;;
+            esac
+        fi
+    done
     if command -v notify-send >/dev/null 2>&1; then
-        echo "  [OK] notify-send bulundu"
+        echo "  [OK] Bağımlılık: notify-send"
     else
-        echo "  [BILGI] notify-send yok; masaüstü bildirimleri atlanır"
+        echo "  [BILGI] Bağımlılık yok (isteğe bağlı): notify-send (masaüstü bildirimleri atlanır)"
+    fi
+    # Yapılandırma: yinelenen anahtar
+    if [[ -n ${CONFIG_FILE:-} && -r $CONFIG_FILE ]]; then
+        local _dup
+        _dup=$(LC_ALL=C awk -F= '/^[[:space:]]*#/ || /^[[:space:]]*$/ {next} {k=$1; gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); if(k!="") c[k]++} END {for(k in c) if(c[k]>1) print k " (" c[k] ")"}' "$CONFIG_FILE" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+        if [[ -n $_dup ]]; then
+            echo "  [UYARI] Yapılandırmada yinelenen anahtar: $_dup (son değer kullanılır; fazlalığı silin)"
+        else
+            echo "  [OK] Yapılandırma anahtarları: yinelenen yok"
+        fi
+    elif [[ -n ${CONFIG_FILE:-} && -e $CONFIG_FILE && ! -r $CONFIG_FILE ]]; then
+        echo "  [UYARI] Yapılandırma dosyası okunamıyor: $CONFIG_FILE"
     fi
     # --- Durum dosyaları sağlık denetimi (salt okunur; boyutu/yaşı/bütünlüğü) ---
     echo "  Durum dosyaları:"
-    local doc_dizin=$durum_dizini doc_dizin_ui doc_simdi doc_mtime doc_yas doc_boyut doc_sayi doc_toplam doc_kok doc_pid doc_birim doc_hedef
+    local doc_dizin=$durum_dizini doc_dizin_ui doc_simdi doc_mtime doc_yas doc_boyut doc_sayi doc_toplam doc_kok doc_birim doc_hedef
     doc_simdi=$(date +%s)
     if [[ -d $doc_dizin && ! -r $doc_dizin ]]; then
         echo "  [UYARI] Durum dizini okunamıyor: $doc_dizin"
     fi
     # Temizlik günlüğü: döndürme eşiği aşılmış mı?
-    if [[ -f $doc_dizin/temizlik.log ]]; then
-        doc_boyut=$(stat -c %s -- "$doc_dizin/temizlik.log" 2>/dev/null || echo 0)
+    local _log_yolu="${LOG_FILE:-$doc_dizin/temizlik.log}"
+    if [[ -e $_log_yolu && ! -r $_log_yolu ]]; then
+        echo "  [UYARI] Log dosyası okunamıyor: $_log_yolu"
+    fi
+    if [[ -f $_log_yolu ]]; then
+        doc_boyut=$(stat -c %s -- "$_log_yolu" 2>/dev/null || echo 0)
         if [[ $doc_boyut =~ ^[0-9]+$ ]] && (( doc_boyut > LOG_MAX_BYTES )); then
             echo "  [UYARI] Günlük döndürme eşiğini aşıyor ($(human_bytes "$doc_boyut") > $(human_bytes "$LOG_MAX_BYTES")); sonraki çalıştırmada döndürülür"
         else
@@ -1664,9 +1723,32 @@ validate_doctor() {
     fi
     if [[ -f $doc_dizin_ui/plan.tsv ]]; then
         doc_sayi=$(grep -cE '^(big|dup)\t' "$doc_dizin_ui/plan.tsv" 2>/dev/null || echo 0)
-        echo "  [BILGI] Bekleyen plan var ($doc_dizin_ui/plan.tsv, $doc_sayi satır); arayüzde Uygula ile sürer ya da Discard ile silinir"
+        local _plan_home _plan_durum
+        _plan_home=$(LC_ALL=C awk -F': ' '/^# home: /{print substr($0,9); exit}' "$doc_dizin_ui/plan.tsv" 2>/dev/null || true)
+        _plan_durum=$(LC_ALL=C awk -F': ' '/^# durum: /{print substr($0,10); exit}' "$doc_dizin_ui/plan.tsv" 2>/dev/null || true)
+        if [[ -n $_plan_home && $_plan_home != "$HOME" ]]; then
+            echo "  [UYARI] Bekleyen plan başka HOME'a ait görünüyor: $_plan_home (şu anki HOME: $HOME) — $doc_dizin_ui/plan.tsv (yetimsiz/yanlış plan olabilir)"
+        elif [[ -z $_plan_home ]]; then
+            echo "  [BILGI] Bekleyen plan var ($doc_dizin_ui/plan.tsv, $doc_sayi satır, HOME başlığı yok — eski biçim); arayüzde Uygula ile sürer ya da Discard ile silinir"
+        else
+            echo "  [BILGI] Bekleyen plan var ($doc_dizin_ui/plan.tsv, $doc_sayi satır${_plan_durum:+, durum: $_plan_durum}); arayüzde Uygula ile sürer ya da Discard ile silinir"
+        fi
+        # Plana bağlı işlem günlüğü kopuk mu?
+        local _plan_journal
+        _plan_journal="$doc_dizin_ui/plan.tsv.islem.tsv"
+        if [[ -f $_plan_journal ]]; then
+            if LC_ALL=C grep -q '^# durum[[:space:]]\+suruyor$' "$_plan_journal" 2>/dev/null && ! LC_ALL=C grep -q '^# sonuc[[:space:]]' "$_plan_journal" 2>/dev/null; then
+                echo "  [UYARI] Plan işlem günlüğü yarım kalmış (kesinti): $_plan_journal"
+            else
+                echo "  [BILGI] Plan işlem günlüğü: $_plan_journal"
+            fi
+        fi
     elif [[ ! -e $doc_dizin_ui/plan-yeni.tsv ]]; then
         echo "  [OK] Plan artığı yok"
+    fi
+    # Yetimsiz plan işlem günlüğü (plan.tsv yokken kalan .islem.tsv)
+    if [[ ! -f $doc_dizin_ui/plan.tsv && -f $doc_dizin_ui/plan.tsv.islem.tsv ]]; then
+        echo "  [UYARI] Yetimsiz plan işlem günlüğü var (plan.tsv yok): $doc_dizin_ui/plan.tsv.islem.tsv"
     fi
     # Toplam durum bütçesi (çöp kutusu içeriği hariç; salt okunur ölçüm).
     doc_toplam=$(state_usage_bytes)
@@ -1677,6 +1759,17 @@ validate_doctor() {
     else
         echo "  [UYARI] Durum bütçesi aşılıyor: $(human_bytes "$doc_toplam") / $(human_bytes "$DURUM_MAX_BYTES") (çöp kutusu hariç); sonraki yazma çalıştırmasında tarihsel kayıtlar budanır (güncel kayıtlar ve bekleyen plan korunur)"
     fi
+    # Aşırı büyümüş tekil durum dosyaları (çöp kutusu hariç; bilgi amaçlı).
+    local _buyuk_boyut _buyuk_dosya _buyuk_esik
+    _buyuk_esik=${DURUM_MAX_BYTES:-52428800}
+    [[ $_buyuk_esik =~ ^[0-9]+$ ]] || _buyuk_esik=52428800
+    (( _buyuk_esik > 0 )) || _buyuk_esik=52428800
+    while IFS=$'\t' read -r _buyuk_boyut _buyuk_dosya; do
+        [[ -n ${_buyuk_dosya:-} && $_buyuk_boyut =~ ^[0-9]+$ ]] || continue
+        # Log dosyasının kendi eşiği/açıklaması ayrı raporlanır; burada yineleme.
+        [[ -n ${LOG_FILE:-} && $_buyuk_dosya == "$LOG_FILE" ]] && continue
+        echo "  [UYARI] Büyük durum dosyası: $(human_bytes "$_buyuk_boyut") $_buyuk_dosya"
+    done < <(find "$doc_dizin" -path "${doc_kok:-$doc_dizin/cop-kutusu}" -prune -o -type f -size +"${_buyuk_esik}c" -printf '%s\t%p\n' 2>/dev/null | LC_ALL=C sort -nr | head -5)
     # Çöp kutusu meta verisi: boyut/sayı sınırları ve süresi dolmuş oturumlar
     doc_kok="${TRASH_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/cop-kutusu}"
     doc_sayi=0; doc_toplam=0; doc_yas=0
@@ -1695,16 +1788,53 @@ validate_doctor() {
     else
         echo "  [BILGI] Çöp kutusu: $doc_sayi oturum, $(human_bytes "$doc_toplam") tutuluyor; alanı şimdi açmak için --cop-kutusu-bosalt (kalıcı)"
     fi
-    # Kilit: bu süreç zaten kilidi tutuyor olabilir (dogrula sırasında)
-    if [[ -f ${LOCK_FILE:-} ]]; then
-        doc_pid=$(tail -n 1 "$LOCK_FILE" 2>/dev/null || true)
-        if [[ $doc_pid == "$$" ]]; then
-            echo "  [BILGI] Kilit bu süreçte (PID $doc_pid); stale kilit yok"
-        elif [[ $doc_pid =~ ^[0-9]+$ ]] && kill -0 "$doc_pid" 2>/dev/null; then
-            echo "  [BILGI] Kilit başka süreçte (PID $doc_pid, $LOCK_FILE)"
-        elif [[ $doc_pid =~ ^[0-9]+$ ]]; then
-            echo "  [BILGI] Stale kilit dosyası var (sahibi PID $doc_pid artık yok; zararsız, flock sahiplenince üzerine yazılır)"
+    # Kilit: bu süreç zaten kilidi tutuyor olabilir (dogrula sırasında).
+    # Önceki sahip bilgisi kilit alınmadan önce LOCK_FILE_PREV_* içine saklanır;
+    # böylece --dogrula kendi PID'ini "stale yok" sanmaz.
+    if [[ -e ${LOCK_FILE:-} && ! -f ${LOCK_FILE:-} ]]; then
+        echo "  [UYARI] Kilit yolu normal dosya değil: ${LOCK_FILE:-}"
+    elif [[ -f ${LOCK_FILE:-} ]]; then
+        local _lk_state="${LOCK_FILE_PREV_STATE:-}"
+        local _lk_pid="${LOCK_FILE_PREV_PID:-}"
+        if [[ -z $_lk_state ]]; then
+            # flock yoksa/önceki durum yakalanmadıysa anlık içeriğe bak.
+            if [[ ! -r ${LOCK_FILE:-} ]]; then
+                _lk_state="okunamadi"
+            else
+                _lk_pid=$(tail -n 1 "$LOCK_FILE" 2>/dev/null || true)
+                if [[ -z $_lk_pid ]]; then _lk_state="bos"
+                elif [[ $_lk_pid =~ ^[0-9]+$ ]] && kill -0 "$_lk_pid" 2>/dev/null; then _lk_state="canli"
+                elif [[ $_lk_pid =~ ^[0-9]+$ ]]; then _lk_state="stale"
+                else _lk_state="bozuk"; fi
+            fi
         fi
+        case $_lk_state in
+            stale)
+                echo "  [UYARI] Stale kilit dosyası: sahibi PID $_lk_pid artık yok ($LOCK_FILE); zararsız ama yanıltıcı olabilir"
+                ;;
+            bozuk)
+                echo "  [UYARI] Kilit dosyası bozuk/beklenmeyen içerik: $LOCK_FILE"
+                ;;
+            okunamadi)
+                echo "  [UYARI] Kilit dosyası okunamıyor: $LOCK_FILE"
+                ;;
+            bos)
+                echo "  [BILGI] Kilit bu süreçte (PID $$); kilit dosyası daha önce boştu ($LOCK_FILE)"
+                ;;
+            canli)
+                if [[ $_lk_pid == "$$" ]]; then
+                    echo "  [BILGI] Kilit bu süreçte (PID $_lk_pid); stale kilit yok"
+                else
+                    echo "  [BILGI] Kilit başka süreçteydi (PID $_lk_pid, $LOCK_FILE); bu çalışma kilidi devraldı"
+                fi
+                ;;
+            yok)
+                echo "  [BILGI] Kilit bu süreçte (PID $$); önceki stale kilit yok"
+                ;;
+            *)
+                echo "  [BILGI] Kilit durumu: $_lk_state ($LOCK_FILE)"
+                ;;
+        esac
     fi
     # Bozuk birim yolları: kurulu birimin ExecStart hedefi yoksa
     for doc_birim in "$HOME/.config/systemd/user"/guvenli-temizlik-*.service; do

@@ -67,7 +67,7 @@ eden test betikleri.
   Hiçbir dosya silinmez.
 - `--json DOSYA` — `--dry-run`, `--kesif`, `--envanter` ve `--paketler` için makinece okunabilir JSON raporu yazar.
 - `--ayarlar` — ayarlar ekranını açar: dosya eşiği, karar geçmişi, kalıcı atlanan adımlar.
-- `--dogrula`, `--validate` — yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz. Ayrıca ortam doktoru bölümü zamanlayıcı/birim senkronunu, yardımcıları ve parolasız sudo durumunu raporlar (uyarılar çıkış kodunu değiştirmez).
+- `--dogrula`, `--validate` — yapılandırma ve ortam ayarlarını doğrular; temizlik yapmaz. Ayrıca ortam doktoru bölümü bağımlılıkları, yardımcıları/parolasız sudo durumunu, zamanlayıcı ve systemd birim senkronunu, kilit/plan artığı, yapılandırma yinelenen anahtarını ve durum/log dizini-dosyası sağlık sinyallerini yerel/çevrimdışı raporlar (uyarılar çıkış kodunu değiştirmez).
 - `--kurulum` — betikleri, arayüz ikilisini (varsa), systemd kullanıcı birimlerini ve masaüstü başlatıcısını kurar; kalan argümanlar betiğin yanındaki `install.sh`'e iletilir. `--zamanlayicilar` dört zamanlayıcıyı da etkinleştirir, `--kaldır` her şeyi kaldırır. Temizlik yapmaz. Doğrudan kullanım: `./install.sh`.
 - `--devam` — kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası).
 - `--devam-sifirla` — devam noktasını siler.
