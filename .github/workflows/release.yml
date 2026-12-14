@@ -111,7 +111,7 @@ jobs:
           GT_RPM_ARCH: ${{ matrix.rpm_arch }}
         run: |
           ver="${GT_VERSION#v}"
-          out="/work/guvenli-temizlik-${ver}-1.fc42.${GT_RPM_ARCH}.rpm"
+          out="/work/guvenli-temizlik-${GT_VERSION}-1.fc42.${GT_RPM_ARCH}.rpm"
           docker run --platform "$GT_PLATFORM" --rm -e GT_VERSION="$ver" -e GT_OUT="$out" -e GT_RPM_ARCH="$GT_RPM_ARCH" -v "$PWD":/work -w /work registry.fedoraproject.org/fedora:42@sha256:e78cd1a688cd079c23864f289a89a49a3f4ad66d817864e325e1d058310ee95c bash -lc '
             set -euo pipefail
             dnf install -y -q rpm-build golang nodejs npm gcc glibc-devel pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel systemd-rpm-macros desktop-file-utils file xorg-x11-server-Xvfb util-linux python3 tar gzip

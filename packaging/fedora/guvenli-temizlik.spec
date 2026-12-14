@@ -1,7 +1,7 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.50" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.51" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
@@ -134,6 +134,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc THREAT_MODEL.md
 
 %changelog
+* Mon Dec 14 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.51-1
+- Release iş akışında RPM dosya adı tutarlılığı; sürüm 1.0.51.
+
 * Mon Dec 14 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.50-1
 - İlk Fedora RPM paketi: betik, Python yardımcıları, systemd kullanıcı
   birimleri, masaüstü başlatıcısı, simge, man sayfası ve belge olarak

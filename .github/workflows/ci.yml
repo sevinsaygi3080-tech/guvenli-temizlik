@@ -48,7 +48,13 @@ jobs:
         working-directory: guvenli-temizlik-ui/frontend
         run: node --test src/scan-format.test.mjs src/tabs.test.mjs src/modal.test.mjs src/packages-loader.test.mjs src/operation-status.test.mjs src/scheduled-jobs.test.mjs
       - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.0
+        run: |
+          for attempt in 1 2 3; do
+            if go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.0; then break; fi
+            if [[ $attempt -eq 3 ]]; then exit 1; fi
+            echo "Wails CLI kurulumu başarısız (deneme $attempt/3); yeniden deneniyor..."
+            sleep 10
+          done
       - name: Wails build (UI)
         run: cd guvenli-temizlik-ui && export PATH=$PATH:$(go env GOPATH)/bin && wails build -tags webkit2_41
       - name: UI smoke (headless launch)
@@ -90,7 +96,13 @@ jobs:
           npm install
           npm run build
       - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.0
+        run: |
+          for attempt in 1 2 3; do
+            if go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.0; then break; fi
+            if [[ $attempt -eq 3 ]]; then exit 1; fi
+            echo "Wails CLI kurulumu başarısız (deneme $attempt/3); yeniden deneniyor..."
+            sleep 10
+          done
       - name: Wails build (UI, arm64)
         run: |
           cd guvenli-temizlik-ui
