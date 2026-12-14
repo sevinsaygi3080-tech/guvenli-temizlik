@@ -401,8 +401,8 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
 
 - `MIN_FILE_BYTES` — büyük dosya eşiği (varsayılan 10485760).
 - `BIG_LIST_LIMIT` — listelenecek büyük dosya sayısı (varsayılan 15).
-- `LOG_MAX_BYTES` — günlük döndürme eşiği (varsayılan 1048576).
-- `DURUM_MAX_BYTES` — aracın kalıcı kayıtlarının toplam üst sınırı, bayt (varsayılan 52428800; 0 = kapalı). Çöp kutusu içeriği hariçtir; güncel envanter/keşif görüntüleri ve bekleyen plan korunur, tarihsel arşivler/Docker kayıtları/karar geçmişi budanır.
+- `LOG_MAX_BYTES` — günlük döndürme eşiği (varsayılan 1048576). Karar geçmişi gibi büyüyen durum kayıtları da bu üst sınırı aşınca budanır.
+- `DURUM_MAX_BYTES` — aracın kalıcı kayıtlarının toplam üst sınırı, bayt (varsayılan 52428800; 0 = kapalı). Çöp kutusu içeriği hariçtir; güncel envanter/keşif görüntüleri ve bekleyen plan korunur, tarihsel arşivler/Docker imaj kayıtları/karar geçmişi/işlem günlükleri (plan artıkları) yaş+boyut bütçesiyle atomik budanır.
 - `DURUM_MAX_AGE_DAYS` — tarihsel durum kayıtlarının yaş sınırı, gün (varsayılan 90; 0 = kapalı, 0–3650).
 - `SCAN_TIMEOUT`, `SCAN_DEPTH` — tarama sınırları.
 - `TRASH_DIR` — `--cop-kutusu` verilmediğinde kullanılan varsayılan çöp kutusu

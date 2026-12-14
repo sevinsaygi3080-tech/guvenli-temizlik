@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.40"
+SCRIPT_VERSION="1.0.41"
 
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
@@ -1426,7 +1426,7 @@ state_prune_candidates() {
 }
 
 state_prune_decisions() {
-    local simdi=$1 kesim kesim_metin gecici eski boyut
+    local simdi=$1 kesim kesim_metin gecici eski boyut _karar_limit
     [[ -f $DECISIONS_FILE ]] || return 0
     if (( DURUM_MAX_AGE_DAYS > 0 )); then
         kesim=$((simdi - DURUM_MAX_AGE_DAYS * 86400))
@@ -1450,9 +1450,23 @@ state_prune_decisions() {
             fi
         fi
     fi
+    _karar_limit=0
     if (( DURUM_MAX_BYTES > 0 )) && (( $(state_usage_bytes) > DURUM_MAX_BYTES )); then
+        _karar_limit=65536
+    fi
+    if (( LOG_MAX_BYTES > 0 )); then
         eski=$(stat -c %s -- "$DECISIONS_FILE" 2>/dev/null) || eski=0
-        if [[ $eski =~ ^[0-9]+$ ]] && (( eski > 65536 )); then
+        [[ $eski =~ ^[0-9]+$ ]] || eski=0
+        if (( eski > LOG_MAX_BYTES )); then
+            # LOG_MAX_BYTES üst sınırı: tek dosya büyümesini de genel bütçe gibi buda.
+            if (( _karar_limit == 0 || LOG_MAX_BYTES < _karar_limit )); then
+                _karar_limit=$LOG_MAX_BYTES
+            fi
+        fi
+    fi
+    if (( _karar_limit > 0 )); then
+        eski=$(stat -c %s -- "$DECISIONS_FILE" 2>/dev/null) || eski=0
+        if [[ $eski =~ ^[0-9]+$ ]] && (( eski > _karar_limit )); then
             gecici=$(mktemp "${DECISIONS_FILE%/*}/.kararlar-tmp-XXXXXX" 2>/dev/null) || gecici=""
             if [[ -n $gecici ]] && tail -n 200 -- "$DECISIONS_FILE" >"$gecici" 2>/dev/null; then
                 boyut=$(stat -c %s -- "$gecici" 2>/dev/null) || boyut=0
@@ -1476,9 +1490,14 @@ prune_state_budget() {
     [[ -n ${HOME:-} ]] || return 0
     simdi=$(date +%s)
     state_prune_temps "$simdi"
+    # Tarihsel kayıtlar (üst sınır/yaş): envanter arşivi, docker imaj kayıtları,
+    # döndürülmüş günlük, işlem günlükleri (plan/big/dup/çöp) ve karar geçmişi.
+    # Güncel envanter/keşif görüntüleri, bekleyen plan ve çöp kutusu korunur.
     state_prune_candidates "$kok/guvenli-temizlik/arsiv" 'envanter-*.tsv' 1 "$simdi"
     state_prune_candidates "$kok/guvenli-temizlik" 'docker-imajlar-*.txt' 1 "$simdi"
     state_prune_candidates "$kok/guvenli-temizlik" 'temizlik.log.1' 0 "$simdi"
+    state_prune_candidates "$kok/guvenli-temizlik" 'islem-gunlugu*.tsv' 1 "$simdi"
+    state_prune_candidates "$kok/guvenli-temizlik-ui" '*.islem.tsv' 1 "$simdi"
     state_prune_decisions "$simdi"
 }
 
@@ -3876,21 +3895,25 @@ do_npm() {
 docker_imaj_envanter_kaydet() {
     local dizin="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik"
     mkdir -p "$dizin" || return 0
-    local dosya
+    local dosya tmp
     dosya="$dizin/docker-imajlar-$(date +%s).txt"
+    tmp=$(mktemp "$dizin/.docker-imajlar-tmp-XXXXXX" 2>/dev/null) || return 0
     {
         echo "# guvenli-temizlik docker imaj envanteri: $(date '+%F %T')"
         echo "# Korunan imajlar (DOCKER_KORU_IMAJLAR): ${DOCKER_KORU_IMAJLAR:-yok}"
         docker images
         echo
         docker images --digests
-    } >"$dosya" 2>/dev/null || return 0
+    } >"$tmp" 2>/dev/null || { rm -f -- "$tmp"; return 0; }
+    chmod 600 "$tmp" 2>/dev/null || true
+    mv -f -- "$tmp" "$dosya" 2>/dev/null || { rm -f -- "$tmp"; return 0; }
     echo "İmaj envanteri kaydedildi: $dosya"
-    # Son 10 kaydı tut; eskileri sil.
+    # Son 10 kaydı tut; eskileri sil. (Yaş/bütçe budaması ayrıca prune_state_budget ile uygulanır.)
     ls -t "$dizin"/docker-imajlar-*.txt 2>/dev/null | tail -n +11 |
-        while IFS= read -r eski; do rm -f "$eski"; done
+        while IFS= read -r eski; do rm -f -- "$eski"; done
     return 0
-}
+} 
+
 
 # İmajları durumlarıyla listeler: <kimlik>\t<referans>\t<boyut>\t<durum>,
 # durum silinecek|korunan|konteyner. Aynı imajın birden çok etiketi tek satır

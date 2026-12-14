@@ -18,9 +18,9 @@
 # (ayrı yol çözümleme kuralları, man'de belgeli).
 MIN_FILE_BYTES	10485760	-	-	bayt	conf,env,man,dogrula,ayarlar,readme	MIN_FILE_BYTES	hayir	Tarama/kesif icin buyuk dosya alt siniri (bayt).
 BIG_LIST_LIMIT	15	1	100000	adet	conf,env,man,dogrula,ayarlar,readme	BIG_LIST_LIMIT	hayir	Buyuk dosya listesinde gosterilecek en fazla aday sayisi.
-LOG_MAX_BYTES	1048576	-	-	bayt	conf,env,man,dogrula,ayarlar,readme	LOG_MAX_BYTES	hayir	temizlik.log boyut esigi; asildiginda tek yedekle dondurulur.
-DURUM_MAX_BYTES	52428800	0	-	bayt	conf,env,man,dogrula,ayarlar,readme,go	DURUM_MAX_BYTES	evet	Kalici durum kayitlarinin toplam bayt ust siniri (0=sinirsiz).
-DURUM_MAX_AGE_DAYS	90	0	3650	gün	conf,env,man,dogrula,ayarlar,readme,go	DURUM_MAX_AGE_DAYS	evet	Tarihsel durum kayitlari icin yas siniri gun (0=sinirsiz).
+LOG_MAX_BYTES	1048576	-	-	bayt	conf,env,man,dogrula,ayarlar,readme	LOG_MAX_BYTES	hayir	temizlik.log boyut esigi; asildiginda tek yedekle dondurulur. Karar gecmisi de bu siniri asinca budanir.
+DURUM_MAX_BYTES	52428800	0	-	bayt	conf,env,man,dogrula,ayarlar,readme,go	DURUM_MAX_BYTES	evet	Kalici durum kayitlarinin toplam bayt ust siniri (0=sinirsiz). Cop kutusu haric; tarihsel kayitlar/jurnaller atomik budanir.
+DURUM_MAX_AGE_DAYS	90	0	3650	gün	conf,env,man,dogrula,ayarlar,readme,go	DURUM_MAX_AGE_DAYS	evet	Tarihsel durum kayitlari (arsiv, docker imaj kaydi, islem gunlugu, plan artigi) icin yas siniri gun (0=sinirsiz).
 SCAN_DEPTH	5	0	64	seviye	conf,env,man,dogrula,ayarlar,readme	SCAN_DEPTH	hayir	Buyuk-dosya taramasinin azami dizin derinligi.
 SCAN_TIMEOUT	60	1	86400	sn	conf,env,man,dogrula,ayarlar,readme	SCAN_TIMEOUT	hayir	Tarama komutlarinin zaman asimi (saniye).
 ENVANTER_MIN_BYTES	1048576	-	-	bayt	conf,env,man,dogrula,ayarlar,readme	ENVANTER_MIN_BYTES	hayir	Envanterde raporlanacak dosya alt siniri (bayt).

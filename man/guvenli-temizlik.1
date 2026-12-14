@@ -122,11 +122,14 @@ Göreli değerler yoksayılır ve varsayılanlar kullanılır (~/.config,
 .TP
 .B MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES, SCAN_DEPTH, SCAN_TIMEOUT
 Tarama eşikleri, listeleme sınırları ve günlük döndürme eşiği.
+Karar geçmişi de LOG_MAX_BYTES üst sınırını aşınca budanır.
 .TP
 .B DURUM_MAX_BYTES, DURUM_MAX_AGE_DAYS
 Aracın kalıcı kayıtlarının toplam üst sınırı (bayt) ve tarihsel kayıt yaş
 sınırı (gün); 0 = ilgili sınır kapalı. Çöp kutusu içeriği bütçe dışında
-kalır; güncel kayıtlar ve bekleyen plan budanmaz.
+kalır; güncel kayıtlar ve bekleyen plan budanmaz. Tarihsel arşivler, Docker
+imaj kayıtları, işlem günlükleri (plan artıkları) ve karar geçmişi yaş/üst
+sınırla atomik budanır.
 .TP
 .B ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM
 Kalıcı envanterin dosya alt sınırı, rapor sınırı, arşiv kaydı sayısı,
