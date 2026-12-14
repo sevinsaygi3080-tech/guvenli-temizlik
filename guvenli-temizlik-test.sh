@@ -878,6 +878,57 @@ if grep -q 'Birim güncel değil' <<<"$DEB_OUT"; then
 fi
 echo "PASS: .deb düzeni ortam doktorunda tanınıyor" >&2
 
+# --- Sudoers profilleri: şablonlar, visudo doğrulama, kur/kaldır turu -----
+SUDOERS_KUR="$SRC_DIR/scripts/sudoers-kur.sh"
+for _sp in olcum apt-cache apt-snap-kaldirma; do
+    [[ -f $SRC_DIR/systemd/sudoers-profiles/$_sp.sudoers ]] || {
+        echo "FAIL: sudoers profili yok: $_sp" >&2; exit 1; }
+    grep -q '@GT_USER@' "$SRC_DIR/systemd/sudoers-profiles/$_sp.sudoers" || {
+        echo "FAIL: $_sp profilinde @GT_USER@ yer tutucusu yok" >&2; exit 1; }
+    grep -q '^# YAPAMAZ:' "$SRC_DIR/systemd/sudoers-profiles/$_sp.sudoers" || {
+        echo "FAIL: $_sp profilinde YAPAMAZ listesi yok" >&2; exit 1; }
+done
+VISUDO_BIN="$(command -v visudo 2>/dev/null || true)"
+[[ -n $VISUDO_BIN ]] || { [[ -x /usr/sbin/visudo ]] && VISUDO_BIN=/usr/sbin/visudo; }
+if [[ -n $VISUDO_BIN ]]; then
+    for _sp in olcum apt-cache apt-snap-kaldirma tam; do
+        _sp_out="$(bash "$SUDOERS_KUR" dogrula "$_sp" 2>&1)" || {
+            echo "FAIL: sudoers-kur dogrula $_sp başarısız: $_sp_out" >&2; exit 1; }
+        grep -q "$(id -un) ALL=(root)" <<<"$_sp_out" || {
+            echo "FAIL: $_sp kullanıcı adıyla işlenmedi: $_sp_out" >&2; exit 1; }
+        if grep -q '@GT_USER@' <<<"$_sp_out"; then
+            echo "FAIL: $_sp yer tutucusu çıktıda kaldı" >&2; exit 1
+        fi
+    done
+    _tam_cmds="$(bash "$SUDOERS_KUR" dogrula tam 2>/dev/null | grep 'ALL=(root)' | sed 's/.*NOPASSWD: //')"
+    _def_cmds="$(grep 'ALL=(root)' "$SRC_DIR/systemd/guvenli-temizlik.sudoers" | sed 's/.*NOPASSWD: //')"
+    [[ $_tam_cmds == "$_def_cmds" ]] || {
+        echo "FAIL: tam profil varsayılan kuraldan saptı" >&2; exit 1; }
+    _olcum_out="$(bash "$SUDOERS_KUR" dogrula olcum 2>/dev/null)"
+    grep -q 'yapamaz:.*apt-get purge' <<<"$_olcum_out" || {
+        echo "FAIL: olcum profili yapamaz listesini basmadı" >&2; exit 1; }
+    SUDOERS_DEST_DIR="$TEST_HOME/sudoers-dest"
+    mkdir -p "$SUDOERS_DEST_DIR"
+    env GT_SUDOERS_DEST="$SUDOERS_DEST_DIR/guvenli-temizlik" \
+        bash "$SUDOERS_KUR" kur apt-cache >"$TEST_HOME/sudoers-kur.out" 2>&1 || {
+        echo "FAIL: sudoers-kur kur apt-cache başarısız oldu" >&2; exit 1; }
+    [[ $(stat -c %a "$SUDOERS_DEST_DIR/guvenli-temizlik") == 440 ]] || {
+        echo "FAIL: kurulan sudoers dosyası 0440 değil" >&2; exit 1; }
+    grep -q 'apt clean' "$SUDOERS_DEST_DIR/guvenli-temizlik" || {
+        echo "FAIL: apt-cache profili apt clean içermiyor" >&2; exit 1; }
+    if grep -v '^#' "$SUDOERS_DEST_DIR/guvenli-temizlik" | grep -q 'apt-get purge'; then
+        echo "FAIL: apt-cache profili purge içeriyor (dar profil bozulmuş)" >&2; exit 1
+    fi
+    env GT_SUDOERS_DEST="$SUDOERS_DEST_DIR/guvenli-temizlik" \
+        bash "$SUDOERS_KUR" kaldir >"$TEST_HOME/sudoers-kaldir.out" 2>&1 || {
+        echo "FAIL: sudoers-kur kaldir başarısız oldu" >&2; exit 1; }
+    [[ ! -e $SUDOERS_DEST_DIR/guvenli-temizlik ]] || {
+        echo "FAIL: sudoers-kur kaldir dosyayı silmedi" >&2; exit 1; }
+    echo "PASS: sudoers profilleri (visudo doğrulama + kur/kaldır turu)" >&2
+else
+    echo "PASS: sudoers profilleri (visudo yok; şablon denetimiyle yetinildi)" >&2
+fi
+
 # Kontrol: .deb düzenindeki install.sh, birim ve masaüstü kaynaklarını
 # SCRIPT_DIR'e göre bulup (paket kökü /usr dışında olsa bile) kurmalı.
 cp "$SRC_DIR/install.sh" "$DEB_LIB/install.sh"

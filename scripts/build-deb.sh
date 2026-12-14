@@ -51,6 +51,13 @@ gzip -9n "$stage/usr/share/man/man1/guvenli-temizlik.1"
 # Örnek yalnızca belge olarak gelir; /etc/sudoers.d altına kurulmaz.
 install -m0644 "$root/systemd/guvenli-temizlik.sudoers" \
     "$stage/usr/share/doc/guvenli-temizlik/guvenli-temizlik.sudoers"
+# En az-yetki sudoers profilleri + kurulum betiği de belge olarak gelir;
+# /etc/sudoers.d altına kurulmaz, etkinleştirme bilinçli yönetici adımıdır.
+for _profil in "$root"/systemd/sudoers-profiles/*.sudoers; do
+    install -m0644 "$_profil" "$stage/usr/share/doc/guvenli-temizlik/sudoers-profiles/"
+done
+install -m0755 "$root/scripts/sudoers-kur.sh" \
+    "$stage/usr/share/doc/guvenli-temizlik/sudoers-kur.sh"
 
 ln -s ../lib/guvenli-temizlik/guvenli-temizlik.sh "$stage/usr/bin/guvenli-temizlik"
 ln -s ../lib/guvenli-temizlik/guvenli-temizlik-ui "$stage/usr/bin/guvenli-temizlik-ui"

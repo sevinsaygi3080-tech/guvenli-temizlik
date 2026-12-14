@@ -1,0 +1,20 @@
+# guvenli-temizlik sudoers profili: APT+SNAP KALDIRMA (varsayılan tam kural)
+#
+# Amaç: apt-cache profilinin tamamı + arayüzden paket kaldırma
+# (apt-get purge) ve snap kaldırma (snap remove). Komut listesi
+# systemd/guvenli-temizlik.sudoers varsayılan dosyasıyla birebir aynıdır;
+# bu profil o dosyanın @GT_USER@ yer tutuculu eşidir.
+#
+# Kurulum: scripts/sudoers-kur.sh kur apt-snap-kaldirma
+# Doğrulama: scripts/sudoers-kur.sh dogrula apt-snap-kaldirma  (visudo -c -f ile)
+# Kaldırma: scripts/sudoers-kur.sh kaldir
+#
+# YAPAMAZ:
+#   - Yukarıda tek tek listelenen komutlar dışında hiçbir komut (kabuk yok)
+#   - apt-get purge / snap remove dışındaki kaldırma biçimleri
+#     (ürün adı olarak "*" joker kullanılırsa kaldırma kapsamı geniştir;
+#      bu profil o jokerleri daraltmaz, yalnızca komutları sınırlar)
+# SETENV: betik DEBIAN_FRONTEND=noninteractive ile çağırır; sudo ortamı
+# sıfırladığı için purge komutuna ortam aktarımı açık bırakıldı.
+# Not: snap kurulu değilse satırdaki /usr/bin/snap hiç eşleşmez, zararsızdır.
+@GT_USER@ ALL=(root) NOPASSWD: /usr/bin/true, /usr/bin/du, /usr/bin/apt clean, /usr/bin/apt autoclean, /usr/bin/journalctl --vacuum-time=14d, /usr/bin/systemd-tmpfiles --clean, SETENV: /usr/bin/apt-get purge *, /usr/bin/snap remove *

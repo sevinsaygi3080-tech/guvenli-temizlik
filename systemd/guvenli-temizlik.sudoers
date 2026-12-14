@@ -13,6 +13,11 @@
 #   du                             kök alan ölçümü (--kesif, salt-okunur)
 #   apt-get purge *                arayüzden paket kaldırma (argümanlar değişken)
 #   snap remove *                  arayüzden snap kaldırma (argümanlar değişken)
+# YAPAMAZ:
+#   - Yukarıda tek tek listelenen komutlar dışında hiçbir komut (kabuk yok)
+#   - apt-get purge / snap remove dışındaki kaldırma biçimleri; bu iki
+#     komuttaki "*" jokerleri kaldırma kapsamını geniş tutar — daraltmak
+#     için scripts/sudoers-kur.sh ile apt-cache ya da olcum profili kurun
 # SETENV: betik DEBIAN_FRONTEND=noninteractive ile çağırır; sudo ortamı
 # sıfırladığı için purge komutuna ortam aktarımı açık bırakıldı.
 # Not: snap kurulu değilse satırdaki /usr/bin/snap hiç eşleşmez, zararsızdır.

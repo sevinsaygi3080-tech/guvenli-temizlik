@@ -1,0 +1,15 @@
+# guvenli-temizlik sudoers profili: OLCUM (en dar)
+#
+# Amaç: yalnızca --kesif koku alan ölçümü (sudo -n du) ve parolasız sudo
+# probu (sudo -n true). Temizlik adımlarının hiçbiri bu profille çalışmaz.
+#
+# Kurulum: scripts/sudoers-kur.sh kur olcum
+# Doğrulama: scripts/sudoers-kur.sh dogrula olcum  (visudo -c -f ile)
+# Kaldırma: scripts/sudoers-kur.sh kaldir
+#
+# YAPAMAZ:
+#   - apt clean / autoclean, journalctl --vacuum-time, systemd-tmpfiles
+#     (haftalık temizlik bu profille çalışmaz)
+#   - apt-get purge ve snap remove (paket/snap kaldırma devre dışı)
+#   - Yukarıda izinli iki komut dışında hiçbir komut
+@GT_USER@ ALL=(root) NOPASSWD: /usr/bin/true, /usr/bin/du

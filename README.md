@@ -320,6 +320,27 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
   (`apt clean`, `journalctl`, `tmpfiles`, ölçüm için `du`, kaldırma için
   `apt-get purge`/`snap remove`); gerekçe dosya içindeki açıklamalarda.
 
+  Daha dar bir yüzey için hazır **sudoers profilleri** var
+  (`systemd/sudoers-profiles/`); varsayılan tam kural yukarıdaki gibi kalır,
+  profil ancak bilinçli seçimle kurulur:
+
+  | Profil | İzinli | Yapamaz |
+  |---|---|---|
+  | `olcum` | `true`, `du` | temizlik adımları, paket/snap kaldırma |
+  | `apt-cache` | ölçüm + `apt clean/autoclean`, `journalctl` vacuum, `tmpfiles` | `apt-get purge`, `snap remove` |
+  | `apt-snap-kaldirma` | tam kural | listelenen komutlar dışı her şey |
+
+  ```bash
+  scripts/sudoers-kur.sh list                 # profiller + yapamaz listeleri
+  scripts/sudoers-kur.sh dogrula apt-cache    # kurmadan visudo -c -f denetimi
+  scripts/sudoers-kur.sh kur apt-cache        # doğrula -> yedekle -> kur -> visudo -c
+  scripts/sudoers-kur.sh kaldir               # kuralı kaldır (geri alma)
+  ```
+
+  Kurulum, mevcut kuralı `/var/backups/` altına yedekler; kurulum sonrası
+  genel `visudo -c` başarısız olursa kural geri alınır. Profil dosyalarında
+  kullanıcı adı `@GT_USER@` yer tutucusudur, betik etkin kullanıcıyla işler.
+
   ```bash
   cp systemd/guvenli-temizlik-haftalik-temizlik.{service,timer} ~/.config/systemd/user/
   systemctl --user daemon-reload && systemctl --user enable --now guvenli-temizlik-haftalik-temizlik.timer

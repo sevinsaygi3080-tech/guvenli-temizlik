@@ -1,0 +1,15 @@
+# guvenli-temizlik sudoers profili: APT-CACHE (haftalık temizlik)
+#
+# Amaç: ölçüm + haftalık düşük riskli temizlik adımları (apt clean/autoclean,
+# journalctl --vacuum-time=14d, systemd-tmpfiles --clean). Paket kaldırma
+# bu profilde yoktur.
+#
+# Kurulum: scripts/sudoers-kur.sh kur apt-cache
+# Doğrulama: scripts/sudoers-kur.sh dogrula apt-cache  (visudo -c -f ile)
+# Kaldırma: scripts/sudoers-kur.sh kaldir
+#
+# YAPAMAZ:
+#   - apt-get purge ve snap remove (arayüzden paket/snap kaldırma devre dışı)
+#   - Yukarıda izinli komutlar dışında hiçbir komut; apt alt komutu olarak
+#     yalnızca clean/autoclean (install/remove/upgrade yok)
+@GT_USER@ ALL=(root) NOPASSWD: /usr/bin/true, /usr/bin/du, /usr/bin/apt clean, /usr/bin/apt autoclean, /usr/bin/journalctl --vacuum-time=14d, /usr/bin/systemd-tmpfiles --clean

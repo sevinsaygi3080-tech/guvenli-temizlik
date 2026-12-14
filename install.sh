@@ -202,3 +202,4 @@ if [[ ":$PATH:" != *":$BINDIR:"* ]]; then
     echo "PATH içinde değilse: export PATH=\"$BINDIR:\$PATH\""
 fi
 echo "İpucu: parolasız sudo ölçümü için (tek seferlik): sudo install -m 0440 systemd/guvenli-temizlik.sudoers /etc/sudoers.d/guvenli-temizlik"
+echo "İpucu: en az-yetki profilleri (ölçüm/apt-cache/apt+snap kaldırma): $SCRIPT_DIR/scripts/sudoers-kur.sh list — varsayılan tam kural değişmez"
