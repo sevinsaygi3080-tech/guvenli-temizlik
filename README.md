@@ -574,7 +574,14 @@ ikilisini derleyip GitHub Release yayımlar:
   adımıdır. Zamanlayıcılar ayrıca `--zamanlayicilar` ile etkinleştirilir.
   arm64 ikilisinin kitaplık bağımlılıkları (WebKitGTK 4.1, GTK 3, Soup 3)
   Debian bookworm/trixie arm64 depolarında doğrulandı; cihaz üzerinde
-  açılış duman testi fiziksel Raspberry Pi gerektirir.
+  açılış duman testi fiziksel Raspberry Pi gerektirir. Gerçek donanımda
+  tek komutla çalıştırılabilir duman kiti pakete dâhildir:
+  `bash /usr/share/doc/guvenli-temizlik/gercek-duman.sh` — gerçek systemd
+  kullanıcı oturumu/timer'lar, XDG, sudoers NEGATIVE en az-yetki denetimi
+  (dar kuralda `apt-get purge` parolasız reddedilmeli) ve masaüstü
+  DISPLAY'sinde arayüz açılışını sınar; raporu
+  `~/guvenli-temizlik-gercek-duman-raporu.txt` dosyasına yazar. Hiçbir
+  kullanıcı dosyası silmez; kurduğu test sudoers kuralını sonunda geri alır.
 - `guvenli-temizlik-vX.Y.Z-src.tar.gz` — `git archive` ile üretilmiş temiz
   kaynak arşivi (`tar xzf ... && ./install.sh` ile kurulur).
 - `SHA256SUMS` — varlıkların SHA-256 özetleri (`sha256sum -c SHA256SUMS`).

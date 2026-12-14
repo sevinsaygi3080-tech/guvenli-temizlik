@@ -34,7 +34,8 @@ if command -v shellcheck >/dev/null 2>&1; then
         guvenli-temizlik.sh install.sh guvenli-temizlik-test.sh \
         guvenli-temizlik-docker-test.sh scripts/build-deb.sh \
         scripts/package.sh scripts/check.sh scripts/ci-deb-roundtrip.sh \
-        scripts/ci-arm64-smoke.sh scripts/doctor-check.sh scripts/budget-check.sh
+        scripts/ci-arm64-smoke.sh scripts/doctor-check.sh scripts/budget-check.sh \
+        scripts/gercek-duman.sh
     export GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU=1
 else
     echo "== Shellcheck: atlandı (kurulu değil) =="

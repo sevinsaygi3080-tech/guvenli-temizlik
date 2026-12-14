@@ -59,6 +59,9 @@ for _profil in "$root"/systemd/sudoers-profiles/*.sudoers; do
 done
 install -m0755 "$root/scripts/sudoers-kur.sh" \
     "$stage/usr/share/doc/guvenli-temizlik/sudoers-kur.sh"
+# Gerçek donanım duman kiti (Pi/gerçek masaüstünde tek komutluk doğrulama).
+install -m0755 "$root/scripts/gercek-duman.sh" \
+    "$stage/usr/share/doc/guvenli-temizlik/gercek-duman.sh"
 
 ln -s ../lib/guvenli-temizlik/guvenli-temizlik.sh "$stage/usr/bin/guvenli-temizlik"
 ln -s ../lib/guvenli-temizlik/guvenli-temizlik-ui "$stage/usr/bin/guvenli-temizlik-ui"

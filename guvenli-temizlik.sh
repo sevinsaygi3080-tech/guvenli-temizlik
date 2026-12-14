@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.42"
+SCRIPT_VERSION="1.0.43"
 
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
@@ -1584,7 +1584,12 @@ validate_doctor() {
         echo "  [UYARI] Kurulu betik yok (~/.local/bin/guvenli-temizlik ya da /usr/bin/guvenli-temizlik); zamanlayıcılar bunu çalıştırır"
     fi
     if [[ -f /etc/sudoers.d/guvenli-temizlik ]]; then
-        if LC_ALL=C grep -v '^#' /etc/sudoers.d/guvenli-temizlik 2>/dev/null | grep -q 'apt-get purge\|snap remove'; then
+        # 0440 dosyayı normal kullanıcı okuyamaz; kapsamı sessizce "dar" gibi
+        # raporlamak yanlış olur. Okunabiliyorsa sınıflandır, değilse denetimi
+        # sudo -n -l ile denemeden BILGI ver.
+        if [[ ! -r /etc/sudoers.d/guvenli-temizlik ]]; then
+            echo "  [OK] Parolasız sudoers kuralı yüklü (kapsam okunamıyor — 0440): /etc/sudoers.d/guvenli-temizlik; kapsam denetimi: sudo -n -l | grep apt-get || sudo visudo -cf /etc/sudoers.d/guvenli-temizlik"
+        elif LC_ALL=C grep -v '^#' /etc/sudoers.d/guvenli-temizlik 2>/dev/null | grep -q 'apt-get purge\|snap remove'; then
             echo "  [OK] Parolasız sudoers kuralı yüklü (geniş: paket/snap kaldırma dâhil): /etc/sudoers.d/guvenli-temizlik (dara çekmek için: scripts/sudoers-kur.sh kur apt-cache)"
         else
             echo "  [OK] Parolasız sudoers kuralı yüklü (dar varsayılan: ölçüm + haftalık temizlik): /etc/sudoers.d/guvenli-temizlik"
