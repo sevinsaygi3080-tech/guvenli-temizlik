@@ -27,8 +27,8 @@ man sayfası; sudoers örnekleri ve kaldırma/duman betikleri
 sudo dnf install -y rpm-build golang nodejs npm gcc glibc-devel \
   pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel \
   systemd-rpm-macros desktop-file-utils
-scripts/build-rpm.sh 1.0.54 ./guvenli-temizlik-1.0.54-1.fc42.x86_64.rpm
-sudo dnf install -y ./guvenli-temizlik-1.0.54-1.fc42.x86_64.rpm
+scripts/build-rpm.sh 1.0.55 ./guvenli-temizlik-1.0.55-1.fc42.x86_64.rpm
+sudo dnf install -y ./guvenli-temizlik-1.0.55-1.fc42.x86_64.rpm
 ```
 
 Hızlı deneme için önceden derlenmiş arayüz verilebilir:
@@ -48,16 +48,18 @@ Fedora/Arch düzeninde haftalık temizlik biriminden `apt` adımı çıkarılır
 Yayınlamak için (sürdürücüde AUR hesabı ve SSH anahtarı gerekir):
 
 ```bash
-mkdir -p ~/aur/guvenli-temizlik && cd ~/aur/guvenli-temizlik
-cp /yol/guvenli-temizlik/packaging/aur/PKGBUILD .
-makepkg --printsrcinfo > .SRCINFO
-git init && git add PKGBUILD .SRCINFO && git commit -m "guvenli-temizlik 1.0.54-1"
-git remote add aur ssh://aur@aur.archlinux.org/guvenli-temizlik.git
-git push aur master
+scripts/aur-yayin.sh hazirla --cikti ~/aur/guvenli-temizlik
+# Hazırlanan PKGBUILD/.SRCINFO'yu AUR deposuna kopyalayın:
+git clone ssh://aur@aur.archlinux.org/guvenli-temizlik.git ~/aur-repo
+cp ~/aur/guvenli-temizlik/PKGBUILD ~/aur/guvenli-temizlik/.SRCINFO ~/aur-repo/
+git -C ~/aur-repo commit -m "guvenli-temizlik 1.0.55-1" && git -C ~/aur-repo push
 ```
 
-`pkgver` her sürümde etiketle güncellenir, ardından
-`makepkg --printsrcinfo > .SRCINFO` yinelenir.
+Ya da doğrudan: `scripts/aur-yayin.sh yayinla --repo ~/aur-repo` kopyalar
+ve commitler; ağa yalnızca `--push` ile çıkar. `hazirla` sürüm senkronunu
+doğrular ve `.SRCINFO`yu üretir (`makepkg` yoksa eşdeğer üreteç).
+
+`pkgver` her sürümde etiketle güncellenir, ardından `.SRCINFO` yinelenir.
 
 ## Launchpad PPA (Ubuntu)
 
@@ -69,12 +71,14 @@ sürdürücünün Launchpad hesabı + OpenPGP anahtarıyla yapılır:
 GT_PPA_MAINTAINER="Ad Soyad <eposta@ornek>" \
 GT_PPA_UI_BIN_AMD64=/yol/guvenli-temizlik-ui-amd64 \
 GT_PPA_UI_BIN_ARM64=/yol/guvenli-temizlik-ui-arm64 \
-  scripts/build-ppa-source.sh 1.0.54 noble ./ppa-cikti
-# (GT_PPA_UI_BIN_* yoksa depodaki yerel derleme ana mimari için kullanılır.)
+  scripts/ppa-yayin.sh hazirla --seri noble --cikti ./ppa-cikti
+# (GT_PPA_UI_BIN_* yoksa depodaki yerel derleme ana mimari için kullanılır;
+#  alt katmanda build-ppa-source.sh çağrılır.)
 
-debsign ./ppa-cikti/guvenli-temizlik_1.0.54~ppa1_source.changes
-dput ppa:<launchpad-kimligi>/guvenli-temizlik ./ppa-cikti/guvenli-temizlik_1.0.54~ppa1_source.changes
+scripts/ppa-yayin.sh imzala --changes ./ppa-cikti/guvenli-temizlik_1.0.55~ppa1_source.changes --ppa <launchpad-kimligi>
 ```
+
+İmzala adımı sürüm senkronunu doğrular, `debsign` + `dput` koşar.
 
 Arayüz ikilisi Launchpad builder'ları ağa erişemediğinden kaynakta
 önceden derlenmiş gelir (bkz. `packaging/ppa/debian/rules` üstbilgisi).
@@ -93,3 +97,16 @@ bash scripts/packaging-test.sh   # tanım denetimleri + varsa RPM/PPA derlemesi
 
 CI ayrıca Fedora konteynerinde RPM kur/kaldır turu koşar
 (`scripts/ci-rpm-roundtrip.sh`).
+
+## SBOM (SPDX)
+
+`scripts/sbom.py` SPDX 2.3 JSON belgesi üretir: birinci taraf dosyalar
+(SHA-256 özetleriyle) + Go/npm bağımlılık envanteri (purl referanslarıyla).
+Lisanslar bilinen istisnalar dışında `NOASSERTION`dır (OFL yazı tipi
+`OFL-1.1`); belge envanterdir, lisans yorumu yapmaz.
+
+```bash
+python3 scripts/sbom.py -o SBOM.spdx.json
+```
+
+Tarih `GT_SBOM_CREATED` ile sabitlenebilir; yoksa git HEAD zamanı kullanılır.

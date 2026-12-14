@@ -5,6 +5,11 @@ OnFailure=guvenli-temizlik-bildirim.service
 
 [Service]
 Type=oneshot
+# Kaynak sınırları: tarama kullanıcı işini yavaşlatmasın (Madde 14).
+Nice=10
+CPUQuota=50%
+MemoryMax=512M
+IOSchedulingClass=idle
 # Büyük ev dizininde tarama süresi yetmezse ekleyin:
 # Environment=SCAN_TIMEOUT=600
 # Büyüme uyarısı için eşik ve bildirim ayar dosyasında tanımlanır:

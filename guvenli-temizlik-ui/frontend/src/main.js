@@ -9,6 +9,8 @@ import {createPackagesLoader} from './packages-loader.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
+import {createAnnouncer} from './announce.mjs';
+import {filterEntries, normalizeQuery} from './plan-filter.mjs';
 import {TAB_NAMES, isTabName, nextTabName, tabForCard} from './tabs.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
@@ -27,7 +29,7 @@ document.querySelector('#app').innerHTML = `
         <div id="fs-text">Ev · ölçüm bekleniyor</div>
         <div class="fs-bar"><i id="fs-fill"></i></div>
       </div>
-      <div class="status-pill" id="statusPill" role="status" aria-live="polite" title="Hazır. Hiçbir dosya silinmez."><span class="dot"></span><span id="statusText">Hazır</span><button id="btn-retry" class="btn-retry" type="button" hidden>Yeniden dene</button></div>
+      <div class="status-pill" id="statusPill" title="Hazır. Hiçbir dosya silinmez."><span class="dot"></span><span id="statusText">Hazır</span><button id="btn-retry" class="btn-retry" type="button" hidden>Yeniden dene</button></div>
     </header>
 
     <nav class="tabbar" role="tablist" aria-label="Bölümler">
@@ -154,6 +156,9 @@ const statusPill = document.getElementById("statusPill");
 const statusTextEl = document.getElementById("statusText");
 const retryBtn = document.getElementById("btn-retry");
 const busyRetry = createBusyRetry();
+// Ekran okuyucu duyuruları: durum hapı görseldir (içinde düğme taşır, canlı
+// bölge değildir); sözlü özetler buradan polite/assertive bölgelere gider.
+const announcer = createAnnouncer(document);
 retryBtn.addEventListener('click', () => { busyRetry.retry(); });
 const outputEl = document.getElementById("output");
 const drawerEl = document.getElementById("drawer");
@@ -319,6 +324,7 @@ function showStatus(text, kind = "") {
   statusPill.className = kind ? `status-pill ${kind}` : "status-pill";
   statusPill.title = text;
   if (kind !== "busy") retryBtn.hidden = true;
+  announcer.announce(text, kind === "error" || kind === "busy");
 }
 
 function showBusyStatus(text = "Meşgul: başka bir temizlik işlemi sürüyor. Kilit serbest kalınca yeniden deneyin.") {
@@ -617,13 +623,19 @@ function renderPlan(plan) {
     const paths = s.paths || [];
     const shown = paths.slice(0, 15);
     const more = s.count > shown.length
-      ? `<div class="more-note">+${s.count - shown.length} dosya daha — onay penceresinde listelenir</div>` : '';
+      ? `<div class="more-note plan-more-note">+${s.count - shown.length} dosya daha — onay penceresinde listelenir</div>` : '';
     const list = shown.length > 0
-      ? shown.map((p, idx) => `<div class="file-row"><span class="p" title="${escapeHTML(p)}">${escapeHTML(p)}</span>${(s.signals || [])[idx] ? ` <span class="path-signals">${escapeHTML(s.signals[idx])}</span>` : ''}</div>`).join('') + more
-      : '<div class="more-note">Dosya yolları özet için sınırlı; onay penceresinde görünür.</div>';
+      ? shown.map((p, idx) => `<div class="file-row" data-step="${escapeHTML(s.id)}" data-path="${escapeHTML(p)}"><span class="p" title="${escapeHTML(p)}">${escapeHTML(p)}</span>${(s.signals || [])[idx] ? ` <span class="path-signals">${escapeHTML(s.signals[idx])}</span>` : ''}</div>`).join('') + more
+      : '<div class="more-note plan-more-note">Dosya yolları özet için sınırlı; onay penceresinde görünür.</div>';
     return {label: `${s.id} · ${s.count} dosya`, html: list};
   });
   const planFiles = stepSections.length > 1 ? subTabsHtml(stepSections) : (stepSections[0]?.html || '');
+  const shownCount = steps.reduce((n, s) => n + Math.min(s.count || 0, (s.paths || []).length), 0);
+  const planFilter = shownCount > 0
+    ? `<div class="plan-filter-row"><input id="plan-filter" type="search" placeholder="Yolda ara…" aria-label="Plan dosyalarında ara" autocomplete="off" spellcheck="false"><span id="plan-filter-count" class="more-note" role="status"></span></div>`
+    : '';
+  const diffChip = plan.diffPrevCreated
+    ? `<span class="stat">önceki plana göre +${plan.diffAdded} yeni · -${plan.diffRemoved} çıkan · ${plan.diffChanged} değişen</span>` : '';
   const missingChip = plan.missing > 0
     ? `<span class="stat warn">${plan.missing} dosya artık yok (atlandı)</span>` : '';
   const lifecycleChip = plan.status
@@ -638,15 +650,57 @@ function renderPlan(plan) {
         <span class="stat"><b>${plan.fileCount}</b> dosya</span>
         <span class="stat"><b>${formatBytes(plan.totalBytes)}</b></span>
         ${missingChip}
+        ${diffChip}
         ${lifecycleChip}
       </div>
     </div>
     ${rows}
+    ${planFilter}
     ${planFiles}
     ${journal}
     <p class="card-note">“Uygula”ya bastığınızda onay penceresi açılır; dosyaları tek tek hariç tutabilirsiniz.</p>
   `);
+  wirePlanFilter();
+  announcer.announce(planSummaryText(plan));
   syncApply();
+}
+
+function planSummaryText(plan) {
+  let text = `Plan hazır: ${plan.fileCount} dosya, ${formatBytes(plan.totalBytes)}.`;
+  if (plan.missing > 0) text += ` ${plan.missing} dosya artık yok ve atlandı.`;
+  if (plan.diffPrevCreated) {
+    text += ` Önceki plana göre ${plan.diffAdded} yeni, ${plan.diffRemoved} çıkan, ${plan.diffChanged} boyutu değişen dosya.`;
+  }
+  return text;
+}
+
+// Plan kartındaki yol filtresi (Madde 6): gösterilen satırları süzer; alt
+// sekmeleri de etkiler (eşleşen satırı kalan panel açık gösterilir) ve
+// sonuç sayısını canlı bölgeyle duyurur. Onay penceresindeki adım filtreleri
+// bundan bağımsız çalışır; filtre yalnızca görünümü değiştirir.
+function wirePlanFilter() {
+  const input = document.getElementById('plan-filter');
+  const card = document.getElementById('planCard');
+  if (!input || !card) return;
+  const countEl = document.getElementById('plan-filter-count');
+  const apply = () => {
+    const query = input.value;
+    const filtering = normalizeQuery(query) !== '';
+    const rows = [...card.querySelectorAll('.file-row[data-path]')];
+    const keep = new Set(filterEntries(rows.map((r) => ({path: r.dataset.path})), query).map((e) => e.index));
+    rows.forEach((row, i) => { row.hidden = !keep.has(i); });
+    card.querySelectorAll('.plan-more-note').forEach((n) => { n.hidden = filtering; });
+    const activeSub = card.querySelector('.subtab.active')?.dataset.sub;
+    card.querySelectorAll('.subpanel').forEach((panel) => {
+      if (!filtering) {
+        panel.hidden = panel.dataset.subpanel !== activeSub;
+        return;
+      }
+      panel.hidden = panel.querySelector('.file-row:not([hidden])') === null;
+    });
+    if (countEl) countEl.textContent = filtering ? `${keep.size} yol gösteriliyor` : '';
+  };
+  input.addEventListener('input', apply);
 }
 
 // The backend caps step.paths, so the rest of the step is only a count.
@@ -724,7 +778,7 @@ btnPlan.onclick = async () => {
       showStatus("Planda dosya yok; uygulanacak bir şey bulunamadı.", "error");
     } else {
       renderPlan(plan);
-      showStatus("Plan hazır. Uygulamak için “Uygula”ya basın.", "success");
+      showStatus('Uygulamak için “Uygula”ya basın.', 'success');
     }
   } catch (err) {
     const msg = String(err);
@@ -1128,7 +1182,7 @@ async function addAppImagesToPlan(paths, emptyMsg) {
     } else {
       renderPlan(plan);
       activateTab('temizlik');
-      showStatus('Plan hazır. Uygulamak için “Uygula”ya basın.', 'success');
+      showStatus('Uygulamak için “Uygula”ya basın.', 'success');
     }
   } catch (err) {
     setOutput(String(err), 'plan oluşturulamadı');
@@ -1341,6 +1395,7 @@ function renderDoctorHealth(findings) {
   if (!el) return;
   if (!findings) {
     el.innerHTML = '<div class="result-empty">Sağlık denetimi okunamadı.</div>';
+    announcer.announce('Sağlık denetimi okunamadı.', true);
     return;
   }
   const budget = findings.find((f) => f.text.startsWith('Durum bütçesi:'));
@@ -1360,6 +1415,9 @@ function renderDoctorHealth(findings) {
       ${infos.map(row).join('')}
     </div>`;
   document.getElementById('doctor-refresh')?.addEventListener('click', loadDoctorHealth);
+  announcer.announce(
+    `Sağlık denetimi tamamlandı: ${oks.length} uygun, ${warns.length} uyarı, ${infos.length} bilgi.`,
+    warns.length > 0);
 }
 
 function loadDoctorHealth() {
@@ -1367,6 +1425,7 @@ function loadDoctorHealth() {
   if (el) el.innerHTML = '<div class="result-empty">Sağlık denetimi koşuluyor…</div>';
   DoctorHealth().then(renderDoctorHealth).catch(() => {
     if (el) el.innerHTML = '<div class="result-empty">Sağlık denetimi okunamadı.</div>';
+    announcer.announce('Sağlık denetimi okunamadı.', true);
   });
 }
 
@@ -1634,7 +1693,7 @@ document.addEventListener('click', async (e) => {
     } else {
       renderPlan(plan);
       activateTab('temizlik');
-      showStatus('Plan hazır. Uygulamak için “Uygula”ya basın.', 'success');
+      showStatus('Uygulamak için “Uygula”ya basın.', 'success');
     }
   } catch (err) {
     setOutput(String(err), 'plan oluşturulamadı');
@@ -1696,6 +1755,6 @@ btnClear.onclick = () => {
   if (currentPlan === null) {
     showStatus("Hazır. Hiçbir dosya silinmez.");
   } else {
-    showStatus("Plan hazır. Uygulamak için “Uygula”ya basın.", "success");
+    showStatus('Uygulamak için “Uygula”ya basın.', 'success');
   }
 };

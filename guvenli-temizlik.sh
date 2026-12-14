@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.54"
+SCRIPT_VERSION="1.0.55"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
 # keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN), işlem günlüğü
@@ -1919,6 +1919,13 @@ validate_doctor() {
                 echo "  [UYARI] Plan işlem günlüğü yarım kalmış (kesinti): $_plan_journal"
             else
                 echo "  [BILGI] Plan işlem günlüğü: $_plan_journal"
+            fi
+            # Hash zinciri doğrulaması (Madde 15): günlük kurcalanmışsa zincir kırılır.
+            local _zincir_sonuc
+            if _zincir_sonuc=$(islem_gunlugu_zincir_dogrula "$_plan_journal" 2>/dev/null) && [[ $_zincir_sonuc == ok:* ]]; then
+                echo "  [OK] Plan işlem günlüğü zinciri doğrulandı (${_zincir_sonuc#ok:} olay, hash zinciri sağlam): $_plan_journal"
+            else
+                echo "  [UYARI] Plan işlem günlüğü zinciri BOZUK (kurcalanmış ya da eksik yazılmış; ${_zincir_sonuc:-bilinmiyor}): $_plan_journal"
             fi
         fi
     elif [[ ! -e $doc_dizin_ui/plan-yeni.tsv ]]; then
@@ -4301,6 +4308,14 @@ islem_gunlugu_yolu() {
     printf '%s.islem.tsv' "$1"
 }
 
+# Hash zinciri (Madde 15): her olay satırının ardından
+# "# zincir<TAB>sıra<TAB>hash<TAB>önceki" satırı yazılır; hash =
+# sha256(önceki_hash + TAB + olay_satırı). Günlük kurcalanırsa (satır
+# değiştirme/ekleme/silme) zincir denetimi bunu yakalar. Olay satırlarının
+# biçimi değişmez; kurtarma desenleri (# durum/# sonuc) etkilenmez.
+ZINCIR_GENESIS="guvenli-temizlik-zincir-v1"
+declare -A ZINCIR_STATE=()
+
 islem_gunlugu_yaz() {
     # $1: günlük dosyası, kalanlar: sekmeyle birleştirilecek alanlar
     local dosya=$1
@@ -4313,6 +4328,51 @@ islem_gunlugu_yaz() {
         if [[ -z $satir ]]; then satir=$alan; else satir="$satir"$'\t'"$alan"; fi
     done
     printf '%s\n' "$satir" >>"$dosya" 2>/dev/null || true
+    local _durum="${ZINCIR_STATE[$dosya]:-}" _sira=0 _onceki=$ZINCIR_GENESIS _hash=""
+    if [[ -n $_durum ]]; then
+        _sira=${_durum%% *}
+        _onceki=${_durum#* }
+    fi
+    _sira=$((_sira + 1))
+    if command -v sha256sum >/dev/null 2>&1; then
+        _hash=$(printf '%s\t%s' "$_onceki" "$satir" | sha256sum 2>/dev/null | cut -d' ' -f1)
+    fi
+    if [[ -n $_hash ]]; then
+        printf '# zincir\t%s\t%s\t%s\n' "$_sira" "$_hash" "$_onceki" >>"$dosya" 2>/dev/null || true
+        ZINCIR_STATE[$dosya]="$_sira $_hash"
+    fi
+}
+
+# Günlük zincirini yeniden hesaplayıp doğrular. Çıktı: "ok:<olay sayısı>"
+# ya da "bozuk:<satır no>"; dönüş kodu 0/1.
+islem_gunlugu_zincir_dogrula() {
+    local dosya=$1 zonceki=$ZINCIR_GENESIS sira=0 satirno=0 bekleyen="" var_mi=0
+    [[ -r $dosya ]] || { echo "bozuk:0"; return 1; }
+    local line _t seq h pprev beklenen
+    while IFS= read -r line || [[ -n $line ]]; do
+        satirno=$((satirno + 1))
+        if [[ $line == '# zincir'* ]]; then
+            IFS=$'\t' read -r _t seq h pprev <<<"$line"
+            beklenen=$(printf '%s\t%s' "$zonceki" "$bekleyen" | sha256sum 2>/dev/null | cut -d' ' -f1)
+            if [[ $seq != $((sira + 1)) || $h != "$beklenen" || $pprev != "$zonceki" ]]; then
+                echo "bozuk:$satirno"
+                return 1
+            fi
+            zonceki=$h
+            sira=$((sira + 1))
+            bekleyen=""
+            var_mi=0
+        else
+            bekleyen=$line
+            var_mi=1
+        fi
+    done <"$dosya"
+    if (( var_mi == 1 )); then
+        echo "bozuk:$satirno"
+        return 1
+    fi
+    echo "ok:$sira"
+    return 0
 }
 
 islem_gunlugu_baslat() {
@@ -4320,6 +4380,7 @@ islem_gunlugu_baslat() {
     local dosya=$1 kaynak=$2 baglam=$3
     mkdir -p -- "$(dirname -- "$dosya")" 2>/dev/null || true
     : >"$dosya" 2>/dev/null || true
+    unset 'ZINCIR_STATE[$dosya]' 2>/dev/null || true
     chmod 600 "$dosya" 2>/dev/null || true
     islem_gunlugu_yaz "$dosya" "# islem-gunlugu" "$STATE_SCHEMA_VERSION"
     islem_gunlugu_yaz "$dosya" "# kaynak" "$kaynak"
@@ -4512,6 +4573,12 @@ apply_plan() {
     if [[ -r "$islem_gunlugu" ]] && LC_ALL=C grep -q $'^# durum\tsuruyor$' "$islem_gunlugu" 2>/dev/null && ! LC_ALL=C grep -q $'^# sonuc\t' "$islem_gunlugu" 2>/dev/null; then
         echo "  Önceki işlem günlüğü yarım kalmış görünüyor (kesinti sonrası):"
         islem_gunlugu_goster "$islem_gunlugu"
+        local _zincir_eski
+        if _zincir_eski=$(islem_gunlugu_zincir_dogrula "$islem_gunlugu" 2>/dev/null) && [[ $_zincir_eski == ok:* ]]; then
+            echo "  Önceki günlüğün hash zinciri doğrulandı (${_zincir_eski#ok:} olay)."
+        else
+            echo "  UYARI: Önceki günlüğün hash zinciri BOZUK (${_zincir_eski:-bilinmiyor}); kayıtlara kanıt olarak güvenme." >&2
+        fi
         echo
     fi
     islem_gunlugu_baslat "$islem_gunlugu" "$file" "plan-uygula"

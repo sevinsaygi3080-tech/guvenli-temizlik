@@ -2615,6 +2615,60 @@ if ! grep -Eq $'^# fark\teklenen=1\teklenen_bayt=2000\tcikan=0\tcikan_bayt=0\tde
     exit 1
 fi
 echo "PASS: plan farkı eklenen/değişen olarak hesaplanıyor" >&2
+
+# Hash zincirli işlem günlüğü (Madde 15): apply sonrası her olayın ardından
+# artan sıralı zincir satırı bulunur; bağımsız yeniden hesaplama doğrular,
+# tek karakterlik kurcalama yakalanır.
+env HOME="$PD_HOME" XDG_STATE_HOME="$PD_HOME/state" XDG_CONFIG_HOME="$PD_HOME/.config" \
+    "$SRC" --apply "$PD_PLAN" >"$PD_OUT" 2>&1 || true
+PD_GUNLUK="$PD_PLAN.islem.tsv"
+[[ -r $PD_GUNLUK ]] || { echo "FAIL: apply işlem günlüğü yok" >&2; exit 1; }
+grep -Eq '^# zincir[[:space:]]+1[[:space:]]+[0-9a-f]{64}[[:space:]]' "$PD_GUNLUK" || { echo "FAIL: günlükte zincir satırı yok" >&2; exit 1; }
+PD_ZINCIR_PY=$(mktemp)
+cat >"$PD_ZINCIR_PY" <<'PYEOF'
+import hashlib, sys
+path = sys.argv[1]
+prev = "guvenli-temizlik-zincir-v1"
+seq = 0
+bekleyen = None
+for satirno, satir in enumerate(open(path, encoding="utf-8", errors="surrogateescape"), 1):
+    satir = satir.rstrip("\n")
+    if satir.startswith("# zincir"):
+        parca = satir.split("\t")
+        if len(parca) != 4 or bekleyen is None:
+            sys.exit(2)
+        _t, s, h, p = parca
+        beklenen = hashlib.sha256((prev + "\t" + bekleyen).encode()).hexdigest()
+        if int(s) != seq + 1 or h != beklenen or p != prev:
+            sys.exit(3)
+        prev = h; seq += 1; bekleyen = None
+    else:
+        if bekleyen is not None:
+            sys.exit(4)
+        bekleyen = satir
+if bekleyen is not None or seq == 0:
+    sys.exit(5)
+print(f"zincir-ok:{seq}")
+PYEOF
+python3 "$PD_ZINCIR_PY" "$PD_GUNLUK" >/dev/null || { echo "FAIL: zincir bağımsız doğrulamada bozuldu" >&2; exit 1; }
+cp "$PD_GUNLUK" "$PD_GUNLUK.bak"
+# İlk olay satırında tek karakter değiştir: zincir kırılmalı.
+python3 - "$PD_GUNLUK" <<'PYEOF2'
+import sys
+p = sys.argv[1]
+satirlar = open(p, encoding="utf-8").read().splitlines()
+for i, s in enumerate(satirlar):
+    if s.startswith("secildi"):
+        satirlar[i] = s.replace("secildi", "secildx", 1)
+        break
+open(p, "w", encoding="utf-8").write("\n".join(satirlar) + "\n")
+PYEOF2
+if python3 "$PD_ZINCIR_PY" "$PD_GUNLUK" >/dev/null 2>&1; then
+    echo "FAIL: kurcalanmış günlük zincirden geçiyor" >&2; exit 1
+fi
+mv "$PD_GUNLUK.bak" "$PD_GUNLUK"
+echo "PASS: işlem günlüğü hash zinciri kurcalamayı yakalıyor" >&2
+rm -f "$PD_ZINCIR_PY"
 rm -rf "$PD_HOME" "$PD_PLAN" "$PD_OUT"
 
 # --- İmza doğrulama + imzalı güncelleme ---------------------------------------
@@ -3649,6 +3703,17 @@ fi
 echo "PASS: haftalık otomatik temizlik birimleri doğru" >&2
 echo "PASS: systemd envanter zamanlayıcı birimleri doğru" >&2
 echo "PASS: systemd kesif zamanlayıcı birimleri doğru" >&2
+
+# Zamanlanmış tarama birimleri kaynak sınırlarıyla kurulur (Madde 14):
+# Nice + CPUQuota + MemoryMax; sınırsız tarama kullanıcıyı yavaşlatmasın.
+for _birim in envanter kesif cop-kutusu; do
+    _dosya="$SRC_DIR/systemd/guvenli-temizlik-$_birim.service"
+    grep -Eq '^Nice=-?[0-9]+' "$_dosya" || { echo "FAIL: $_birim.service Nice sınırı yok" >&2; exit 1; }
+    grep -Eq '^CPUQuota=[0-9]+%' "$_dosya" || { echo "FAIL: $_birim.service CPUQuota sınırı yok" >&2; exit 1; }
+    grep -Eq '^MemoryMax=[0-9]+[KMG]$' "$_dosya" || { echo "FAIL: $_birim.service MemoryMax sınırı yok" >&2; exit 1; }
+done
+grep -Eq '^MemoryMax=64M$' "$SRC_DIR/systemd/guvenli-temizlik-bildirim.service" || { echo "FAIL: bildirim.service MemoryMax sınırı yok" >&2; exit 1; }
+echo "PASS: zamanlanmış birimler kaynak sınırlarıyla kurulu" >&2
 
 # --- --kesif-zamanla: anlık görüntü + büyüme uyarısı + bildirim --------------
 KESIF_ZMN_BIN="$TEST_HOME/kesif-zmn-bin"

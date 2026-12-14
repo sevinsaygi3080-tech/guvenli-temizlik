@@ -3,5 +3,6 @@ Description=Güvenli Temizlik: başarısızlık bildirimi (OnFailure hedefi)
 
 [Service]
 Type=oneshot
+MemoryMax=64M
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%u/bus
 ExecStart=/bin/sh -c "command -v notify-send >/dev/null 2>&1 && notify-send -a guvenli-temizlik -u critical 'Güvenli Temizlik: arka plan işi başarısız' 'Zamanlanmış bir görev başarısız oldu. Ayrıntı: journalctl --user -u guvenli-temizlik-envanter.service -u guvenli-temizlik-kesif.service' || true"

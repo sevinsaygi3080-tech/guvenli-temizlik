@@ -5,6 +5,11 @@ OnFailure=guvenli-temizlik-bildirim.service
 
 [Service]
 Type=oneshot
+# Kaynak sınırları: keşif taraması kullanıcı işini yavaşlatmasın (Madde 14).
+Nice=10
+CPUQuota=50%
+MemoryMax=512M
+IOSchedulingClass=idle
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%u/bus
 # Büyüme eşikleri (istenirse): KESIF_ALERT_BYTES=2147483648 (2 GiB), KESIF_ALERT_PCT=50
 ExecStart=%h/.local/bin/guvenli-temizlik --kesif-zamanla

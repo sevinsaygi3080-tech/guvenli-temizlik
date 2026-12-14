@@ -2,4 +2,8 @@
 Description=Güvenli Temizlik çöp kutusu temizliği
 [Service]
 Type=oneshot
+# Kaynak sınırları: çöp temizliği sınırlı iş yapar (Madde 14).
+Nice=10
+CPUQuota=50%
+MemoryMax=256M
 ExecStart=%h/.local/bin/guvenli-temizlik --cop-kutusu-temizle

@@ -105,4 +105,31 @@ else
     echo "SKIP: debhelper yok (apt install debhelper)"
 fi
 
+# --- AUR/PPA otomasyonu (Madde 11) --------------------------------------------
+aur_out="$(mktemp -d "${TMPDIR:-/tmp}/gt-pkg-aur.XXXXXX")"
+bash scripts/aur-yayin.sh hazirla --cikti "$aur_out" >/dev/null \
+    || fail "AUR hazirla başarısız"
+[[ -f $aur_out/PKGBUILD && -f $aur_out/.SRCINFO ]] || fail "AUR çıktısında PKGBUILD/.SRCINFO yok"
+grep -Fq "pkgver = $script_version" "$aur_out/.SRCINFO" || fail ".SRCINFO sürümü güncel değil"
+grep -Fq "#tag=v$script_version" "$aur_out/.SRCINFO" || fail ".SRCINFO kaynak etiketi güncel değil"
+rm -rf "$aur_out"
+# Sürüm uyumsuzluğu hazirla'yı durdurmalı (geçici kopyada boz).
+aur_out="$(mktemp -d "${TMPDIR:-/tmp}/gt-pkg-aur2.XXXXXX")"
+mkdir -p "$aur_out/packaging/aur" "$aur_out/scripts"
+sed "s/^pkgver=.*/pkgver=0.0.0/" packaging/aur/PKGBUILD >"$aur_out/packaging/aur/PKGBUILD"
+cp guvenli-temizlik.sh "$aur_out/guvenli-temizlik.sh"
+cp scripts/aur-yayin.sh "$aur_out/scripts/aur-yayin.sh"
+if bash "$aur_out/scripts/aur-yayin.sh" hazirla --cikti "$aur_out/cikti" >/dev/null 2>&1; then
+    fail "sürüm uyumsuz AUR hazirla durdurulmadı"
+fi
+rm -rf "$aur_out"
+echo "PASS: AUR otomasyonu (hazirla + sürüm bekçisi)"
+if bash scripts/ppa-yayin.sh imzala --changes /olmayan/dosya.changes --ppa denetim 2>/dev/null; then
+    fail "PPA imzala yok dosyayla durdurulmadı"
+fi
+if bash scripts/ppa-yayin.sh imzala --changes packaging/aur/PKGBUILD --ppa denetim 2>/dev/null; then
+    fail "PPA imzala sürüm uyumsuz dosyayla durdurulmadı"
+fi
+echo "PASS: PPA otomasyonu kapıları (hazirla/imzala doğrulamaları)"
+
 echo "Paketleme denetimi: OK"

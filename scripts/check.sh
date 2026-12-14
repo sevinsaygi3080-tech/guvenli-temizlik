@@ -37,7 +37,8 @@ if command -v shellcheck >/dev/null 2>&1; then
         scripts/ci-arm64-smoke.sh scripts/doctor-check.sh scripts/budget-check.sh \
         scripts/gercek-duman.sh scripts/kaldir.sh scripts/kaldir-test.sh \
         scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh \
-        scripts/packaging-test.sh scripts/restore-drill-test.sh scripts/release-imza-kur.sh
+        scripts/packaging-test.sh scripts/restore-drill-test.sh scripts/release-imza-kur.sh \
+        scripts/aur-yayin.sh scripts/ppa-yayin.sh
     export GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU=1
 else
     echo "== Shellcheck: atlandı (kurulu değil) =="
@@ -50,6 +51,17 @@ step "Bütçe budama testleri" bash scripts/budget-check.sh
 step "Kaldırma yolu testleri" bash scripts/kaldir-test.sh
 step "Geri alma tatbikatı (byte-byte)" bash scripts/restore-drill-test.sh
 step "Paketleme denetimi (RPM/AUR/PPA)" bash scripts/packaging-test.sh
+step "SBOM üretimi (SPDX)" bash -c '
+    _sbom=$(mktemp)
+    python3 scripts/sbom.py -o "$_sbom"
+    python3 -m json.tool "$_sbom" >/dev/null
+    grep -Fq "\"name\": \"guvenli-temizlik\"" "$_sbom"
+    grep -Fq "\"fileName\": \"./guvenli-temizlik.sh\"" "$_sbom"
+    grep -Fq "pkg:golang/github.com/wailsapp/wails/v2@" "$_sbom"
+    grep -Fq "\"licenseId\": \"OFL-1.1\"" "$_sbom"
+    rm -f "$_sbom"
+    echo "SBOM OK"
+'
 step "Erişilebilirlik (AT-SPI) odak denetimi" bash scripts/atspi-test.sh
 step "Python birim testleri" bash -c '
     python3 tests/test_category_and_safety.py

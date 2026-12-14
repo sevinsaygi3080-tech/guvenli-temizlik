@@ -238,7 +238,11 @@ görmek için:
 
 Yarım kalmış bir günlük varsa bir sonraki `--apply` bunu önce gösterir, sonra
 yeni koşunun günlüğünü yazar. Çöp kutusu boşaltma ve etkileşimli big/dup
-silme adımları da kendi işlem günlüğünü bırakır.
+silme adımları da kendi işlem günlüğünü bırakır. Her olay satırının ardına
+hash zinciri satırı (`# zincir`) yazılır: `sha256(önceki + olay)`. Günlük
+kurcalanırsa (satır değiştirme/ekleme/silme) zincir kırılır; doctor plan
+günlüğünde bunu `[OK]/[UYARI]` olarak raporlar, yarım günlük gösteriminde
+`--apply` sonucu ayrıca basar.
 
 ## Çöp kutusu (geri alınabilir silme)
 
@@ -325,6 +329,10 @@ hepsini ölçümden kaldırır ve sonucu kalıcı durum dosyasına yazar:
   cp systemd/guvenli-temizlik-bildirim.service ~/.config/systemd/user/
   systemctl --user daemon-reload && systemctl --user enable --now guvenli-temizlik-envanter.timer
   ```
+
+  Birimlerde kullanıcı işini yavaşlatmamak için kaynak sınırları önceden
+gelir (`Nice=10`, `CPUQuota=50%`, `MemoryMax`, taramalarda
+`IOSchedulingClass=idle`); gerekirse birim kopyasında gevşetin.
 
   Envanter hizmeti başarısız olursa `guvenli-temizlik-bildirim.service`
   (`OnFailure=`) masaüstü bildirimi gönderir; sessiz arızayı önler.
@@ -565,7 +573,16 @@ son ölçümün özetini (`envanter.tsv`) tarama yapmadan hatırlatır ve varsa
 bu özeti günceller. Sonuç kartlarının ilgili bölümleri kart içinde alt
 sekmelidir (plan dosyaları; dizinler, büyük dosyalar, büyüyenler,
 silinmiş-açık). Çıktı günlüğü de sekmelidir: her işlemin çıktısı kendi
-sekmesinde saklanır.
+sekmesinde saklanır. Plan kartında bir yol arama kutusu gösterilen aday
+satırlarını süzer (alt sekmeleri de etkiler; sonuç sayısı canlı bölgeyle
+duyurulur) — onay penceresindeki adım filtrelerinden bağımsız, yalnızca
+görünümü değiştirir.
+
+**Ekran okuyucu duyuruları:** Asenkron sonuçlar (plan hazır/geri yüklendi,
+uygulama bitti/kaldı, envanter, sağlık özeti, hatalar) görsel durum hapının
+yanında gizli canlı bölgelerle sözlü bildirilir: normal sonuçlar `polite`,
+hata ve meşgul durumları `assertive` (acele) kanaldan. Durum hapının kendisi
+canlı bölge değildir (içinde “Yeniden dene” düğmesi taşır).
 
 **Erişilebilirlik (AT-SPI kanıtı):** Arayüzün klavye akışı ve odak
 sırası gerçek bir masaüstü oturumunda (`DISPLAY` + AT-SPI bus)

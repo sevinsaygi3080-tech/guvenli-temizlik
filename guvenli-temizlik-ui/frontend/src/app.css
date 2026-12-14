@@ -1084,3 +1084,11 @@ textarea:focus-visible,
 .scheduled-running { color: #93c5fd; border-color: #1d4ed8; }
 .scheduled-muted { color: #94a3b8; }
 .scheduled-detail { margin-top: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.68rem; line-height: 1.5; color: #fca5a5; background: rgba(69, 26, 3, 0.35); border: 1px solid #7f1d1d; border-radius: 7px; padding: 7px 10px; white-space: pre-wrap; word-break: break-word; }
+
+/* Ekran okuyucu canlı bölgeleri (announce.mjs): görselden gizli, AT'te duyulur. */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* Plan kartı yol filtresi (Madde 6): süzerken flex satırları gizlenebilsin. */
+.file-row[hidden], .plan-more-note[hidden], .subpanel[hidden] { display: none; }
+.plan-filter-row { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
+.plan-filter-row input { flex: 1 1 auto; max-width: 320px; background: #101a2c; color: var(--text, #e5edf7); border: 1px solid #2b3f5c; border-radius: 7px; padding: 6px 9px; font-size: 0.8rem; }
+.plan-filter-row input:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
