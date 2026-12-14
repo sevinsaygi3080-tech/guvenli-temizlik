@@ -2757,9 +2757,11 @@ env HOME="$TRASH_VIS_HOME" TRASH_RETENTION_DAYS=30 bash "$SRC" --cop-kutusu-duru
 if (( rc != 0 )); then
     echo "FAIL: --cop-kutusu-durum çıkış kodu $rc" >&2; exit 1
 fi
-require_text "$TEST_HOME/trash-status.out" "Oturum sayısı: 2" || exit 1
-require_text "$TEST_HOME/trash-status.out" "En eski oturum: vis-old" || exit 1
+require_text "$TEST_HOME/trash-status.out" "Bekleyen oturum sayısı: 2" || exit 1
+require_text "$TEST_HOME/trash-status.out" "En eski kayıt: vis-old" || exit 1
 require_text "$TEST_HOME/trash-status.out" "Sonraki otomatik budama: vis-old oturumu" || exit 1
+require_text "$TEST_HOME/trash-status.out" "Boşaltınca açılacak alan:" || exit 1
+require_text "$TEST_HOME/trash-status.out" "Şimdi tamamen boşalt:" || exit 1
 require_text "$TEST_HOME/trash-status.out" "bayt)" || exit 1
 # Kötü kök (HOME dışı) her iki modda da reddedilir.
 rc=0
@@ -2835,7 +2837,8 @@ if [[ -e "$TRASH_VIS_ROOT/vis-old" || -e "$TRASH_VIS_ROOT/vis-new" ]]; then
 fi
 rc=0
 env HOME="$TRASH_VIS_HOME" bash "$SRC" --cop-kutusu-durum "$TRASH_VIS_ROOT" >"$TEST_HOME/trash-status2.out" 2>&1 </dev/null || rc=$?
-require_text "$TEST_HOME/trash-status2.out" "Oturum sayısı: 0" || exit 1
+require_text "$TEST_HOME/trash-status2.out" "Bekleyen oturum sayısı: 0" || exit 1
+require_text "$TEST_HOME/trash-status2.out" "En eski kayıt: yok" || exit 1
 echo "PASS: --cop-kutusu-durum özeti ve --cop-kutusu-bosalt kalıcı boşaltma + makbuz" >&2
 
 # --- Güvenlik property testleri (safe-delete.py) ----------------------------

@@ -1667,11 +1667,11 @@ validate_doctor() {
     if (( doc_sayi == 0 )); then
         echo "  [OK] Çöp kutusu boş: $doc_kok"
     elif { (( TRASH_MAX_BYTES > 0 && doc_toplam > TRASH_MAX_BYTES )); } || { (( TRASH_MAX_SESSIONS > 0 && doc_sayi > TRASH_MAX_SESSIONS )); }; then
-        echo "  [UYARI] Çöp kutusu kapasite sınırında/aştı ($doc_sayi oturum, $(human_bytes "$doc_toplam")); yeni silmede en eskiler budanır"
+        echo "  [UYARI] Çöp kutusu kapasite sınırında/aştı ($doc_sayi oturum, $(human_bytes "$doc_toplam")); yeni silmede en eskiler budanır; şimdi alan açmak için --cop-kutusu-bosalt"
     elif (( TRASH_RETENTION_DAYS > 0 && doc_yas >= TRASH_RETENTION_DAYS )); then
-        echo "  [BILGI] Çöp kutusunda süresi dolmuş oturum var ($doc_sayi oturum, $(human_bytes "$doc_toplam"), en eski ${doc_yas} gün); --cop-kutusu-temizle ile budanır"
+        echo "  [BILGI] Çöp kutusunda süresi dolmuş oturum var ($doc_sayi oturum, $(human_bytes "$doc_toplam"), en eski ${doc_yas} gün); --cop-kutusu-temizle (yaşa göre) ya da --cop-kutusu-bosalt (tümü, kalıcı) ile alan açılır"
     else
-        echo "  [OK] Çöp kutusu: $doc_sayi oturum, $(human_bytes "$doc_toplam")"
+        echo "  [BILGI] Çöp kutusu: $doc_sayi oturum, $(human_bytes "$doc_toplam") tutuluyor; alanı şimdi açmak için --cop-kutusu-bosalt (kalıcı)"
     fi
     # Kilit: bu süreç zaten kilidi tutuyor olabilir (dogrula sırasında)
     if [[ -f ${LOCK_FILE:-} ]]; then
@@ -2040,22 +2040,22 @@ trash_status() {
         fi
     done < <(trash_sessions_info "$root")
     printf 'Toplam boyut: %s (%s bayt)\n' "$(human_bytes "$total")" "$total"
-    printf 'Oturum sayısı: %s\n' "$count"
+    printf 'Bekleyen oturum sayısı: %s\n' "$count"
     if [[ -n $oldest_path ]]; then
-        printf 'En eski oturum: %s (%s gün önce, %s)\n' "$(basename -- "$oldest_path")" "$oldest_age" "$(date -d "@$oldest_mtime" '+%F' 2>/dev/null || echo '?')"
+        printf 'En eski kayıt: %s (%s gün önce, %s)\n' "$(basename -- "$oldest_path")" "$oldest_age" "$(date -d "@$oldest_mtime" '+%F' 2>/dev/null || echo '?')"
     else
-        printf 'En eski oturum: yok\n'
+        printf 'En eski kayıt: yok\n'
     fi
     printf 'Saklama süresi: %s gün\n' "$TRASH_RETENTION_DAYS"
     if (( TRASH_MAX_BYTES > 0 )); then
-        printf 'Azami boyut: %s\n' "$(human_bytes "$TRASH_MAX_BYTES")"
+        printf 'Azami boyut: %s (kullanılan %s / %s)\n' "$(human_bytes "$TRASH_MAX_BYTES")" "$(human_bytes "$total")" "$(human_bytes "$TRASH_MAX_BYTES")"
     else
-        printf 'Azami boyut: sınırsız\n'
+        printf 'Azami boyut: sınırsız (kullanılan %s)\n' "$(human_bytes "$total")"
     fi
     if (( TRASH_MAX_SESSIONS > 0 )); then
-        printf 'Azami oturum: %s\n' "$TRASH_MAX_SESSIONS"
+        printf 'Azami oturum: %s (kullanılan %s / %s)\n' "$TRASH_MAX_SESSIONS" "$count" "$TRASH_MAX_SESSIONS"
     else
-        printf 'Azami oturum: sınırsız\n'
+        printf 'Azami oturum: sınırsız (kullanılan %s)\n' "$count"
     fi
     if (( TRASH_RETENTION_DAYS > 0 )) && [[ -n $oldest_path ]]; then
         expiry=$((oldest_mtime + TRASH_RETENTION_DAYS * 86400))
@@ -2064,6 +2064,10 @@ trash_status() {
         printf 'Sonraki otomatik budama: saklama süresi sınırsız; kapasite aşımında en eski oturumlar budanır\n'
     else
         printf 'Sonraki otomatik budama: süresi dolmuş oturum yok\n'
+    fi
+    if (( count > 0 )); then
+        printf 'Boşaltınca açılacak alan: %s (kalıcı silme; geri alınamaz)\n' "$(human_bytes "$total")"
+        printf 'Şimdi tamamen boşalt: %s --cop-kutusu-bosalt\n' "$0"
     fi
 }
 

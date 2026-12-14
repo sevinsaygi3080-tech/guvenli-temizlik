@@ -38,3 +38,30 @@ func TestParseTrashStatusEmpty(t *testing.T) {
 		t.Errorf("boş durum yanlış ayrıştırıldı: %+v", st)
 	}
 }
+
+func TestParseTrashStatusNewFormat(t *testing.T) {
+	out := `Çöp kutusu: /home/u/.local/state/guvenli-temizlik/cop-kutusu
+Toplam boyut: 2.5 GB (2684354560 bayt)
+Bekleyen oturum sayısı: 4
+En eski kayıt: 20260101-100000-111 (40 gün önce, 2026-01-01)
+Saklama süresi: 30 gün
+Azami boyut: 5 GB (kullanılan 2.5 GB / 5 GB)
+Azami oturum: 10 (kullanılan 4 / 10)
+Sonraki otomatik budama: 20260101-100000-111 oturumu 2026-01-31 tarihinde süre doluyor
+Boşaltınca açılacak alan: 2.5 GB (kalıcı silme; geri alınamaz)
+Şimdi tamamen boşalt: /usr/bin/guvenli-temizlik --cop-kutusu-bosalt
+`
+	st := parseTrashStatus(out)
+	if st.Sessions != 4 || st.OldestName != "20260101-100000-111" || st.OldestAgeDays != 40 {
+		t.Errorf("yeni biçim oturum/yaş yanlış: %+v", st)
+	}
+	if st.TotalBytes != 2684354560 || st.TotalText != "2.5 GB" {
+		t.Errorf("yeni biçim toplam yanlış: %+v", st)
+	}
+	if st.ReclaimText == "" || st.EmptyCommand == "" {
+		t.Errorf("yeni biçim geri kazanım/komut alanları boş: %+v", st)
+	}
+	if st.MaxBytesText == "" || st.MaxSessionsText == "" {
+		t.Errorf("yeni biçim sınır metinleri boş: %+v", st)
+	}
+}

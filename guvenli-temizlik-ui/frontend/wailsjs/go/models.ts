@@ -662,6 +662,8 @@ export namespace main {
 	    maxBytesText: string;
 	    maxSessionsText: string;
 	    nextPrune: string;
+	    reclaimText: string;
+	    emptyCommand: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new TrashStatusInfo(source);
@@ -680,6 +682,8 @@ export namespace main {
 	        this.maxBytesText = source["maxBytesText"];
 	        this.maxSessionsText = source["maxSessionsText"];
 	        this.nextPrune = source["nextPrune"];
+	        this.reclaimText = source["reclaimText"];
+	        this.emptyCommand = source["emptyCommand"];
 	    }
 	}
 

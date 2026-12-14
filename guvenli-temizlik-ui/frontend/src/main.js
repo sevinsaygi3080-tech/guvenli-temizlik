@@ -1258,7 +1258,11 @@ function disarmTrashEmpty() {
   trashArmed = false;
   if (trashArmTimer) { clearTimeout(trashArmTimer); trashArmTimer = null; }
   const btn = document.getElementById('trash-empty-btn');
-  if (btn) { btn.textContent = 'Çöp kutusunu tamamen boşalt'; btn.classList.remove('ready'); }
+  if (btn) {
+    const label = btn.dataset.idleLabel || 'Şimdi tamamen boşalt';
+    btn.textContent = label;
+    btn.classList.remove('ready');
+  }
 }
 
 function renderTrashStatus(st) {
@@ -1270,19 +1274,28 @@ function renderTrashStatus(st) {
   }
   const oldest = st.oldestName
     ? `<span class="mono">${escapeHTML(st.oldestName)}</span> (${st.oldestAgeDays} gün önce, ${escapeHTML(st.oldestDate)})`
-    : 'oturum yok';
+    : 'yok';
+  const reclaim = st.sessions > 0
+    ? `<div class="scan-desc"><strong>Boşaltınca açılacak alan:</strong> ${escapeHTML(st.totalText)} <span class="muted">(kalıcı silme; geri alınamaz)</span></div>`
+    : `<div class="scan-desc muted">Çöp kutusu boş; açılacak alan yok.</div>`;
   el.innerHTML = `
     <div class="result-card">
       <div class="result-head">
-        <h3>🗑️ Çöp kutusu</h3><span class="when">geri alınabilir silmeler · boşaltma kalıcıdır</span>
+        <h3>🗑️ Çöp kutusu</h3><span class="when">yer hesabı · geri alınabilir silmeler</span>
       </div>
-      <div class="scan-desc">Toplam: <strong>${escapeHTML(st.totalText)}</strong> (${Number(st.totalBytes).toLocaleString('tr-TR')} bayt) · ${st.sessions} oturum</div>
-      <div class="scan-desc">En eski oturum: ${oldest}</div>
+      <div class="scan-desc"><strong>Tutulan alan:</strong> ${escapeHTML(st.totalText)} <span class="muted">(${Number(st.totalBytes).toLocaleString('tr-TR')} bayt)</span></div>
+      <div class="scan-desc"><strong>Bekleyen oturum:</strong> ${st.sessions}</div>
+      <div class="scan-desc"><strong>En eski kayıt:</strong> ${oldest}</div>
       <div class="scan-desc">Saklama: ${st.retentionDays} gün · azami boyut: ${escapeHTML(st.maxBytesText)} · azami oturum: ${escapeHTML(st.maxSessionsText)}</div>
       <div class="scan-desc">${escapeHTML(st.nextPrune || '')}</div>
-      <button id="trash-empty-btn" class="btn" ${st.sessions > 0 ? '' : 'disabled'}>Çöp kutusunu tamamen boşalt</button>
+      ${reclaim}
+      <button id="trash-empty-btn" class="btn" ${st.sessions > 0 ? '' : 'disabled'}>${st.sessions > 0 ? `Şimdi tamamen boşalt (${escapeHTML(st.totalText)} açılacak)` : 'Çöp kutusu zaten boş'}</button>
     </div>`;
-  document.getElementById('trash-empty-btn')?.addEventListener('click', emptyTrashNow);
+  const tbtn = document.getElementById('trash-empty-btn');
+  if (tbtn) {
+    tbtn.dataset.idleLabel = tbtn.textContent;
+    tbtn.addEventListener('click', emptyTrashNow);
+  }
 }
 
 function loadTrashStatus() {
@@ -1297,7 +1310,7 @@ async function emptyTrashNow() {
   if (!btn || btn.disabled) return;
   if (!trashArmed) {
     trashArmed = true;
-    btn.textContent = 'Emin misiniz? Kalıcı silmek için tekrar basın';
+    btn.textContent = 'Emin misiniz? Kalıcı silinecek — tekrar basın';
     btn.classList.add('ready');
     trashArmTimer = setTimeout(disarmTrashEmpty, 4000);
     return;
