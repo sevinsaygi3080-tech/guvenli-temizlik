@@ -12,6 +12,8 @@ Ortam doktoru (uyarılar çıkış kodunu değiştirmez):
   [BILGI] Keşif görüntüsü yok (henüz keşif koşulmadı)
   Zamanlayıcılar:
   [OK] guvenli-temizlik-kesif.timer: aktif
+  Durum tüketimi (en büyük 5 dosya; çöp hariç):
+    502,7 KB  /home/elma/.local/state/guvenli-temizlik/arsiv/envanter-001.tsv
 satır içi [OK] metni işaret sayılmaz
 `
 	got := parseDoctorFindings(out)

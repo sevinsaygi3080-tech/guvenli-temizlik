@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.45"
+SCRIPT_VERSION="1.0.46"
 
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
@@ -1788,11 +1788,29 @@ validate_doctor() {
     else
         echo "  [UYARI] Durum bütçesi aşılıyor: $(human_bytes "$doc_toplam") / $(human_bytes "$DURUM_MAX_BYTES") (çöp kutusu hariç); sonraki yazma çalıştırmasında tarihsel kayıtlar budanır (güncel kayıtlar ve bekleyen plan korunur)"
     fi
-    # Aşırı büyümüş tekil durum dosyaları (çöp kutusu hariç; bilgi amaçlı).
+    # Durum tüketimi dökümü: top-5 en büyük durum dosyası (çöp hariç,
+    # salt okunur). 'neyi budarsam yer açılır' sorusunu yanıtlarken bütçe
+    # satırının altındaki tekrarlanmayan; [UYARI] eşik aşan tekiller için de
+    # çıkar (üstündeyse Budama ipucu satırı var).
     local _buyuk_boyut _buyuk_dosya _buyuk_esik
     _buyuk_esik=${DURUM_MAX_BYTES:-52428800}
     [[ $_buyuk_esik =~ ^[0-9]+$ ]] || _buyuk_esik=52428800
     (( _buyuk_esik > 0 )) || _buyuk_esik=52428800
+    if [[ -d $doc_dizin || -d $doc_dizin_ui ]]; then
+        echo "  Durum tüketimi (en büyük 5 dosya; çöp hariç):"
+        _top_satir=0
+        while IFS=$'\t' read -r _boyut _dosya; do
+            [[ -n ${_dosya:-} ]] || continue
+            _top_satir=$((_top_satir + 1))
+            printf '    %s  %s\n' "$(human_bytes "$_boyut")" "$_dosya"
+        done < <({
+            find "$doc_dizin" -path "${doc_kok:-$doc_dizin/cop-kutusu}" -prune -o -type f -printf '%s\t%p\n' 2>/dev/null \
+                && find "$doc_dizin_ui" -type f -printf '%s\t%p\n' 2>/dev/null
+        } | LC_ALL=C sort -nr -k1,1 | head -5)
+        (( _top_satir == 0 )) && echo "    (durum dosyası yok)"
+    fi
+    # Aşırı büyümüş tekil durum dosyaları (bilgi amaçlı; yukarıdaki dökümden
+    # bağımsız eşik denetimi).
     while IFS=$'\t' read -r _buyuk_boyut _buyuk_dosya; do
         [[ -n ${_buyuk_dosya:-} && $_buyuk_boyut =~ ^[0-9]+$ ]] || continue
         # Log dosyasının kendi eşiği/açıklaması ayrı raporlanır; burada yineleme.

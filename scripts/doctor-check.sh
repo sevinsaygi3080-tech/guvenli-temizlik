@@ -90,6 +90,10 @@ expect "[UYARI] Stale kilit dosyası: sahibi PID 999999 artık yok"
 expect "[UYARI] Birim yolu kırık: guvenli-temizlik-kesif.service"
 expect "[UYARI] Büyük durum dosyası:"
 expect "buyuk-durum.bin"
+# Durum tüketimi dökümü (madde 5): bütçe satırının hemen altında, en büyük
+# 5 dosya + 'neyi budarsam yer açılır' ipucu.
+expect "Durum tüketimi (en büyük 5 dosya; çöp hariç):"
+expect "buyuk-durum.bin"
 expect "[UYARI] Bekleyen plan başka HOME'a ait görünüyor:"
 expect "[UYARI] Plan işlem günlüğü yarım kalmış (kesinti):"
 expect "[OK] Bağımlılık: du"
