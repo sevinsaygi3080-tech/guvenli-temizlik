@@ -846,6 +846,25 @@ while IFS=$'\t' read -r s_key _sdef _smin _smax _sunit s_surfaces s_env s_ui _sd
     case ",$s_surfaces," in *,env,*) ;; *) continue ;; esac
     [[ $s_env == "$s_key" ]] || { echo "FAIL: şema iç tutarsızlık (env): $s_key" >&2; exit 1; }
 done < "$SCHEMA_FILE"
+# Bilinen anahtar listesi (yükleyici uyarısı) şemayla aynı küme olmalı
+# (EXCLUDE, HARIC'in geriye dönük takma adıdır ve şemada ayrı satır taşımaz).
+_known_list=$(sed -n '/^CONFIG_KNOWN_KEYS=(/,/^)/p' "$SRC" | tr -d '()' | awk '{for(i=1;i<=NF;i++) print $i}' | grep -Fxv CONFIG_KNOWN_KEYS= | LC_ALL=C sort -u)
+_schema_keys=$(awk -F'\t' '!/^#/ && NF {print $1}' "$SCHEMA_FILE" | LC_ALL=C sort -u)
+_schema_plus=$(printf '%s\n%s\n' "$_schema_keys" EXCLUDE | LC_ALL=C sort -u)
+if [[ $_known_list != "$_schema_plus" ]]; then
+    echo "FAIL: CONFIG_KNOWN_KEYS şemayla uyuşmuyor" >&2
+    diff <(printf '%s\n' "$_schema_plus") <(printf '%s\n' "$_known_list") >&2 || true
+    exit 1
+fi
+echo "PASS: CONFIG_KNOWN_KEYS şema kümesiyle aynı" >&2
+# Şema sürümü tek kaynak: betik STATE_SCHEMA_VERSION = envanter SCHEMA_VERSION.
+_bash_sema=$(sed -n 's/^STATE_SCHEMA_VERSION=\([0-9][0-9]*\).*/\1/p' "$SRC" | head -n 1)
+_py_sema=$(sed -n 's/^SCHEMA_VERSION = \([0-9][0-9]*\).*/\1/p' "$SRC_DIR/guvenli-temizlik-envanter.py" | head -n 1)
+if [[ -z $_bash_sema || $_bash_sema != "$_py_sema" ]]; then
+    echo "FAIL: şema sürümü uyumsuz (betik: ${_bash_sema:-yok}, envanter: ${_py_sema:-yok})" >&2
+    exit 1
+fi
+echo "PASS: durum şema sürümü senkronu ($_bash_sema)" >&2
 echo "PASS: yapılandırma şeması senkronu (config-schema.tsv)" >&2
 
 # Kontrol: silme semantiği matrisi README ve man'de aynı adımları listeler
@@ -2538,6 +2557,41 @@ if ! grep -Eq "Boyut eşiği: en az 10[.,]5 MB" "$CFG_OVERRIDE_OUT"; then
     sed -n '1,40p' "$CFG_OVERRIDE_OUT" >&2
     exit 1
 fi
+
+# --- Tanınmayan yapılandırma anahtarı uyarısı --------------------------------
+# Yazım hatalı anahtar sessizce düşürülmemeli: doctor'da [UYARI] + öneri.
+printf 'DURATION_MAX_BYTES=999\nBILINMEYEN_ANAHTAR_XYZ=1\n' > "$CFG_HOME/.config/guvenli-temizlik.conf"
+CFG_UNKNOWN_OUT=$(mktemp)
+HOME="$CFG_HOME" XDG_CONFIG_HOME="$CFG_HOME/.config" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dogrula >"$CFG_UNKNOWN_OUT" 2>&1 || true
+require_text "$CFG_UNKNOWN_OUT" "tanınmayan anahtarlar" || exit 1
+require_text "$CFG_UNKNOWN_OUT" "DURATION_MAX_BYTES" || exit 1
+require_text "$CFG_UNKNOWN_OUT" "DURUM_MAX_BYTES" || exit 1
+require_text "$CFG_UNKNOWN_OUT" "BILINMEYEN_ANAHTAR_XYZ" || exit 1
+echo "PASS: tanınmayan yapılandırma anahtarları doctor'da uyarı + öneri ile gösteriliyor" >&2
+: > "$CFG_HOME/.config/guvenli-temizlik.conf"
+
+# --- Plan şema bekçisi ---------------------------------------------------------
+# Daha yeni şemayla yazılmış plan uygulanmaz (sessizce yanlış okunmaz).
+PLAN_SCHEMA_FILE=$(mktemp)
+{
+    printf '# guvenli-temizlik plan v99\n'
+    printf 'home\t%s\n' "$CFG_HOME"
+    printf 'created\t2026-01-01 00:00:00\n'
+} > "$PLAN_SCHEMA_FILE"
+PLAN_SCHEMA_RC=0
+set +e
+HOME="$CFG_HOME" XDG_CONFIG_HOME="$CFG_HOME/.config" \
+    "$TEST_HOME/guvenli-temizlik.sh" --apply "$PLAN_SCHEMA_FILE" >"$CFG_UNKNOWN_OUT" 2>&1
+PLAN_SCHEMA_RC=$?
+set -e
+if (( PLAN_SCHEMA_RC == 0 )); then
+    echo "FAIL: v99 şemalı plan uygulandı (uygulanmamalıydı)" >&2
+    exit 1
+fi
+require_text "$CFG_UNKNOWN_OUT" "Plan şeması desteklenmiyor" || exit 1
+echo "PASS: desteklenmeyen plan şeması uygulanmıyor" >&2
+rm -f "$PLAN_SCHEMA_FILE" "$CFG_UNKNOWN_OUT"
 
 # --- Ayarlar ekranı ---------------------------------------------------------
 # --ayarlar yalnızca ayar/karar geçmişini gösterir ve yapılandırmayı yazar;

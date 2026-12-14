@@ -39,9 +39,14 @@ DEST="${GT_SUDOERS_DEST:-/etc/sudoers.d/guvenli-temizlik}"
 KULLANICI="$(id -un)"
 
 visudo_bin() {
-    command -v visudo 2>/dev/null || true
-    [[ -x /usr/sbin/visudo ]] && echo /usr/sbin/visudo
-    [[ -x /sbin/visudo ]] && echo /sbin/visudo
+    # Tek yol bas: çağıranlar "| head -n 1" ile okur; çok satır + pipefail
+    # SIGPIPE yarışına girer (erken kapanan boru yazıcıyı öldürür).
+    local cand
+    cand=$(command -v visudo 2>/dev/null || true)
+    if [[ -n $cand ]]; then echo "$cand"; return 0; fi
+    for cand in /usr/sbin/visudo /sbin/visudo; do
+        if [[ -x $cand ]]; then echo "$cand"; return 0; fi
+    done
     return 0
 }
 

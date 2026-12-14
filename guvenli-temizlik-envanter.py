@@ -53,6 +53,10 @@ KORUNAN_GORELI = (
 CACHE_BILESENLER = {".cache", "__pycache__", "node_modules", ".npm",
                     ".gradle", ".cargo", ".rustup"}
 GUN = 86400
+# Durum şema sürümü — ana betikteki STATE_SCHEMA_VERSION ile aynı olmalı
+# (sapma tests/test_envanter.py + guvenli-temizlik-test.sh kilidiyle yakalanır).
+# Desteklenenden yeni sürüm okunursa yazma durdurulur (bkz. ana()).
+SCHEMA_VERSION = 1
 # Dosya sistemi doluluğu izlenen büyümeden bu kadar fazla artmışsa uyar:
 # aradaki alan ev dışı dizinlerde, silinmiş-açık dosyalarda ya da
 # dosya sisteminin kendi ayırmalarında demektir.
@@ -290,7 +294,7 @@ def oncekiyi_oku(dosya):
     (dizin satırları yok) dizinler={} ile döner; çağıran farkı uydurmaz.
     """
     satirlar, home, bozuk = [], None, 0
-    meta = {"created": None, "complete": True, "fs": None,
+    meta = {"created": None, "complete": True, "fs": None, "schema": None,
             "dizinler": {1: {}, 2: {}}}
     try:
         with open(dosya, encoding="utf-8", errors="surrogateescape") as fh:
@@ -303,6 +307,11 @@ def oncekiyi_oku(dosya):
                     parca = govde.split("\t")
                     if len(parca) == 2 and parca[0] == "home":
                         home = parca[1]
+                    elif len(parca) == 2 and parca[0] == "schema":
+                        try:
+                            meta["schema"] = int(parca[1])
+                        except ValueError:
+                            bozuk += 1
                     elif len(parca) == 2 and parca[0] == "created":
                         try:
                             meta["created"] = int(parca[1])
@@ -639,7 +648,7 @@ def rapor_veri(home, satirlar, ist, eski, eski_home, limit, esik, simdi,
         "files": acik_top[:limit],
     }
     veri = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "created_epoch": simdi,
         "complete": ist["tamam"],
         "timeout_seconds": sure_siniri,
@@ -869,7 +878,8 @@ def durumu_yaz(dosya, home, satirlar, tamam, simdi, dizinler=None, fs=None):
         os.chmod(gecici, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8",
                        errors="surrogateescape") as fh:
-            fh.write("# envanter v1\n")
+            fh.write("# envanter v%d\n" % SCHEMA_VERSION)
+            fh.write("# schema\t%d\n" % SCHEMA_VERSION)
             fh.write("# created\t%d\n" % simdi)
             fh.write("# home\t%s\n" % home)
             fh.write("# complete\t%d\n" % (1 if tamam else 0))
@@ -974,6 +984,16 @@ def ana(argv=None):
 
     simdi = args.simdi if args.simdi is not None else int(time.time())
     eski, eski_home, bozuk, eski_meta = oncekiyi_oku(args.durum_dosya)
+    # Şema bekçisi: daha yeni biçimde yazılmış durum sessizce yanlış okunup
+    # üzerine yazılmaz; kullanıcı betiği güncellemedikçe durum korunur.
+    eski_sema = eski_meta.get("schema")
+    if isinstance(eski_sema, int) and eski_sema > SCHEMA_VERSION:
+        print("envanter: durum şeması desteklenmiyor (sürüm %d, desteklenen: %d): %s — betiği güncelleyin; durum dosyası değiştirilmedi"
+              % (eski_sema, SCHEMA_VERSION, args.durum_dosya), file=sys.stderr)
+        return 2
+    if eski_sema is None and os.path.isfile(args.durum_dosya):
+        # Şema başlıksız eski biçim: v1 sayılır; yeni görüntü başlıkla yazılır.
+        print("envanter: eski durum biçimi (şema başlığı yok) v1 sayıldı; yeni görüntü şema başlığıyla yazılıyor", file=sys.stderr)
     # Önceki görüntü arşive alınır (eğilim içindir); sonra tarama yapılır.
     arsiv_dizin = arsivle(args.durum_dosya, eski_meta.get("created"),
                           args.arsiv_siniri)

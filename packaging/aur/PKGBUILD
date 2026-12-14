@@ -1,6 +1,6 @@
 # Maintainer: Güvenli Temizlik Maintainers <maintainers@example.invalid>
 pkgname=guvenli-temizlik
-pkgver=1.0.51
+pkgver=1.0.52
 pkgrel=1
 pkgdesc="Güvenli ve öngörülebilir Linux disk temizliği"
 arch=('x86_64' 'aarch64')

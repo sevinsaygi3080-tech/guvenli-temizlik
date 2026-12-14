@@ -37,7 +37,7 @@ if command -v shellcheck >/dev/null 2>&1; then
         scripts/ci-arm64-smoke.sh scripts/doctor-check.sh scripts/budget-check.sh \
         scripts/gercek-duman.sh scripts/kaldir.sh scripts/kaldir-test.sh \
         scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh \
-        scripts/packaging-test.sh
+        scripts/packaging-test.sh scripts/restore-drill-test.sh
     export GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU=1
 else
     echo "== Shellcheck: atlandı (kurulu değil) =="
@@ -48,6 +48,7 @@ step "Docker fixture testleri" bash guvenli-temizlik-docker-test.sh
 step "Doctor sağlık denetimi testleri" bash scripts/doctor-check.sh
 step "Bütçe budama testleri" bash scripts/budget-check.sh
 step "Kaldırma yolu testleri" bash scripts/kaldir-test.sh
+step "Geri alma tatbikatı (byte-byte)" bash scripts/restore-drill-test.sh
 step "Paketleme denetimi (RPM/AUR/PPA)" bash scripts/packaging-test.sh
 step "Erişilebilirlik (AT-SPI) odak denetimi" bash scripts/atspi-test.sh
 step "Python birim testleri" bash -c '

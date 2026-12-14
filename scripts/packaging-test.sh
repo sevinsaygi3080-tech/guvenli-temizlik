@@ -15,6 +15,20 @@ bash -n scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtri
 bash -n packaging/aur/PKGBUILD
 [[ -x packaging/ppa/debian/rules ]] || fail "packaging/ppa/debian/rules çalıştırılabilir değil"
 
+# --- Sürüm tutarlılığı (tek sürüm her yerde) ---------------------------------
+# Betik, AUR pkgver, spec değişiklik kaydı başı ve paketleme örnekleri aynı
+# sürümü taşımalı; elle senkron kaybolursa sessiz uyumsuz paketler çıkar.
+script_version=$(sed -n 's/^SCRIPT_VERSION="\([^"]*\)".*/\1/p' guvenli-temizlik.sh | head -n 1)
+[[ -n $script_version ]] || fail "SCRIPT_VERSION okunamadı"
+aur_pkgver=$(sed -n 's/^pkgver=\(.*\)/\1/p' packaging/aur/PKGBUILD | head -n 1)
+[[ $aur_pkgver == "$script_version" ]] || fail "AUR pkgver ($aur_pkgver) != SCRIPT_VERSION ($script_version)"
+spec_version=$(sed -n 's/^\* .* - \([0-9][0-9.]*\)-1$/\1/p' packaging/fedora/guvenli-temizlik.spec | head -n 1)
+[[ $spec_version == "$script_version" ]] || fail "spec changelog başı ($spec_version) != SCRIPT_VERSION ($script_version)"
+if grep -E 'scripts/(build-rpm|build-ppa-source)\.sh [0-9]+\.[0-9]+\.[0-9]+' packaging/README.md | grep -qv "$script_version"; then
+    fail "packaging/README.md örnek sürümleri güncel değil ($script_version bekleniyordu)"
+fi
+echo "PASS: sürüm tutarlılığı ($script_version)"
+
 # --- Fedora spec --------------------------------------------------------------
 SPEC=packaging/fedora/guvenli-temizlik.spec
 for needle in \

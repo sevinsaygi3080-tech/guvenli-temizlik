@@ -30,13 +30,15 @@ jobs:
       - name: Shellcheck (main script)
         run: shellcheck -s bash -S warning guvenli-temizlik.sh install.sh
       - name: Shellcheck (packaging scripts)
-        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh scripts/ci-deb-roundtrip.sh scripts/ci-arm64-smoke.sh scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh scripts/packaging-test.sh
+        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh scripts/ci-deb-roundtrip.sh scripts/ci-arm64-smoke.sh scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh scripts/packaging-test.sh scripts/restore-drill-test.sh
       - name: Run unit tests
         env:
           GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU: "1"
         run: bash guvenli-temizlik-test.sh
       - name: Packaging checks (RPM/AUR/PPA statik)
         run: bash scripts/packaging-test.sh
+      - name: Restore drill (byte-byte geri alma)
+        run: bash scripts/restore-drill-test.sh
       - name: Build frontend (for Go embed)
         working-directory: guvenli-temizlik-ui/frontend
         run: |

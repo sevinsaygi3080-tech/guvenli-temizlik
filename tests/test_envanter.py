@@ -518,6 +518,40 @@ class OncekiOkumaTest(unittest.TestCase):
         self.assertEqual((satirlar, home, bozuk), ([], None, 0))
         self.assertEqual(meta["dizinler"], {1: {}, 2: {}})
 
+    def test_sema_basligi_yazilir_ve_okunur(self):
+        home = os.path.join(self.tmp.name, "home")
+        durum = os.path.join(self.tmp.name, "state", "envanter.tsv")
+        os.makedirs(home)
+        dolu(os.path.join(home, "dosya.bin"), 2)
+        calistir(home, durum)
+        _s, _h, _b, meta = envanter.oncekiyi_oku(durum)
+        self.assertEqual(meta["schema"], envanter.SCHEMA_VERSION)
+        with open(durum, encoding="utf-8") as fh:
+            ilk_satirlar = fh.read().splitlines()[:3]
+        self.assertIn("# schema\t%d" % envanter.SCHEMA_VERSION, ilk_satirlar)
+
+    def test_basliksiz_eski_bicim_v1_sayilir(self):
+        yol = self._yaz("# envanter v1\n# home\t/ev\n")
+        _s, _h, _b, meta = envanter.oncekiyi_oku(yol)
+        self.assertIsNone(meta["schema"])
+
+    def test_yeni_sema_surumu_yazmayi_durdurur(self):
+        # Daha yeni sürümle yazılmış durum: ana() 2 döner, dosya değişmez.
+        home = os.path.join(self.tmp.name, "home")
+        durum = os.path.join(self.tmp.name, "state", "envanter.tsv")
+        os.makedirs(home)
+        os.makedirs(os.path.dirname(durum), exist_ok=True)
+        icerik = ("# envanter v99\n# schema\t99\n"
+                  "# home\t%s\n" % home)
+        with open(durum, "w", encoding="utf-8") as fh:
+            fh.write(icerik)
+        rc = envanter.ana(["--home", home,
+                          "--durum-dosya", durum,
+                          "--simdi", str(SIMDI)])
+        self.assertEqual(rc, 2)
+        with open(durum, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), icerik)
+
 
 class ArsivTest(unittest.TestCase):
     def setUp(self):

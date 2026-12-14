@@ -2,7 +2,16 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.51"
+SCRIPT_VERSION="1.0.52"
+
+# Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
+# keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN), işlem günlüğü
+# (# islem-gunlugu) ve JSON raporları ("schema_version") bu sürümü taşır.
+# Okuyucu, desteklenenden YENİ sürümü sessizce yanlış okumak yerine yazmayı
+# durdurur (bkz. envanter ana(), apply_plan, kesif_snapshot_isle, doctor).
+# Biçim değişikliğinde: burayı ve guvenli-temizlik-envanter.py SCHEMA_VERSION'ı
+# birlikte artır; eski sürüm okunmaya devam eder (göç = yeni başlıkla yazım).
+STATE_SCHEMA_VERSION=1
 
 # Güvenli temizlik betiği (lib.sh)
 # Tarayıcı profillerine, kayıtlı şifrelere ve tarayıcı verilerine dokunmaz.
@@ -71,6 +80,19 @@ ISLEM_GUNLUGU_MODE=0
 ISLEM_GUNLUGU_FILE=""
 PLAN_COUNT=0
 declare -A PLAN_DUP_PATHS=()
+# Yapılandırma yükleyicisinin tanıdığı anahtarlar (aşağıdaki case listesiyle
+# aynı küme; sapma guvenli-temizlik-test.sh şema kilidiyle yakalanır).
+# Tanınmayan anahtarlar CONFIG_UNKNOWN_KEYS'e toplanır ve doctor/ayarlar
+# ekranında uyarıyla gösterilir (sessiz düşüş yok).
+CONFIG_KNOWN_KEYS=(
+    MIN_FILE_BYTES BIG_LIST_LIMIT LOG_MAX_BYTES DURUM_MAX_BYTES DURUM_MAX_AGE_DAYS
+    SCAN_DEPTH SCAN_TIMEOUT ENVANTER_MIN_BYTES ENVANTER_LIMIT ENVANTER_HISTORY
+    ENVANTER_ALERT_BYTES ENVANTER_BILDIRIM KESIF_ALERT_BYTES KESIF_ALERT_PCT
+    KESIF_EXTRA_MIN_BYTES KESIF_EXTRA_LIMIT KESIF_EXTRA_TIMEOUT KESIF_SPOT_TIMEOUT
+    ATLA TRASH_DIR TRASH_RETENTION_DAYS TRASH_MAX_BYTES TRASH_MAX_SESSIONS
+    KORUNAN DOCKER_KORU_IMAJLAR HARIC EXCLUDE DUP_HASH
+)
+CONFIG_UNKNOWN_KEYS=""
 
 # "100M", "512k", "10MB" ya da düz bayt ("1048576") değerini bayta çevirir.
 # Tam sayı kabul edilir; ondalık için bayt olarak yazılmalı (ör. 1500000000).
@@ -840,6 +862,14 @@ if [[ -r $CONFIG_FILE ]]; then
                     DUP_HASH=$cfg_value
                 fi
                 ;;
+            *)
+                # Tanınmayan anahtar sessizce düşürülmez: doctor ve ayarlar
+                # ekranı uyarır (yazım hatası en sık "ayarım çalışmıyor" sebebi).
+                case " $CONFIG_UNKNOWN_KEYS " in
+                    *" $cfg_key "*) ;;
+                    *) CONFIG_UNKNOWN_KEYS="${CONFIG_UNKNOWN_KEYS:+$CONFIG_UNKNOWN_KEYS }$cfg_key" ;;
+                esac
+                ;;
         esac
     done < "$CONFIG_FILE"
 fi
@@ -847,6 +877,50 @@ fi
 # DUP_HASH varsayılanı conf yüklemesinden SONRA uygulanır (yukarıdaki
 # başlatmama gerekçesiyle aynı: conf/env değeri ezilmemeli).
 DUP_HASH="${DUP_HASH:-sample}"
+
+# Tanınmayan yapılandırma anahtarı için en yakın bilinen anahtarı önerir
+# (saf bash Levenshtein; anahtarlar kısa, maliyet ihmal edilebilir).
+# Uzaklık 3'ten büyükse öneri basılmaz.
+config_key_suggestion() {
+    local target=$1 key best="" bestd=999 i j
+    local -a prev=() cur=()
+    local lt=${#target} lk
+    for key in "${CONFIG_KNOWN_KEYS[@]}"; do
+        lk=${#key}
+        prev=()
+        for ((i = 0; i <= lk; i++)); do prev[i]=$i; done
+        for ((i = 1; i <= lt; i++)); do
+            cur[0]=$i
+            for ((j = 1; j <= lk; j++)); do
+                local cost=1
+                [[ ${target:i-1:1} == "${key:j-1:1}" ]] && cost=0
+                local del=$((prev[j] + 1)) ins=$((cur[j-1] + 1)) sub=$((prev[j-1] + cost))
+                cur[j]=$del
+                (( ins < cur[j] )) && cur[j]=$ins
+                (( sub < cur[j] )) && cur[j]=$sub
+            done
+            prev=("${cur[@]}")
+        done
+        if (( prev[lk] < bestd )); then bestd=${prev[lk]}; best=$key; fi
+    done
+    (( bestd <= 3 )) && printf '%s' "$best"
+    return 0
+}
+
+# Tanınmayan anahtarların tek satırlık özeti: "ANAHTAR" ya da
+# "ANAHTAR (benzer olabilir: BILINEN)". Boşsa hiçbir şey basmaz.
+config_unknown_note() {
+    local key sug out=""
+    for key in ${CONFIG_UNKNOWN_KEYS:-}; do
+        sug=$(config_key_suggestion "$key")
+        if [[ -n $sug ]]; then
+            out+="${out:+, }$key (benzer olabilir: $sug)"
+        else
+            out+="${out:+, }$key"
+        fi
+    done
+    printf '%s' "$out"
+}
 
 # Yapılandırmadaki kalıcı atlama listesi CLI'deki --atla ile birleşir; ikisi de
 # aynı doğrulamadan geçer, geçersiz ad yazım hatası sessizce yutulmaz.
@@ -1686,11 +1760,40 @@ validate_doctor() {
         else
             echo "  [OK] Yapılandırma anahtarları: yinelenen yok"
         fi
+        if [[ -n ${CONFIG_UNKNOWN_KEYS:-} ]]; then
+            echo "  [UYARI] Yapılandırmada tanınmayan anahtarlar (okunmaz): $(config_unknown_note) — yazım hatası olabilir; bilinen anahtarlar için config-schema.tsv'ye bakın"
+        else
+            echo "  [OK] Yapılandırma anahtarları: tanınmayan yok"
+        fi
     elif [[ -n ${CONFIG_FILE:-} && -e $CONFIG_FILE && ! -r $CONFIG_FILE ]]; then
         echo "  [UYARI] Yapılandırma dosyası okunamıyor: $CONFIG_FILE"
     fi
     # --- Durum dosyaları sağlık denetimi (salt okunur; boyutu/yaşı/bütünlüğü) ---
     echo "  Durum dosyaları:"
+    # Şema sürümü bekçisi: desteklenenden yeni bir durum dosyası sessizce
+    # yanlış okunmamalı; yazıcılar da yeni sürümü üzerine yazmamalı.
+    local _sema_dosya _sema_deger
+    if [[ -f $durum_dizini/envanter.tsv ]]; then
+        _sema_deger=$(LC_ALL=C awk -F'\t' '$1 == "# schema" { print $2; exit }' "$durum_dizini/envanter.tsv" 2>/dev/null)
+        if [[ $_sema_deger =~ ^[0-9]+$ ]] && (( 10#$_sema_deger > STATE_SCHEMA_VERSION )); then
+            echo "  [UYARI] Envanter durumu şeması desteklenmiyor (sürüm $_sema_deger, desteklenen: $STATE_SCHEMA_VERSION): $durum_dizini/envanter.tsv — betiği güncelleyin; dosya korunuyor"
+        elif [[ -z $_sema_deger ]]; then
+            echo "  [BILGI] Envanter durumu eski biçimde (şema başlığı yok; sürüm 1 sayılır, sonraki yazımda başlık eklenir)"
+        fi
+    fi
+    if [[ -f $durum_dizini/kesif-son.tsv ]]; then
+        _sema_deger=$(LC_ALL=C awk 'NR == 1 && /^# guvenli-temizlik kesif-tsv v[0-9]+$/ { sub(/.* v/, ""); print; exit }' "$durum_dizini/kesif-son.tsv" 2>/dev/null)
+        if [[ $_sema_deger =~ ^[0-9]+$ ]] && (( 10#$_sema_deger > STATE_SCHEMA_VERSION )); then
+            echo "  [UYARI] Keşif görüntüsü şeması desteklenmiyor (sürüm $_sema_deger, desteklenen: $STATE_SCHEMA_VERSION): $durum_dizini/kesif-son.tsv — betiği güncelleyin; görüntü korunuyor"
+        fi
+    fi
+    for _sema_dosya in "$durum_dizini"/*.json "${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik-ui"/*.json; do
+        [[ -f $_sema_dosya ]] || continue
+        _sema_deger=$(LC_ALL=C grep -o '"schema_version"[[:space:]]*:[[:space:]]*[0-9]\+' "$_sema_dosya" 2>/dev/null | head -n 1 | grep -o '[0-9]\+$' || true)
+        if [[ $_sema_deger =~ ^[0-9]+$ ]] && (( 10#$_sema_deger > STATE_SCHEMA_VERSION )); then
+            echo "  [UYARI] JSON durum şeması desteklenmiyor (sürüm $_sema_deger, desteklenen: $STATE_SCHEMA_VERSION): $_sema_dosya — betiği güncelleyin; dosya korunuyor"
+        fi
+    done
     local doc_dizin=$durum_dizini doc_dizin_ui doc_simdi doc_mtime doc_yas doc_boyut doc_sayi doc_toplam doc_kok doc_birim doc_hedef
     doc_simdi=$(date +%s)
     if [[ -d $doc_dizin && ! -r $doc_dizin ]]; then
@@ -2401,7 +2504,7 @@ plan_begin() {
     (
         umask 077
         {
-            printf '# guvenli-temizlik plan v1\n'
+            printf '# guvenli-temizlik plan v%s\n' "$STATE_SCHEMA_VERSION"
             printf 'home\t%s\n' "$HOME"
             printf 'created\t%s\n' "$simdi"
             printf '# durum: yazildi\n'
@@ -3477,6 +3580,9 @@ settings_menu() {
         else
             printf '  Yapılandırma dosyası: %s (henüz yok)\n' "$CONFIG_FILE"
         fi
+        if [[ -n ${CONFIG_UNKNOWN_KEYS:-} ]]; then
+            printf '  UYARI: yapılandırmada tanınmayan anahtarlar (okunmaz): %s\n' "$(config_unknown_note)"
+        fi
         printf '  Dosya eşiği (MIN_FILE_BYTES): %s — daha küçük dosyalar önerilmez (0 = sınır yok)\n' \
             "$(human_bytes "$MIN_FILE_BYTES")"
         printf '  Büyük dosya listesi (BIG_LIST_LIMIT): %s\n' "$BIG_LIST_LIMIT"
@@ -4110,7 +4216,7 @@ islem_gunlugu_baslat() {
     mkdir -p -- "$(dirname -- "$dosya")" 2>/dev/null || true
     : >"$dosya" 2>/dev/null || true
     chmod 600 "$dosya" 2>/dev/null || true
-    islem_gunlugu_yaz "$dosya" "# islem-gunlugu" "1"
+    islem_gunlugu_yaz "$dosya" "# islem-gunlugu" "$STATE_SCHEMA_VERSION"
     islem_gunlugu_yaz "$dosya" "# kaynak" "$kaynak"
     islem_gunlugu_yaz "$dosya" "# baglam" "$baglam"
     islem_gunlugu_yaz "$dosya" "# baslangic" "$(date '+%Y-%m-%d %H:%M:%S')"
@@ -4264,6 +4370,14 @@ apply_plan() {
     fi
     if [[ $plan_home != "$HOME" ]]; then
         echo "Plan başka bir ev dizini için yazılmış: $plan_home (şu anki HOME: $HOME)." >&2
+        return 1
+    fi
+    # Şema bekçisi: daha yeni biçimde yazılmış plan sessizce yanlış uygulanmaz.
+    # Başlıksız (çok eski) plan v1 sayılır — yazıcılar artık başlığı hep yazar.
+    local plan_schema
+    plan_schema=$(LC_ALL=C awk 'NR == 1 && /^# guvenli-temizlik plan v[0-9]+$/ { sub(/.* v/, ""); print; exit }' "$file")
+    if [[ $plan_schema =~ ^[0-9]+$ ]] && (( 10#$plan_schema > STATE_SCHEMA_VERSION )); then
+        echo "Plan şeması desteklenmiyor: plan sürümü $plan_schema, bu betik en fazla $STATE_SCHEMA_VERSION destekler ($file). Plan uygulanmadı; betiği güncelleyin." >&2
         return 1
     fi
     if ! require_safe_delete_runtime; then
@@ -5021,7 +5135,7 @@ paket_raporu() {
         # önceki bütün rapor kalır.
         local json_tmp="${JSON_FILE}.tmp.$$"
         if ! {
-            printf '{\n  "schema_version": 1,\n'
+            printf '{\n  "schema_version": %s,\n' "$STATE_SCHEMA_VERSION"
             printf '  "local": ['
             paket_json_grup "${YEREL_LISTE[@]}"
             printf '\n  ],\n  "thirdParty": ['
@@ -5190,6 +5304,15 @@ kesif_snapshot_isle() {
     local -a uyarilar=()
     dosya=$(kesif_snapshot_dosyasi)
     durum_dizini=${dosya%/*}
+    # Şema bekçisi: daha yeni görüntü sessizce yanlış okunup üzerine yazılmaz.
+    if [[ -f $dosya ]]; then
+        local kesif_schema
+        kesif_schema=$(LC_ALL=C awk 'NR == 1 && /^# guvenli-temizlik kesif-tsv v[0-9]+$/ { sub(/.* v/, ""); print; exit }' "$dosya")
+        if [[ $kesif_schema =~ ^[0-9]+$ ]] && (( 10#$kesif_schema > STATE_SCHEMA_VERSION )); then
+            echo "Keşif görüntüsü şeması desteklenmiyor: sürüm $kesif_schema, desteklenen en fazla $STATE_SCHEMA_VERSION ($dosya). Görüntü korunuyor; betiği güncelleyin." >&2
+            return 1
+        fi
+    fi
     if [[ -f $dosya ]]; then
         while IFS=$'\t' read -r yol bayt durum; do
             [[ $yol == \#* || -z $yol ]] && continue
@@ -5218,7 +5341,7 @@ kesif_snapshot_isle() {
     mkdir -p -- "$durum_dizini" || return 1
     gecici="${dosya}.tmp.$$"
     if ! {
-        printf '# guvenli-temizlik kesif-tsv v1\n'
+        printf '# guvenli-temizlik kesif-tsv v%s\n' "$STATE_SCHEMA_VERSION"
         printf '#at\t%s\n' "$(date +%s)"
         printf '%s\n' "$@"
     } > "$gecici"; then
@@ -5377,7 +5500,7 @@ kesif_report() {
         # arayüz dosyayı hemen okur, kısmi JSON çözümleme hatasına dönmemeli.
         local json_tmp="${JSON_FILE}.tmp.$$"
         if ! {
-            printf '{\n  "schema_version": 1,\n  "total_bytes": %s,\n  "spots": [\n' "$total"
+            printf '{\n  "schema_version": %s,\n  "total_bytes": %s,\n  "spots": [\n' "$STATE_SCHEMA_VERSION" "$total"
             local first=1 spot
             for spot in "${json_spots[@]}"; do
                 if (( first )); then first=0; else printf ',\n'; fi
@@ -5822,7 +5945,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
     echo
     if [[ -n $JSON_FILE ]]; then
         {
-            printf '{\n  "schema_version": 1,\n  "total_bytes": %s,\n  "total": "%s",\n  "steps": [\n' "$TOTAL_BYTES" "$(human_bytes "$TOTAL_BYTES")"
+            printf '{\n  "schema_version": %s,\n  "total_bytes": %s,\n  "total": "%s",\n  "steps": [\n' "$STATE_SCHEMA_VERSION" "$TOTAL_BYTES" "$(human_bytes "$TOTAL_BYTES")"
             first=1
             for entry in "${JSON_ENTRIES[@]}"; do
                 if (( first )); then first=0; else printf ',\n'; fi
