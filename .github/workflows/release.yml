@@ -8,9 +8,8 @@ name: Release
 
 on:
   push:
-    tags:
-
-# Release koşulları iptal edilmez (yarım imza bırakmaz). ["v*"]
+    # Release koşulları iptal edilmez (yarım imza bırakmaz).
+    tags: ["v*"]
 
 permissions:
   contents: write
