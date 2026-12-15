@@ -9,9 +9,9 @@ alır. Eski sürümlerden yükseltme önerilir.
 
 ### 1. GitHub gizli açık raporu (en güvenli — tercih edilen)
 
-Repo ayarlarından **Private vulnerability reporting** etkinleştirildiğinde
-bildirimleriniz yalnızca proje sahiplerine ulaşır; kamuya açıklanmaz.
-Etkin değilse sonraki kanalı kullanın:
+Repo ayarlarında **Private vulnerability reporting** etkindir;
+bildirimleriniz yalnızca proje sahiplerine ulaşır, kamuya açıklanmaz.
+Kanıtı buradan gönderin:
 
 - <https://github.com/sevinsaygi3080-tech/guvenli-temizlik/security/advisories/new>
 
@@ -48,7 +48,7 @@ içinde ele alınacak birkaç zararsız veriyi eklemekten çekinmeyin.
 
 ## Kapsam dışı
 
-- Bu aracın dokument dokümante ettiği ve bildiği davranışlar:
+- Bu aracın belgellediği ve bildiği davranışlar:
   - `HOME` altındaki kullanıcı seçimiyle silmeler (big/dup) — onay ve
     kalıcı makbuz vardır.
   - Sudoers geniş kuralı kullanılıyorsa `apt-get purge *` /
@@ -61,6 +61,23 @@ içinde ele alınacak birkaç zararsız veriyi eklemekten çekinmeyin.
 ## Tehdit modeli
 
 Aracın **güven sınırları** ve varsayımları `THREAT_MODEL.md` içindedir.
+
+## Yayın doğruluğu (imza zinciri)
+
+- Her Release `SHA256SUMS` + Ed25519 imzası (`SHA256SUMS.sig/.pub`) ile
+  yayımlanır. İmza, betiğe gömülü **kalıcı** anahtarla atılır; gizli
+  anahtar repoda değil, yalnızca dağıtım secret'ındadır.
+  Açık anahtar parmak izi (SPKI DER sha256):
+  `b2db14bb46d5fb599b68c69205a0c7221d814736da3399c2df539248b20b36bd`.
+- Doğrulama: `guvenli-temizlik --imza-dogrula SHA256SUMS` (imza + özetler)
+  ya da `openssl pkeyutl -verify -pubin -inkey SHA256SUMS.pub -rawin
+  -in SHA256SUMS -sigfile SHA256SUMS.sig`.
+- `guvenli-temizlik --guncelle` imza ve özet geçmeden hiçbir şey kurmaz.
+- Her Release'de SPDX SBOM (`*.sbom.spdx.json`) da yayımlanır; bağımlılık
+  zafiyeti denetimi için `osv-scanner --sbom` vb. araçlarla taranabilir.
+- Otomasyon bağımlılıkları SHA ile sabitlenir; Dependabot güncellemeleri
+  aylık PR olarak gelir, güvenlik güncellemeleri (secret scanning açık)
+  repo üzerinden otomatik önerilir.
 
 ## Bu politika dışında
 

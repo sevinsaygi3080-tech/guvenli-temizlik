@@ -1,5 +1,17 @@
-update:
-  package-ecosystem: "github-actions"
-  directory: "/"
-  schedule:
-    interval: "monthly"
+# Dependabot yapılandırması (v2 şeması): aksiyonlar SHA-pinli kalır,
+# PR'lar sürüm yükseltme olarak gelir; güvenlik önerileri repo
+# ayarındaki Dependabot security updates ile desteklenir.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+  - package-ecosystem: "npm"
+    directory: "/guvenli-temizlik-ui/frontend"
+    schedule:
+      interval: "monthly"
+  - package-ecosystem: "gomod"
+    directory: "/guvenli-temizlik-ui"
+    schedule:
+      interval: "monthly"
