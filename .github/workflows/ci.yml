@@ -127,7 +127,7 @@ jobs:
           name: ui-arm64
           path: bin-arm64
       - name: Set up QEMU (arm64 emülasyon)
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: arm64 emülasyon duman testi (QEMU + konteyner)
         run: |
           chmod +x bin-arm64/guvenli-temizlik-ui-arm64
@@ -154,7 +154,7 @@ jobs:
       - name: amd64 deb kur/kaldır turu (native)
         run: sudo bash scripts/ci-deb-roundtrip.sh /tmp/guvenli-temizlik_0.0.0_amd64.deb amd64
       - name: Set up QEMU (arm64 emülasyon)
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: arm64 deb kur/kaldır turu (emülasyon)
         run: docker run --platform linux/arm64 --rm -v "$PWD":/work -v /tmp:/tmp -w /work debian:bookworm bash scripts/ci-deb-roundtrip.sh /tmp/guvenli-temizlik_0.0.0_arm64.deb arm64
 
@@ -181,7 +181,7 @@ jobs:
             bash scripts/ci-rpm-roundtrip.sh /tmp/guvenli-temizlik-0.0.0-1.fc42.x86_64.rpm x86_64
           '
       - name: Set up QEMU (arm64 emülasyon)
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: arm64 RPM kur/kaldır turu (Fedora 42 emülasyon, hazır arayüz)
         run: |
           docker run --platform linux/arm64 --rm -v "$PWD":/work -v /tmp:/tmp -w /work registry.fedoraproject.org/fedora:42@sha256:e78cd1a688cd079c23864f289a89a49a3f4ad66d817864e325e1d058310ee95c bash -lc '
