@@ -70,7 +70,7 @@ jobs:
           if grep -qi panic /tmp/ui-smoke.log; then echo 'arayüz panikle düştü'; exit 1; fi
           if [ "$rc" -ne 124 ]; then echo "arayüz erken sonlandı (rc=$rc)"; exit 1; fi
           echo 'smoke OK: arayüz 25 sn ayakta kaldı'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-amd64
           path: guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui
@@ -111,7 +111,7 @@ jobs:
           export PATH=$PATH:$(go env GOPATH)/bin
           wails build -tags webkit2_41
           cp build/bin/guvenli-temizlik-ui guvenli-temizlik-ui-arm64
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-arm64
           path: guvenli-temizlik-ui/guvenli-temizlik-ui-arm64
