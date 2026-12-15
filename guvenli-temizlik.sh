@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.58"
+SCRIPT_VERSION="1.0.59"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
 # keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN), işlem günlüğü

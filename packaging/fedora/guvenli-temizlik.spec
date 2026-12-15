@@ -1,7 +1,7 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.58" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.59" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
@@ -135,6 +135,10 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc release-signing.pub
 
 %changelog
+* Tue Dec 15 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.59-1
+- Bağımlılık yükseltmeleri (Dependabot): vite 8, jsdom 31, wails 2.17,
+  x/crypto 0.52; GitHub Actions SHA-pin güncellemeleri.
+
 * Tue Dec 15 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.58-1
 - SECURITY.md: imza zinciri/SBOM bölümü; dependabot.yml v2 şeması.
 
