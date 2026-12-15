@@ -147,4 +147,9 @@ grep -Fq '"licenseConcluded": "AGPL-3.0-or-later"' "$_sbom_lic" || fail "SBOM bi
 rm -f "$_sbom_lic"
 echo "PASS: lisans senkronu (LICENSE + paket tanımları AGPL-3.0-or-later)"
 
+# Release iş akışı SBOM'u üretir, özetlere alır ve varlık yayımlar.
+grep -Fq "sbom.spdx.json" .github/workflows/release.yml || fail "release.yml SBOM adımı yok"
+grep -Fq "scripts/sbom.py" .github/workflows/release.yml || fail "release.yml sbom.py çalıştırmıyor"
+echo "PASS: Release SBOM adımı (üretim + özet + varlık)"
+
 echo "Paketleme denetimi: OK"

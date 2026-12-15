@@ -665,6 +665,8 @@ ikilisini derleyip GitHub Release yayımlar:
   özgü `apt` adımı bu pakette haftalık birimden çıkarılır.
 - `guvenli-temizlik-vX.Y.Z-src.tar.gz` — `git archive` ile üretilmiş temiz
   kaynak arşivi (`tar xzf ... && ./install.sh` ile kurulur).
+- `guvenli-temizlik-vX.Y.Z.sbom.spdx.json` — SPDX SBOM belgesi (dosya
+  özetleri + Go/npm bağımlılık envanteri); `SHA256SUMS` içindedir.
 - `SHA256SUMS` — varlıkların SHA-256 özetleri (`sha256sum -c SHA256SUMS`).
 - `SHA256SUMS.pub` / `SHA256SUMS.sig` — özet dosyasının Ed25519 imzası.
   İmza, betiğe gömülü **kalıcı** açık anahtarla doğrulanır

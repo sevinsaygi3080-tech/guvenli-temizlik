@@ -26,8 +26,8 @@ lisansı beyan eder; Nunito yazı tipi ayrıca OFL-1.1 altındadır.
 sudo dnf install -y rpm-build golang nodejs npm gcc glibc-devel \
   pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel \
   systemd-rpm-macros desktop-file-utils
-scripts/build-rpm.sh 1.0.56 ./guvenli-temizlik-1.0.56-1.fc42.x86_64.rpm
-sudo dnf install -y ./guvenli-temizlik-1.0.56-1.fc42.x86_64.rpm
+scripts/build-rpm.sh 1.0.57 ./guvenli-temizlik-1.0.57-1.fc42.x86_64.rpm
+sudo dnf install -y ./guvenli-temizlik-1.0.57-1.fc42.x86_64.rpm
 ```
 
 Hızlı deneme için önceden derlenmiş arayüz verilebilir:
@@ -51,7 +51,7 @@ scripts/aur-yayin.sh hazirla --cikti ~/aur/guvenli-temizlik
 # Hazırlanan PKGBUILD/.SRCINFO'yu AUR deposuna kopyalayın:
 git clone ssh://aur@aur.archlinux.org/guvenli-temizlik.git ~/aur-repo
 cp ~/aur/guvenli-temizlik/PKGBUILD ~/aur/guvenli-temizlik/.SRCINFO ~/aur-repo/
-git -C ~/aur-repo commit -m "guvenli-temizlik 1.0.56-1" && git -C ~/aur-repo push
+git -C ~/aur-repo commit -m "guvenli-temizlik 1.0.57-1" && git -C ~/aur-repo push
 ```
 
 Ya da doğrudan: `scripts/aur-yayin.sh yayinla --repo ~/aur-repo` kopyalar
@@ -74,7 +74,7 @@ GT_PPA_UI_BIN_ARM64=/yol/guvenli-temizlik-ui-arm64 \
 # (GT_PPA_UI_BIN_* yoksa depodaki yerel derleme ana mimari için kullanılır;
 #  alt katmanda build-ppa-source.sh çağrılır.)
 
-scripts/ppa-yayin.sh imzala --changes ./ppa-cikti/guvenli-temizlik_1.0.56~ppa1_source.changes --ppa <launchpad-kimligi>
+scripts/ppa-yayin.sh imzala --changes ./ppa-cikti/guvenli-temizlik_1.0.57~ppa1_source.changes --ppa <launchpad-kimligi>
 ```
 
 İmzala adımı sürüm senkronunu doğrular, `debsign` + `dput` koşar.
@@ -107,5 +107,9 @@ Lisanslar bilinen istisnalar dışında `NOASSERTION`dır (OFL yazı tipi
 ```bash
 python3 scripts/sbom.py -o SBOM.spdx.json
 ```
+
+Release iş akışı aynı belgeyi `guvenli-temizlik-<etiket>.sbom.spdx.json`
+olarak üretir, `SHA256SUMS` içine alır ve varlık olarak yayımlar
+(imzalı özetlerin parçasıdır).
 
 Tarih `GT_SBOM_CREATED` ile sabitlenebilir; yoksa git HEAD zamanı kullanılır.

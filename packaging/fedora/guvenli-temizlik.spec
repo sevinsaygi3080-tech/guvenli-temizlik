@@ -1,7 +1,7 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.56" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.57" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
@@ -135,6 +135,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc release-signing.pub
 
 %changelog
+* Tue Dec 15 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.57-1
+- Release'e imzalı özetlere dahil SPDX SBOM varlığı eklendi.
+
 * Tue Dec 15 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.56-1
 - LICENSE eklendi: AGPL-3.0-or-later; paket tanımları senkronlandı.
 

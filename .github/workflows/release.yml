@@ -137,10 +137,15 @@ jobs:
         run: |
           git archive --format=tar.gz --prefix="guvenli-temizlik-${GITHUB_REF_NAME}/" -o "dist/guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" HEAD
           ls -la dist
+      - name: SBOM (SPDX)
+        run: |
+          python3 scripts/sbom.py -o "dist/guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json"
+          python3 -m json.tool "dist/guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json" >/dev/null
+          ls -la dist
       - name: Checksums
         run: |
           cd dist
-          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz > SHA256SUMS
+          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json > SHA256SUMS
           cat SHA256SUMS
       - name: Sign checksums (kalıcı anahtar varsa kalıcı, yoksa uçucu)
         env:
@@ -168,6 +173,7 @@ jobs:
             "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64" \
             "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64" \
             "dist/guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" \
+            "dist/guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json" \
             "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb" \
             "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb" \
             "dist/guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm" \

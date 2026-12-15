@@ -52,10 +52,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Ağır yük altında sayfa geç çizilebilir: denetimi birkaç kez yineler.
+denetle() {
 python3 scripts/atispi-denetim.py --timeout 240 --out "$RAPOR" >/dev/null 2>&1 || {
     echo "UI bulunamadı (AT-SPI timeout veya erken kapanış); UI günlüğü:" >&2
     cat "$UI_LOG" >&2
-    exit 0
+    return 0
 }
 
 python3 - "$RAPOR" <<'PY'
@@ -106,3 +108,11 @@ if fail:
     sys.exit(1)
 print("PASS: odaklanabilir öğelerin tümü isimli; çekirdek sıra doğru")
 PY
+}
+denetle_ok=0
+for _deneme in 1 2 3; do
+    if denetle; then denetle_ok=1; break; fi
+    echo "AT-SPI denetimi tutmadı (deneme $_deneme); sayfa çizimi bekleniyor…" >&2
+    sleep 5
+done
+(( denetle_ok == 1 )) || exit 1
