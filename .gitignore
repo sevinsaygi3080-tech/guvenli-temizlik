@@ -2,3 +2,4 @@
 __pycache__/
 *.pyc
 guvenli-temizlik-ui/guvenli-temizlik-ui
+.commandcode/
