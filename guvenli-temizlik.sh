@@ -4314,7 +4314,6 @@ islem_gunlugu_yolu() {
 # değiştirme/ekleme/silme) zincir denetimi bunu yakalar. Olay satırlarının
 # biçimi değişmez; kurtarma desenleri (# durum/# sonuc) etkilenmez.
 ZINCIR_GENESIS="guvenli-temizlik-zincir-v1"
-declare -A ZINCIR_STATE=()
 
 islem_gunlugu_yaz() {
     # $1: günlük dosyası, kalanlar: sekmeyle birleştirilecek alanlar
@@ -4327,19 +4326,25 @@ islem_gunlugu_yaz() {
         alan=${alan//$'\n'/ }
         if [[ -z $satir ]]; then satir=$alan; else satir="$satir"$'\t'"$alan"; fi
     done
-    printf '%s\n' "$satir" >>"$dosya" 2>/dev/null || true
-    local _durum="${ZINCIR_STATE[$dosya]:-}" _sira=0 _onceki=$ZINCIR_GENESIS _hash=""
-    if [[ -n $_durum ]]; then
-        _sira=${_durum%% *}
-        _onceki=${_durum#* }
+    # Zincir önceki durumu dosyadan türetilir (gizli süreç durumu yok):
+    # her olayın ardından bir "# zincir" satırı gelir; son zincir satırı
+    # dosyanın son birkaç satırı içindedir.
+    local _onceki=$ZINCIR_GENESIS _sira=0 _son=""
+    if [[ -r $dosya ]]; then
+        _son=$(tail -n 4 -- "$dosya" 2>/dev/null | LC_ALL=C grep $'^# zincir\t' | tail -n 1) || true
     fi
+    if [[ -n $_son ]]; then
+        IFS=$'\t' read -r _t _sira _onceki _ <<<"$_son"
+        [[ $_sira =~ ^[0-9]+$ ]] || { _sira=0; _onceki=$ZINCIR_GENESIS; }
+    fi
+    printf '%s\n' "$satir" >>"$dosya" 2>/dev/null || true
     _sira=$((_sira + 1))
+    local _hash=""
     if command -v sha256sum >/dev/null 2>&1; then
         _hash=$(printf '%s\t%s' "$_onceki" "$satir" | sha256sum 2>/dev/null | cut -d' ' -f1)
     fi
     if [[ -n $_hash ]]; then
         printf '# zincir\t%s\t%s\t%s\n' "$_sira" "$_hash" "$_onceki" >>"$dosya" 2>/dev/null || true
-        ZINCIR_STATE[$dosya]="$_sira $_hash"
     fi
 }
 
@@ -4380,7 +4385,6 @@ islem_gunlugu_baslat() {
     local dosya=$1 kaynak=$2 baglam=$3
     mkdir -p -- "$(dirname -- "$dosya")" 2>/dev/null || true
     : >"$dosya" 2>/dev/null || true
-    unset 'ZINCIR_STATE[$dosya]' 2>/dev/null || true
     chmod 600 "$dosya" 2>/dev/null || true
     islem_gunlugu_yaz "$dosya" "# islem-gunlugu" "$STATE_SCHEMA_VERSION"
     islem_gunlugu_yaz "$dosya" "# kaynak" "$kaynak"
