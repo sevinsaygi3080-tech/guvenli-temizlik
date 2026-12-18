@@ -243,9 +243,8 @@ loadTrashStatus();
 loadDoctorHealth();
 LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
 // Show the last stored scan at startup; no new measurement runs.
-LastKesif().then((scan) => {
-  if (scan && (scan.spots || []).length > 0) renderScan(scan);
-}).catch(() => { /* son tarama yoksa yer tutucu kalır */ });
+// renderScan keeps the placeholder when the stored scan has no spots.
+LastKesif().then(renderScan).catch(() => { /* son tarama yoksa yer tutucu kalır */ });
 
 function isPlanStepId(id) {
   return PLAN_STEPS.includes(id);

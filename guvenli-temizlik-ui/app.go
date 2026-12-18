@@ -392,7 +392,8 @@ type ScanInfo struct {
 	Spots      []BloatSpot `json:"spots"`
 	TotalBytes int64       `json:"totalBytes"`
 	Output     string      `json:"output"`
-	// At is when the scan was measured (Unix seconds); zero when unknown.
+	// At is when the restored scan was measured (Unix seconds). Zero for
+	// a fresh scan; the caller already knows when it ran.
 	At int64 `json:"at,omitempty"`
 	// PrevSpots/PrevAt are the previous scan from the state cache, so the
 	// UI can show per-spot deltas. Empty/zero on the first scan.
@@ -818,8 +819,8 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 	for i := range cached {
 		cached[i].Trend = nil
 	}
-	at := time.Now().Unix()
 	if record {
+		at := time.Now().Unix()
 		history = append(history, kesifCacheEntry{AtUnix: at, Spots: cached})
 		if len(history) > kesifHistoryMax {
 			history = history[len(history)-kesifHistoryMax:]
@@ -830,7 +831,7 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 		// both sides tell the same story.
 		writeKesifTSV(kesifCacheEntry{AtUnix: at, Spots: cached})
 	}
-	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out, At: at, PrevSpots: prevSpots, PrevAt: prevAt}, nil
+	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out, PrevSpots: prevSpots, PrevAt: prevAt}, nil
 }
 
 // LastKesif returns the most recent stored bloat scan, so the window can show
