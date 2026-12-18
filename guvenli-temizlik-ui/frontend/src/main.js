@@ -1480,7 +1480,13 @@ btnScan.onclick = async () => {
   rememberRetry(() => btnScan.click());
   setBusy(true);
   btnScanCancel.hidden = false;
-  showStatus("Sistem taranıyor... hiçbir dosya silinmez", "running");
+  const started = Date.now();
+  const tick = () => {
+    const sec = Math.max(0, Math.floor((Date.now() - started) / 1000));
+    showStatus(`Sistem taranıyor… ${sec} sn · hiçbir dosya silinmez`, "running");
+  };
+  tick();
+  const scanTimer = setInterval(tick, 1000);
   setOutput("Bekleyin...", 'sistem taraması', false);
 
   try {
@@ -1488,7 +1494,7 @@ btnScan.onclick = async () => {
     setOutput(scan.output, 'sistem taraması');
     renderScan(scan);
     showStatus(
-      `Tarama tamamlandı: ${scan.spots.length} konum, ölçülen toplam ${formatBytes(scan.totalBytes)}. Hiçbir dosya silinmedi.`,
+      `Tarama tamamlandı (${Math.max(0, Math.floor((Date.now() - started) / 1000))} sn): ${scan.spots.length} konum, ölçülen toplam ${formatBytes(scan.totalBytes)}. Hiçbir dosya silinmedi.`,
       "success"
     );
   } catch (err) {
@@ -1499,6 +1505,7 @@ btnScan.onclick = async () => {
       showRunFailure(err, "Sistem taraması yapılamadı (günlüğe bakın).");
     }
   } finally {
+    clearInterval(scanTimer);
     btnScanCancel.hidden = true;
     setBusy(false);
   }
@@ -1696,7 +1703,13 @@ btnInventory.onclick = async () => {
   rememberRetry(() => btnInventory.click());
   setBusy(true);
   btnInventoryCancel.hidden = false;
-  showStatus("Envanter çıkarılıyor... hiçbir dosya silinmez", "running");
+  const started = Date.now();
+  const tick = () => {
+    const sec = Math.max(0, Math.floor((Date.now() - started) / 1000));
+    showStatus(`Envanter çıkarılıyor… ${sec} sn · hiçbir dosya silinmez`, "running");
+  };
+  tick();
+  const invTimer = setInterval(tick, 1000);
   setOutput("Bekleyin...", 'envanter', false);
   try {
     const inv = await ScanInventory();
@@ -1704,7 +1717,7 @@ btnInventory.onclick = async () => {
     renderInventory(inv);
     renderRemembered(rememberedFromInfo(inv));
     showStatus(
-      `Envanter tamamlandı: ${inv.trackedFiles || 0} izlenen dosya, diskte ${formatBytes(inv.totalDiskBytes)}.` +
+      `Envanter tamamlandı (${Math.max(0, Math.floor((Date.now() - started) / 1000))} sn): ${inv.trackedFiles || 0} izlenen dosya, diskte ${formatBytes(inv.totalDiskBytes)}.` +
       (inv.complete ? '' : ' Tarama kısmi (süre aşımı); toplamlar eksik olabilir.'),
       "success"
     );
@@ -1716,6 +1729,7 @@ btnInventory.onclick = async () => {
       showRunFailure(err, "Envanter çıkarılamadı (günlüğe bakın).");
     }
   } finally {
+    clearInterval(invTimer);
     btnInventoryCancel.hidden = true;
     setBusy(false);
   }
