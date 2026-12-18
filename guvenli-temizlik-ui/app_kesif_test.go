@@ -204,3 +204,164 @@ exit 0
 		t.Fatalf("kullanıcı taraması geçmişi kaydetmeli (hata: %v)", err)
 	}
 }
+
+func TestReadKesifTSVMissing(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if got := readKesifTSV(); got.AtUnix != 0 || len(got.Spots) != 0 {
+		t.Fatalf("yokken TSV boş olmalı, gelen: %+v", got)
+	}
+}
+
+func TestLoadKesifHistoryMergesTimerTSV(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	// Timer wrote a snapshot; UI has no JSON history yet.
+	tsvDir := filepath.Join(base, "guvenli-temizlik")
+	if err := os.MkdirAll(tsvDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tsv := "# guvenli-temizlik kesif-tsv v1\n#at\t1700000100\n/var/log\t4096\tok\n/home/u/.cache\t0\teski\n"
+	if err := os.WriteFile(filepath.Join(tsvDir, "kesif-son.tsv"), []byte(tsv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := loadKesifHistory()
+	if len(got) != 1 || got[0].AtUnix != 1700000100 {
+		t.Fatalf("timer TSV geçmişe katılmalı: %+v", got)
+	}
+	if len(got[0].Spots) != 2 || got[0].Spots[0].Path != "/var/log" || got[0].Spots[0].Status != "ok" {
+		t.Fatalf("TSV noktaları yanlış: %+v", got[0].Spots)
+	}
+	if got[0].Spots[1].Path != "/home/u/.cache" || got[0].Spots[1].Status != "eski" {
+		t.Fatalf("eski satır korunmalı: %+v", got[0].Spots[1])
+	}
+}
+
+func TestLoadKesifHistoryPrefersNewerTimerTSV(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	// UI JSON has an older scan.
+	saveKesifHistory([]kesifCacheEntry{{AtUnix: 100, Spots: []BloatSpot{{Path: "/var/log", Bytes: 10, Status: "ok"}}}})
+	// Timer TSV is newer (ran after the UI scan).
+	tsvDir := filepath.Join(base, "guvenli-temizlik")
+	if err := os.MkdirAll(tsvDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tsv := "# guvenli-temizlik kesif-tsv v1\n#at\t200\n/var/log\t20\tok\n"
+	if err := os.WriteFile(filepath.Join(tsvDir, "kesif-son.tsv"), []byte(tsv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := loadKesifHistory()
+	if len(got) != 2 || got[0].AtUnix != 100 || got[1].AtUnix != 200 {
+		t.Fatalf("yeni timer TSV sona eklenmeli: %+v", got)
+	}
+	if got[1].Spots[0].Bytes != 20 {
+		t.Fatalf("timer değeri yanlış: %+v", got[1].Spots)
+	}
+}
+
+func TestLoadKesifHistorySkipsOlderTimerTSV(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	saveKesifHistory([]kesifCacheEntry{{AtUnix: 200, Spots: []BloatSpot{{Path: "/var/log", Bytes: 20, Status: "ok"}}}})
+	tsvDir := filepath.Join(base, "guvenli-temizlik")
+	if err := os.MkdirAll(tsvDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tsv := "# guvenli-temizlik kesif-tsv v1\n#at\t100\n/var/log\t10\tok\n"
+	if err := os.WriteFile(filepath.Join(tsvDir, "kesif-son.tsv"), []byte(tsv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := loadKesifHistory()
+	if len(got) != 1 || got[0].AtUnix != 200 {
+		t.Fatalf("eski timer TSV geçmişi bozmasın: %+v", got)
+	}
+}
+
+func TestWriteKesifTSVCarriesForwardUnmeasured(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	tsvDir := filepath.Join(base, "guvenli-temizlik")
+	if err := os.MkdirAll(tsvDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Previous timer snapshot knew /var/log and /var/lib/docker.
+	prev := "# guvenli-temizlik kesif-tsv v1\n#at\t100\n/var/log\t1000\tok\n/var/lib/docker\t5000\tok\n"
+	if err := os.WriteFile(filepath.Join(tsvDir, "kesif-son.tsv"), []byte(prev), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// UI scan measured /var/log but not /var/lib/docker.
+	writeKesifTSV(kesifCacheEntry{AtUnix: 200, Spots: []BloatSpot{{Path: "/var/log", Bytes: 1200, Status: "ok"}}})
+	data, err := os.ReadFile(filepath.Join(tsvDir, "kesif-son.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(data)
+	if !strings.Contains(out, "#at\t200\n") {
+		t.Fatalf("yeni at yazılmalı: %q", out)
+	}
+	if !strings.Contains(out, "/var/log\t1200\tok\n") {
+		t.Fatalf("ölçülen satır yazılmalı: %q", out)
+	}
+	if !strings.Contains(out, "/var/lib/docker\t5000\teski\n") {
+		t.Fatalf("ölçülemeyen satır eski olarak taşınmalı: %q", out)
+	}
+}
+
+func TestScanBloatWritesTimerTSV(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	stub := filepath.Join(base, "stub.sh")
+	script := `#!/bin/sh
+prev=""
+for arg in "$@"; do
+    if [ "$prev" = "--json" ]; then
+        printf '{"total_bytes": 10, "spots": [{"path": "/var/log", "label": "l", "hint": "", "step": "", "bytes": 10, "status": "ok", "note": ""}]}' > "$arg"
+    fi
+    prev=$arg
+done
+exit 0
+`
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{scriptPath: stub}
+	if _, err := app.ScanBloat(); err != nil {
+		t.Fatalf("tarama hata verdi: %v", err)
+	}
+	tsvPath := filepath.Join(base, "guvenli-temizlik", "kesif-son.tsv")
+	data, err := os.ReadFile(tsvPath)
+	if err != nil {
+		t.Fatalf("UI taraması timer TSV'sini de yazmalı: %v", err)
+	}
+	out := string(data)
+	if !strings.Contains(out, "# guvenli-temizlik kesif-tsv v1\n") || !strings.Contains(out, "/var/log\t10\tok\n") {
+		t.Fatalf("TSV içeriği yanlış: %q", out)
+	}
+}
+
+func TestScanBloatNoHistoryDoesNotWriteTimerTSV(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	stub := filepath.Join(base, "stub.sh")
+	script := `#!/bin/sh
+prev=""
+for arg in "$@"; do
+    if [ "$prev" = "--json" ]; then
+        printf '{"total_bytes": 10, "spots": [{"path": "/var/log", "label": "l", "hint": "", "step": "", "bytes": 10, "status": "ok", "note": ""}]}' > "$arg"
+    fi
+    prev=$arg
+done
+exit 0
+`
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{scriptPath: stub}
+	if _, err := app.ScanBloatNoHistory(); err != nil {
+		t.Fatalf("tazeleme taraması hata verdi: %v", err)
+	}
+	tsvPath := filepath.Join(base, "guvenli-temizlik", "kesif-son.tsv")
+	if _, err := os.Stat(tsvPath); !os.IsNotExist(err) {
+		t.Fatalf("tazeleme taraması timer TSV'sini yazmamalı (hata: %v)", err)
+	}
+}

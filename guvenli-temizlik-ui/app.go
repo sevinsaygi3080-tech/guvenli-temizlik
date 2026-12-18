@@ -772,11 +772,16 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 		cached[i].Trend = nil
 	}
 	if record {
-		history = append(history, kesifCacheEntry{AtUnix: time.Now().Unix(), Spots: cached})
+		at := time.Now().Unix()
+		history = append(history, kesifCacheEntry{AtUnix: at, Spots: cached})
 		if len(history) > kesifHistoryMax {
 			history = history[len(history)-kesifHistoryMax:]
 		}
 		saveKesifHistory(history)
+		// Mirror into the timer's TSV: --kesif-zamanla then compares
+		// against this scan instead of an older timer-only baseline, so
+		// both sides tell the same story.
+		writeKesifTSV(kesifCacheEntry{AtUnix: at, Spots: cached})
 	}
 	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out, PrevSpots: prevSpots, PrevAt: prevAt}, nil
 }
@@ -867,21 +872,23 @@ func kesifTrend(history []kesifCacheEntry, current BloatSpot) []int64 {
 func loadKesifHistory() []kesifCacheEntry {
 	dir, err := planDir()
 	if err != nil {
-		return nil
+		return mergeKesifTimerSnapshot(nil)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, kesifCacheFile))
 	if err != nil {
-		return nil
+		return mergeKesifTimerSnapshot(nil)
 	}
+	var history []kesifCacheEntry
 	var v2 kesifCacheV2
 	if err := json.Unmarshal(data, &v2); err == nil && v2.Version == 2 && len(v2.Scans) > 0 {
-		return v2.Scans
+		history = v2.Scans
+	} else {
+		var v1 kesifCacheEntry
+		if err := json.Unmarshal(data, &v1); err == nil && v1.AtUnix > 0 {
+			history = []kesifCacheEntry{v1}
+		}
 	}
-	var v1 kesifCacheEntry
-	if err := json.Unmarshal(data, &v1); err != nil || v1.AtUnix <= 0 {
-		return nil
-	}
-	return []kesifCacheEntry{v1}
+	return mergeKesifTimerSnapshot(history)
 }
 
 func saveKesifHistory(history []kesifCacheEntry) {
@@ -902,6 +909,148 @@ func saveKesifHistory(history []kesifCacheEntry) {
 		return
 	}
 	_ = os.Rename(tmp, filepath.Join(dir, kesifCacheFile))
+}
+
+// scriptStateDir is the script's own state directory. The timer
+// (--kesif-zamanla) writes its last scan there as kesif-son.tsv; the UI
+// keeps its 12-scan trend history separately under planDir(). The two are
+// bridged so a scan made by either side is visible to the other.
+func scriptStateDir() (string, error) {
+	base, err := xdgDir("XDG_STATE_HOME", ".local", "state")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "guvenli-temizlik"), nil
+}
+
+func kesifTSVPath() (string, error) {
+	dir, err := scriptStateDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "kesif-son.tsv"), nil
+}
+
+// readKesifTSV parses the timer's last-scan snapshot. It returns a zero
+// entry when the file is missing or unreadable. The "eski" status marks a
+// value carried forward from an earlier scan (not measured this run); it is
+// kept as a spot so the UI knows the timer still tracks that path, but it
+// does not count as a fresh measurement for trends.
+func readKesifTSV() kesifCacheEntry {
+	path, err := kesifTSVPath()
+	if err != nil {
+		return kesifCacheEntry{}
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return kesifCacheEntry{}
+	}
+	defer f.Close()
+	var entry kesifCacheEntry
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.HasPrefix(line, "#at\t") {
+			if v, err := strconv.ParseInt(strings.TrimPrefix(line, "#at\t"), 10, 64); err == nil {
+				entry.AtUnix = v
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "#") || line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		bytes, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil {
+			continue
+		}
+		entry.Spots = append(entry.Spots, BloatSpot{Path: parts[0], Bytes: bytes, Status: parts[2]})
+	}
+	if err := sc.Err(); err != nil || entry.AtUnix <= 0 || len(entry.Spots) == 0 {
+		return kesifCacheEntry{}
+	}
+	return entry
+}
+
+// mergeKesifTimerSnapshot folds the timer's last TSV snapshot into the UI
+// history when it is newer than the latest entry (a timer run happened after
+// the last UI scan). Equal timestamps are treated as the same scan to avoid
+// double-counting when the UI itself just wrote the TSV.
+func mergeKesifTimerSnapshot(history []kesifCacheEntry) []kesifCacheEntry {
+	snap := readKesifTSV()
+	if snap.AtUnix <= 0 || len(snap.Spots) == 0 {
+		return history
+	}
+	latest := int64(0)
+	for _, e := range history {
+		if e.AtUnix > latest {
+			latest = e.AtUnix
+		}
+		if e.AtUnix == snap.AtUnix {
+			return history
+		}
+	}
+	if snap.AtUnix < latest {
+		// Older than what we already have: keep history as the richer source.
+		return history
+	}
+	history = append(history, snap)
+	if len(history) > kesifHistoryMax {
+		history = history[len(history)-kesifHistoryMax:]
+	}
+	return history
+}
+
+// writeKesifTSV mirrors a UI scan into the timer's TSV so --kesif-zamanla
+// compares against the latest measurement regardless of which side produced
+// it. Unmeasured spots that existed in the previous TSV are carried forward
+// as "eski" (same rule as kesif_snapshot_isle) so a partial UI scan does not
+// erase the timer's baseline.
+func writeKesifTSV(entry kesifCacheEntry) {
+	path, err := kesifTSVPath()
+	if err != nil {
+		return
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	prev := readKesifTSV()
+	measured := map[string]struct{}{}
+	for _, s := range entry.Spots {
+		if s.Path != "" {
+			measured[s.Path] = struct{}{}
+		}
+	}
+	var carried []BloatSpot
+	for _, s := range prev.Spots {
+		if _, ok := measured[s.Path]; ok {
+			continue
+		}
+		if s.Status == "ok" || s.Status == "partial" || s.Status == "eski" {
+			carried = append(carried, BloatSpot{Path: s.Path, Bytes: s.Bytes, Status: "eski"})
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# guvenli-temizlik kesif-tsv v1\n")
+	fmt.Fprintf(&b, "#at\t%d\n", entry.AtUnix)
+	for _, s := range entry.Spots {
+		if s.Path == "" {
+			continue
+		}
+		fmt.Fprintf(&b, "%s\t%d\t%s\n", s.Path, s.Bytes, s.Status)
+	}
+	for _, s := range carried {
+		fmt.Fprintf(&b, "%s\t%d\t%s\n", s.Path, s.Bytes, s.Status)
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, path)
 }
 
 // OpenFolder opens a directory (or the parent directory of a file) in the
