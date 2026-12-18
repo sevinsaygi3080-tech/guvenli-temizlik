@@ -1491,10 +1491,11 @@ btnScan.onclick = async () => {
 
   try {
     const scan = await ScanBloat();
+    const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
     setOutput(scan.output, 'sistem taraması');
     renderScan(scan);
     showStatus(
-      `Tarama tamamlandı (${Math.max(0, Math.floor((Date.now() - started) / 1000))} sn): ${scan.spots.length} konum, ölçülen toplam ${formatBytes(scan.totalBytes)}. Hiçbir dosya silinmedi.`,
+      `Tarama tamamlandı (${elapsed} sn): ${scan.spots.length} konum, ölçülen toplam ${formatBytes(scan.totalBytes)}. Hiçbir dosya silinmedi.`,
       "success"
     );
   } catch (err) {
@@ -1713,11 +1714,12 @@ btnInventory.onclick = async () => {
   setOutput("Bekleyin...", 'envanter', false);
   try {
     const inv = await ScanInventory();
+    const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
     setOutput(inv.output, 'envanter');
     renderInventory(inv);
     renderRemembered(rememberedFromInfo(inv));
     showStatus(
-      `Envanter tamamlandı (${Math.max(0, Math.floor((Date.now() - started) / 1000))} sn): ${inv.trackedFiles || 0} izlenen dosya, diskte ${formatBytes(inv.totalDiskBytes)}.` +
+      `Envanter tamamlandı (${elapsed} sn): ${inv.trackedFiles || 0} izlenen dosya, diskte ${formatBytes(inv.totalDiskBytes)}.` +
       (inv.complete ? '' : ' Tarama kısmi (süre aşımı); toplamlar eksik olabilir.'),
       "success"
     );
