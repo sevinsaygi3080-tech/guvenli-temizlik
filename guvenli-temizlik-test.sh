@@ -1990,7 +1990,7 @@ while True:
         break
     line = line.rstrip("\n")
     lines.append(line)
-    if line.startswith("KESIF_PROGRESS ") and proc.poll() is None:
+    if re.match(r"^KESIF_PROGRESS \d+/", line) and proc.poll() is None:
         seen_while_running = True
 rc = proc.wait()
 assert rc == 0, (rc, lines[-5:])
@@ -2002,9 +2002,11 @@ for line in lines:
         nums.append(int(m.group(1)))
         total = int(m.group(2))
 assert total and sorted(nums) == list(range(1, total + 1)), (total, nums)
-assert any(line.startswith("KESIF_PROGRESS ek tarama:") for line in lines), lines
+phase = [i for i, line in enumerate(lines) if line.startswith("KESIF_PROGRESS ek tarama:")]
+assert len(phase) == 1, lines
+numbered = [i for i, line in enumerate(lines) if re.match(r"^KESIF_PROGRESS \d+/", line)]
 first_table = next(i for i, line in enumerate(lines) if line.startswith("BOYUT"))
-assert all(i < first_table for i, line in enumerate(lines) if line.startswith("KESIF_PROGRESS ")), lines
+assert max(numbered) < phase[0] < first_table, lines
 assert "KESIF_PROGRESS" not in open(plain_out, encoding="utf-8").read(), "UI dışı çalıştırmada ilerleme satırı çıktı"
 PY
 echo "PASS: --kesif UI ilerlemesi ölçüm sırasında akar, 1..N tekil ve ek tarama aşaması ayrı bildirilir" >&2

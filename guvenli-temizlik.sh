@@ -5684,14 +5684,15 @@ kesif_report() {
                 # yazılır. Sayı noclobber dosyasıyla atomik alınır; birden çok iş
                 # aynı anda bitse de sıra numaraları 1..N tekil kalır.
                 if [[ ${GUVENLI_TEMIZLIK_UI:-0} == 1 ]]; then
-                    _kesif_done=0
-                    while (( _kesif_done < ${#KESIF_SPOTS[@]} )); do
-                        _kesif_done=$((_kesif_done + 1))
-                        if ( set -o noclobber; : > "$spot_tmpdir/done.$_kesif_done" ) 2>/dev/null; then
+                    _kesif_done=""
+                    for ((_i = 1; _i <= ${#KESIF_SPOTS[@]}; _i++)); do
+                        if ( set -o noclobber; : > "$spot_tmpdir/done.$_i" ) 2>/dev/null; then
+                            _kesif_done=$_i
                             break
                         fi
                     done
-                    printf 'KESIF_PROGRESS %s/%s %s\n' "$_kesif_done" "${#KESIF_SPOTS[@]}" "$_sp" >&2
+                    # Yer bulunamazsa (olağanüstü durum) yanlış sayı yazma.
+                    [[ -n $_kesif_done ]] && printf 'KESIF_PROGRESS %s/%s %s\n' "$_kesif_done" "${#KESIF_SPOTS[@]}" "$_sp" >&2
                 fi
             ) &
             spot_idx=$((spot_idx + 1)); _bg=$((_bg + 1))
