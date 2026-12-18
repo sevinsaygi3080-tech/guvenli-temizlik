@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.62"
+SCRIPT_VERSION="1.0.63"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
 # keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN) ve işlem günlüğü
@@ -406,6 +406,9 @@ usage() {
         echo "  --dry-run         hiçbir şey silinmez, onay sorulmaz; tahmini kazanç raporlanır"
         echo "  --kesif           bilinen konumları ve bunların dışında kalan büyük dizinleri ölçer, sıralar; hiçbir şey silmez"
         echo "  --kesif-zamanla   keşif ölçümünü durum dosyasına yazar ve önceki ölçümden eşik üstü büyümeleri bildirir (zamanlayıcı için)"
+        echo "  --kesif notları:  her nokta KESIF_SPOT_TIMEOUT ile sınırlıdır (varsayılan 180 sn); /var/lib gibi kök alanları"
+        echo "                    kullanıcı du'suna kapalıysa parolasız sudo varsa aynı ölçüm sudo ile yinelenir (GUVENLI_TEMIZLIK_KESIF_SUDO=0 kapatır);"
+        echo "                    bir koşuda ölçülemeyen konumun son bilinen değeri korunur (eski durumu)"
         echo "  --paketler        elle ya da harici kaynaktan yüklenmiş paket/uygulamaları listeler; hiçbir şey silmez"
         echo "  --paket-kaldir -- PAKET...  seçili apt paketlerini kaldırır (yalnızca arayüzden; --simulasyon ile deneme çalışır)"
         echo "  --uygulama-kaldir TÜR -- UYGULAMA...  seçili snap/flatpak uygulamalarını kaldırır (yalnızca arayüzden; --simulasyon ile deneme çalışır)"
@@ -5600,12 +5603,29 @@ kesif_snapshot_isle() {
         echo "Zamanlanmış keşif: ölçülen konum yok; önceki görüntü korundu." >&2
         return 1
     fi
+    # Bu koşuda ölçülemeyen konumların son bilinen değerleri korunur (eski):
+    # aksi hâlde tek kötü koşu kıyas tabanını siler, sonraki iyi koşu sıfırdan
+    # kıyas yapar ve aradaki büyük sıçrama uyarısız geçerdi. Korunan satır
+    # "eski" durumuyla yazılır; yeniden ölçülünce normal satıra döner.
+    local -A olculen=()
+    local -a tasiyan=()
+    local tasi_sayi=0
+    for satir in "$@"; do
+        IFS=$'\t' read -r yol bayt durum <<<"$satir"
+        olculen["$yol"]=1
+    done
+    for yol in "${!onceki_map[@]}"; do
+        [[ -n ${olculen["$yol"]:-} ]] && continue
+        tasiyan+=("$(printf '%s\t%s\teski' "$yol" "${onceki_map[$yol]}")")
+        tasi_sayi=$((tasi_sayi + 1))
+    done
     mkdir -p -- "$durum_dizini" || return 1
     gecici="${dosya}.tmp.$$"
     if ! {
         printf '# guvenli-temizlik kesif-tsv v%s\n' "$STATE_SCHEMA_VERSION"
         printf '#at\t%s\n' "$(date +%s)"
         printf '%s\n' "$@"
+        if (( ${#tasiyan[@]} > 0 )); then printf '%s\n' "${tasiyan[@]}"; fi
     } > "$gecici"; then
         echo "Keşif görüntüsü yazılamadı: $dosya" >&2
         rm -f -- "$gecici"
@@ -5617,6 +5637,9 @@ kesif_snapshot_isle() {
         return 1
     fi
     echo "Zamanlanmış keşif görüntüsü yazıldı: $dosya"
+    if (( tasi_sayi > 0 )); then
+        echo "Zamanlanmış keşif: $tasi_sayi konum bu koşuda ölçülemedi; son bilinen değeri korundu (eski)."
+    fi
     prune_state_budget
     report_state_prune
     if (( ${#uyarilar[@]} > 0 )); then
@@ -5706,7 +5729,7 @@ kesif_report() {
     while IFS=$'\t' read -r extra_bytes extra_path; do
         [[ -z ${extra_path:-} ]] && continue
         total=$((total + extra_bytes))
-        measured+=("$(printf '%020d%s%s%s%s%s%s%s%s%s%s%s%s' "$extra_bytes" "$sep" "$extra_path" "$sep" "Listede olmayan büyük dizin" "$sep" "listede yok; silmeden önce içeriğe bak" "$sep" "" "$sep" "ok" "$sep" "-")")
+        measured+=("$(printf '%020d%s%s%s%s%s%s%s%s%s%s%s%s' "$extra_bytes" "$sep" "$extra_path" "$sep" "Listede olmayan büyük dizin" "$sep" "listede yok; elle temizlenir — silmeden önce içeriğe bak" "$sep" "" "$sep" "ok" "$sep" "-")")
     done < <(kesif_extra_dirs "$extra_durum_dosyasi" | LC_ALL=C sort -t$'\t' -k1,1rn -k2,2 | awk -v sinir="$KESIF_EXTRA_LIMIT" 'NR <= sinir')
     if [[ -n $extra_durum_dosyasi ]]; then
         extra_durum=$(cat -- "$extra_durum_dosyasi" 2>/dev/null || true)

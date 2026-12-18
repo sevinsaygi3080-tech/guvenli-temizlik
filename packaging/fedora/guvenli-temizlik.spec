@@ -1,7 +1,7 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.62" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.63" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
@@ -135,6 +135,12 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc release-signing.pub
 
 %changelog
+* Fri Dec 18 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.63-1
+- Keşif görüntüsü: bir koşuda ölçülemeyen konumun son bilinen değeri
+  "eski" durumuyla korunur; kıyas tabanı tek kötü koşuda silinmez,
+  büyük sıçramalar uyarısız kalmaz. --help ve man sayfası --kesif
+  zaman aşımı/sudo/ek notlarıyla genişletildi; listede olmayan dizin
+  ipucu "elle temizlenir"i açıkça söylüyor.
 * Fri Dec 18 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.62-1
 - Keşif sağlamlaştırması: asılı journalctl/Docker ve sudo du çağrıları
   nokta zaman aşımına bağlandı; kısmi sudo ölçümü artık "ok" değil

@@ -46,12 +46,18 @@ toplamları, yaş, önceki görüntüye göre büyüme). Hiçbir dosya silinmez.
 .B \-\-kesif
 Salt okunur sistem şişmesi taraması: bilinen noktaları (du, journalctl,
 docker system df) ve listede olmayan eşik üstü dizinleri ölçüp sıralar.
-Durumlar ok/partial/denied/error/missing; ayrıntı README'dedir.
+Durumlar ok/partial/denied/error/missing; ayrıntı README'dedir. Her nokta
+KESIF_SPOT_TIMEOUT (varsayılan 180 sn) ile sınırlıdır; asılı bir
+journalctl/daemon taramayı bloklamaz. /var/lib gibi kök alanları kullanıcı
+du'suna kapalıysa parolasız sudo varsa aynı ölçüm sudo ile yinelenir ve
+raporda işaretlenir; GUVENLI_TEMIZLIK_KESIF_SUDO=0 bunu kapatır.
 .TP
 .B \-\-kesif\-zamanla
 Keşif ölçümünü durum dosyasına (kesif\-son.tsv) yazar; önceki görüntüden
 KESIF_ALERT_BYTES (varsayılan 2 GiB) ve KESIF_ALERT_PCT (varsayılan %50)
-eşiğini aşan büyümeleri raporlayıp bildirir. Eşikler yapılandırma
+eşiğini aşan büyümeleri raporlayıp bildirir. Bir koşuda ölçülemeyen
+konumun son bilinen değeri "eski" durumuyla korunur; yeniden ölçüldüğünde
+kıyas bu tabana yapılır. Eşikler yapılandırma
 dosyasından (guvenli-temizlik.conf) ya da ortam değişkeninden gelir
 (öncelik: ortam > yapılandırma > varsayılan); \-\-ayarlar ekranının
 8. seçeneği ya da arayüzün Sistem sekmesi bunları yapılandırmaya yazar.

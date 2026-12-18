@@ -3882,6 +3882,41 @@ if grep -Fq "BÜYÜME UYARISI" "$KESIF_ZMN_OUT.2"; then
 fi
 echo "PASS: --kesif-zamanla görüntü + büyüme uyarısı + bildirim" >&2
 
+# Ölçülemeyen konumun son bilinen değeri korunmalı (eski): tek kötü koşu
+# kıyas tabanını silerse, sonraki iyi koşu sıfırdan kıyas yapar ve aradaki
+# büyük sıçrama uyarısız geçerdi. Üç koşuluk senaryo: ölçüm → ölçülemedi
+# (görüntüde eski satırı kalmalı) → sıçramayla geri dönüş (uyarı yine
+# atılmalı, kıyas korunan tabana karşı yapılıyor).
+KESIF_TASI_STATE="$TEST_HOME/.local/state-kesif-tasi/guvenli-temizlik"
+mkdir -p "$KESIF_TASI_STATE"
+KESIF_TASI_SNAP="$KESIF_TASI_STATE/kesif-son.tsv"
+printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t4000000\tok\n' "$TEST_HOME/.cache" > "$KESIF_TASI_SNAP"
+# Koşu 2: .cache ölçülemez (du stub'ı hatayla düşer) ama .npm ölçülür;
+# görüntüde .cache satırı son bilinen değerle 'eski' olarak kalmalı.
+KESIF_TASI_BIN="$TEST_HOME/kesif-tasi-bin"
+mkdir -p "$KESIF_TASI_BIN"
+sed 's|case $path in|case $path in\n    "$HOME/.cache") echo "du: cannot read directory: Permission denied" >\&2; exit 1 ;;|' \
+    "$KESIF_BIN/du" > "$KESIF_TASI_BIN/du"
+chmod +x "$KESIF_TASI_BIN/du"
+KESIF_NOTIFY_LOG="$KESIF_NOTIFY_LOG" PATH="$KESIF_TASI_BIN:$KESIF_ZMN_BIN:$PATH" KESIF_ALERT_BYTES=1 KESIF_ALERT_PCT=1 \
+    env XDG_STATE_HOME="$TEST_HOME/.local/state-kesif-tasi" \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif-zamanla >"$TEST_HOME/kesif-tasi.out" 2>&1 || {
+    echo "FAIL: --kesif-zamanla (ölçülemeyen koşu) başarısız oldu" >&2; exit 1; }
+require_text "$TEST_HOME/kesif-tasi.out" "son bilinen değeri korundu (eski)" || exit 1
+grep -Eq "^$TEST_HOME/.cache${KESIF_TAB}4000000${KESIF_TAB}eski$" "$KESIF_TASI_SNAP" || {
+    echo "FAIL: ölçülemeyen konumun son bilinen değeri korunmadı" >&2; exit 1; }
+# Koşu 3: .cache 600 MB'a sıçradı (korunan taban 4 MB, eşikler 1 bayt/%1):
+# kıyas korunan tabana karşı yapılmalı, uyarı yine basılmalı.
+KESIF_NOTIFY_LOG="$KESIF_NOTIFY_LOG" PATH="$KESIF_ZMN_BIN:$KESIF_BIN:$PATH" KESIF_ALERT_BYTES=1 KESIF_ALERT_PCT=1 \
+    env XDG_STATE_HOME="$TEST_HOME/.local/state-kesif-tasi" \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif-zamanla >"$TEST_HOME/kesif-tasi.out.3" 2>&1 || {
+    echo "FAIL: --kesif-zamanla (geri dönüş koşusu) başarısız oldu" >&2; exit 1; }
+require_text "$TEST_HOME/kesif-tasi.out.3" "BÜYÜME UYARISI" || exit 1
+require_text "$TEST_HOME/kesif-tasi.out.3" "$TEST_HOME/.cache" || exit 1
+grep -Eq "^$TEST_HOME/.cache${KESIF_TAB}[0-9]+${KESIF_TAB}partial$" "$KESIF_TASI_SNAP" || {
+    echo "FAIL: yeniden ölçülen konum normal satıra dönmedi" >&2; exit 1; }
+echo "PASS: --kesif-zamanla ölçülemeyen konumun son bilinen değerini korur ve kıyası sürdürür" >&2
+
 # --- Keşif eşikleri yapılandırmada: conf < ortam önceliği + ayarlar menüsü --
 KESIF_AYAR_CONF=$(mktemp -d)
 printf 'KESIF_ALERT_BYTES=1\nKESIF_ALERT_PCT=0\n' > "$KESIF_AYAR_CONF/guvenli-temizlik.conf"
