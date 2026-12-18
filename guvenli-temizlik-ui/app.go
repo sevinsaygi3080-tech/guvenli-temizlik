@@ -398,7 +398,7 @@ type ScanInfo struct {
 	// ExtraScanPartial is true when the extra directory scan hit a timeout
 	// or read error, so large directories outside the fixed list may be
 	// missing from Spots.
-	ExtraScanPartial bool `json:"extraScanPartial"`
+	ExtraScanPartial bool `json:"extraScanPartial,omitempty"`
 	// PrevSpots/PrevAt are the previous scan from the state cache, so the
 	// UI can show per-spot deltas. Empty/zero on the first scan.
 	PrevSpots []BloatSpot `json:"prevSpots"`

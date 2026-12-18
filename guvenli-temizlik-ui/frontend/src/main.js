@@ -1036,7 +1036,6 @@ function renderScan(scan) {
     <div class="result-head">
       <h3>🔍 Sistem taraması</h3><span class="when">${atNote}ölçüm silmez; "Temizle" önce dry-run gösterir${prevNote}</span>
       <div class="stat-chips">
-        ${scan.extraScanPartial ? '<span class="stat warn">Ek tarama tamamlanamadı</span>' : ''}
         ${growers.length > 0 ? `<span class="stat warn">${growers.length} büyüyen</span>` : ''}
         <span class="stat"><b>${spots.length}</b> konum</span>
         <span class="stat"><b>${formatBytes(scan.totalBytes)}</b></span>
