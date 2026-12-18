@@ -89,26 +89,56 @@ document.querySelector('#app').innerHTML = `
     </div>
 
     <div class="content-scroll" id="panel-tarama" hidden>
-      <section>
-        <div class="step-title">
-          <h2>Sistem profili</h2>
-          <span class="note">çalışan sistemin kimliği — anlık ölçüm, hiçbir şeyi değiştirmez</span>
-        </div>
-        <div id="profile-card"><div class="result-empty">Sistem profili yükleniyor…</div></div>
-        <div id="scheduled-tasks-card"><div class="result-empty">Zamanlanmış görevler yükleniyor…</div></div>
-        <div id="kesif-ayar-card"><div class="result-empty">Keşif eşikleri yükleniyor…</div></div>
-        <div id="trash-card"><div class="result-empty">Çöp kutusu durumu yükleniyor…</div></div>
-        <div id="health-card"><div class="result-empty">Sağlık denetimi yükleniyor…</div></div>
-      </section>
-      <section>
-        <div class="step-title">
-          <h2>Harici uygulamalar</h2>
-          <span class="note">elle ya da harici kaynaktan yüklenenler — seçimle kaldırmaya hazır tutulur</span>
-        </div>
-        <div id="packages-card"><div class="result-empty">Paketler taranıyor…</div></div>
-      </section>
-      <div id="results-tarama">
-        <div class="result-empty">Henüz tarama sonucu yok. Aşağıdan Sistem Tara düğmesiyle ölçüm yapın.</div>
+      <nav class="subtabbar" id="tarama-subtabs" aria-label="Tarama alt bölümleri">
+        <button class="tarama-subtab active" data-subtab="kesif" type="button">Keşif</button>
+        <button class="tarama-subtab" data-subtab="uygulamalar" type="button">Uygulamalar</button>
+        <button class="tarama-subtab" data-subtab="sistem" type="button">Sistem</button>
+        <button class="tarama-subtab" data-subtab="ayarlar" type="button">Ayarlar</button>
+      </nav>
+
+      <div class="subpanel" id="subpanel-kesif">
+        <section class="section-compact">
+          <div class="step-title">
+            <h2>Sistem keşfi</h2>
+            <span class="note">büyüyen kaynaklar önce gösterilir; “Temizle” önce dry-run yapar</span>
+          </div>
+          <div id="results-tarama">
+            <div class="result-empty">Henüz tarama sonucu yok. Aşağıdan Sistem Tara düğmesiyle ölçüm yapın.</div>
+          </div>
+        </section>
+      </div>
+
+      <div class="subpanel" id="subpanel-uygulamalar" hidden>
+        <section class="section-compact">
+          <div class="step-title">
+            <h2>Harici uygulamalar</h2>
+            <span class="note">elle ya da harici kaynaktan yüklenenler — seçimle kaldırmaya hazır tutulur</span>
+          </div>
+          <div id="packages-card"><div class="result-empty">Paketler taranıyor…</div></div>
+        </section>
+      </div>
+
+      <div class="subpanel" id="subpanel-sistem" hidden>
+        <section class="section-compact">
+          <div class="step-title">
+            <h2>Sistem profili ve sağlık</h2>
+            <span class="note">anlık ölçüm, hiçbir şeyi değiştirmez</span>
+          </div>
+          <div id="profile-card"><div class="result-empty">Sistem profili yükleniyor…</div></div>
+          <div id="health-card"><div class="result-empty">Sağlık denetimi yükleniyor…</div></div>
+          <div id="scheduled-tasks-card"><div class="result-empty">Zamanlanmış görevler yükleniyor…</div></div>
+        </section>
+      </div>
+
+      <div class="subpanel" id="subpanel-ayarlar" hidden>
+        <section class="section-compact">
+          <div class="step-title">
+            <h2>Ayarlar ve çöp</h2>
+            <span class="note">eşikler yapılandırmaya yazılır; çöp kutusu ayrı yönetilir</span>
+          </div>
+          <div id="kesif-ayar-card"><div class="result-empty">Keşif eşikleri yükleniyor…</div></div>
+          <div id="trash-card"><div class="result-empty">Çöp kutusu durumu yükleniyor…</div></div>
+        </section>
       </div>
     </div>
 
@@ -535,6 +565,36 @@ function activateTab(name) {
     document.getElementById('panel-' + n).hidden = n !== name;
   }
 }
+
+const TARAMA_SUBTABS = ['kesif', 'uygulamalar', 'sistem', 'ayarlar'];
+function activateTaramaSubtab(name) {
+  const target = TARAMA_SUBTABS.includes(name) ? name : 'kesif';
+  document.querySelectorAll('.tarama-subtab').forEach((btn) => {
+    const on = btn.dataset.subtab === target;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    btn.tabIndex = on ? 0 : -1;
+  });
+  for (const n of TARAMA_SUBTABS) {
+    const p = document.getElementById('subpanel-' + n);
+    if (p) p.hidden = n !== target;
+  }
+}
+document.getElementById('tarama-subtabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.tarama-subtab');
+  if (btn?.dataset.subtab) activateTaramaSubtab(btn.dataset.subtab);
+});
+document.getElementById('tarama-subtabs')?.addEventListener('keydown', (e) => {
+  const btn = e.target.closest('.tarama-subtab');
+  if (!btn) return;
+  const keys = {ArrowRight: 1, ArrowLeft: -1};
+  if (!(e.key in keys)) return;
+  e.preventDefault();
+  const idx = TARAMA_SUBTABS.indexOf(btn.dataset.subtab);
+  const next = TARAMA_SUBTABS[(idx + keys[e.key] + TARAMA_SUBTABS.length) % TARAMA_SUBTABS.length];
+  activateTaramaSubtab(next);
+  document.querySelector(`.tarama-subtab[data-subtab="${next}"]`)?.focus();
+});
 document.querySelector('.tabbar')?.addEventListener('click', (e) => {
   const tab = e.target.closest('.tab');
   if (tab && isTabName(tab.dataset.tab)) activateTab(tab.dataset.tab);
@@ -884,6 +944,17 @@ function renderScan(scan) {
   const measured = (s) => s.status === 'ok' || s.status === 'partial';
   const prevByPath = new Map((scan.prevSpots || []).map((s) => [s.path, s]));
   const maxBytes = Math.max(1, ...spots.filter(measured).map((s) => s.bytes || 0));
+
+  // Büyüyen kaynaklar: önceki taramayla aynı statüde kıyaslanabilen ve artanlar.
+  const growers = [];
+  for (const spot of spots) {
+    const prev = prevByPath.get(spot.path);
+    if (!prev || !measured(spot) || !measured(prev) || spot.status !== prev.status) continue;
+    const d = (spot.bytes || 0) - (prev.bytes || 0);
+    if (d > 0) growers.push({spot, delta: d});
+  }
+  growers.sort((a, b) => b.delta - a.delta);
+
   const rows = spots.map((spot, i) => {
     const prev = prevByPath.get(spot.path);
     // Delta yalnızca iki tarama aynı ölçüm tamlığında (ok↔ok, partial↔partial)
@@ -899,14 +970,31 @@ function renderScan(scan) {
       : spot.status === 'partial' ? 'kısmi ölçüm' : '';
     const acts = [];
     if (spot.step && measured(spot)) {
-      acts.push(`<button class="btn-link scan-clean-btn" data-index="${i}">Temizle</button>`);
+      acts.push(`<button class="btn-link scan-clean-btn" data-index="${i}" data-action="clean">Temizle</button>`);
     }
     if (String(spot.path || '').startsWith('/')) {
-      acts.push(`<button class="btn-link scan-open-btn" data-index="${i}">Klasör</button>`);
+      acts.push(`<button class="btn-link scan-open-btn" data-index="${i}" data-action="open">Klasör</button>`);
     }
-    acts.push(`<button class="btn-link scan-copy-btn" data-index="${i}">Kopyala</button>`);
+    acts.push(`<button class="btn-link scan-copy-btn" data-index="${i}" data-action="copy">Kopyala</button>`);
+
+    const detailActs = [];
+    if (spot.step && measured(spot)) {
+      detailActs.push(`<button class="btn primary small scan-clean-btn" data-index="${i}" data-action="clean">Temizle (önce dry-run)</button>`);
+    }
+    if (String(spot.path || '').startsWith('/')) {
+      detailActs.push(`<button class="btn secondary small scan-open-btn" data-index="${i}" data-action="open">Klasörü aç</button>`);
+    }
+    detailActs.push(`<button class="btn secondary small scan-copy-btn" data-index="${i}" data-action="copy">Yolu kopyala</button>`);
+
+    const deltaText = delta ? `<span class="delta ${delta.kind}">${delta.text}</span>` : '<span class="muted">önceki tarama yok / karşılaştırılamaz</span>';
+    const trendText = trend
+      ? `<span class="delta ${trend.delta > 0 ? 'up' : 'down'}">${signedDelta(trend.delta).text} (son ${trend.points} tarama)</span>`
+      : '<span class="muted">yeterli geçmiş yok</span>';
+    const hint = spot.hint ? escapeHTML(spot.hint) : '—';
+    const note = reason || (spot.note ? escapeHTML(spot.note) : '—');
+
     return `
-    <div class="scan-row${measured(spot) ? '' : ' dim'}">
+    <div class="scan-row${measured(spot) ? '' : ' dim'}" data-scan-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(spot.path)} ayrıntısı">
       <span class="scan-main">
         <span class="p" title="${escapeHTML(spot.path)}">${escapeHTML(spot.path)}</span>
         <span class="scan-desc">${escapeHTML(spot.label)}${spot.hint ? ` · ${escapeHTML(spot.hint)}` : ''}${reason ? ` · <span class="scan-note">${escapeHTML(reason)}</span>` : ''}</span>
@@ -914,43 +1002,102 @@ function renderScan(scan) {
       <div class="bar-track"><i style="width:${measured(spot) ? barPercent(spot.bytes, maxBytes) : 0}%"></i></div>
       <span class="v">${spotSizeText(spot)}${delta && delta.kind !== 'flat' ? ` <span class="delta ${delta.kind}">${delta.text}</span>` : ''}${trendHtml}</span>
       <span class="scan-actions">${acts.join('')}</span>
+      <div class="scan-detail" aria-hidden="true">
+        <div class="scan-detail-grid">
+          <div><b>Yol</b><div class="mono" style="word-break:break-all">${escapeHTML(spot.path)}</div></div>
+          <div><b>Kaynak</b><div>${escapeHTML(spot.label)}</div></div>
+          <div><b>Boyut</b><div>${spotSizeText(spot)}</div></div>
+          <div><b>Değişim</b><div>${deltaText}</div></div>
+          <div><b>Eğilim</b><div>${trendText}</div></div>
+          <div><b>Durum</b><div>${escapeHTML(String(spot.status || ''))}${spot.note === 'sudo' ? ' (sudo ile ölçüldü)' : ''}</div></div>
+          <div><b>Not</b><div>${escapeHTML(String(note))}</div></div>
+          <div><b>İpucu</b><div>${hint}</div></div>
+        </div>
+        <div class="scan-detail-actions">${detailActs.join('')}</div>
+      </div>
     </div>`;
   }).join("");
+
   const atNote = scan.at > 0
     ? `son tarama: ${new Date(scan.at * 1000).toLocaleString('tr-TR', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})} · ` : '';
   const prevNote = scan.prevAt > 0
     ? ` · farklar önceki taramaya göre (${new Date(scan.prevAt * 1000).toLocaleDateString('tr-TR')})` : '';
   const partialWarn = scan.extraScanPartial
     ? `<div class="trend-note"><b class="up">DİKKAT:</b> ek tarama tamamlanamadı (süre aşımı ya da okuma hatası); listede olmayan büyük dizinler eksik olabilir.</div>` : '';
+
+  const growBlock = growers.length > 0
+    ? `<div class="trend-note"><b class="up">Son taramaya göre büyüyenler:</b> ${growers.slice(0, 6).map((g) => {
+        const name = escapeHTML(g.spot.label || g.spot.path);
+        return `<button class="btn-link scan-jump-btn" data-index="${spots.indexOf(g.spot)}" data-action="jump"><span class="scan-grow-badge">+${formatBytes(g.delta)}</span> ${name}</button>`;
+      }).join(' · ')}${growers.length > 6 ? ` <span class="muted">(+${growers.length - 6} daha)</span>` : ''}<div class="muted" style="margin-top:4px">Ayrıntı ve silme/temizlik için satıra tıklayın.</div></div>`
+    : (scan.prevAt > 0 ? `<div class="trend-note"><span class="muted">Son taramaya göre belirgin büyüme yok.</span></div>` : '');
+
   const card = showCard('scanCard', `
     <div class="result-head">
       <h3>🔍 Sistem taraması</h3><span class="when">${atNote}ölçüm silmez; "Temizle" önce dry-run gösterir${prevNote}</span>
       <div class="stat-chips">
         ${scan.extraScanPartial ? '<span class="stat warn">Ek tarama tamamlanamadı</span>' : ''}
+        ${growers.length > 0 ? `<span class="stat warn">${growers.length} büyüyen</span>` : ''}
         <span class="stat"><b>${spots.length}</b> konum</span>
         <span class="stat"><b>${formatBytes(scan.totalBytes)}</b></span>
       </div>
     </div>
     ${partialWarn}
+    ${growBlock}
     ${rows}
   `);
 
+  const toggleRow = (row) => {
+    const expanded = row.classList.toggle('expanded');
+    row.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    const detail = row.querySelector('.scan-detail');
+    if (detail) detail.setAttribute('aria-hidden', expanded ? 'false' : 'true');
+  };
+
+  card.querySelectorAll('.scan-row').forEach((row) => {
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('[data-action]')) return;
+      toggleRow(row);
+    });
+    row.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (e.target.closest('[data-action]')) return;
+      e.preventDefault();
+      toggleRow(row);
+    });
+  });
+
+  card.querySelectorAll('.scan-jump-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const row = card.querySelector(`.scan-row[data-scan-index="${btn.dataset.index}"]`);
+      if (!row) return;
+      row.classList.add('expanded');
+      row.setAttribute('aria-expanded', 'true');
+      const detail = row.querySelector('.scan-detail');
+      if (detail) detail.setAttribute('aria-hidden', 'false');
+      row.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+    });
+  });
+
   // Each row's button cleans that spot: dry-run first, then a confirmed run.
   card.querySelectorAll('.scan-clean-btn').forEach((btn) => {
-    btn.onclick = () => runSpotClean(spots[Number(btn.dataset.index)]);
+    btn.addEventListener('click', (e) => { e.stopPropagation(); runSpotClean(spots[Number(btn.dataset.index)]); });
   });
   card.querySelectorAll('.scan-open-btn').forEach((btn) => {
-    btn.onclick = async () => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
       const spot = spots[Number(btn.dataset.index)];
       try {
         await OpenFolder(spot.path);
       } catch (err) {
         showStatus(`Klasör açılamadı: ${err}`, "error");
       }
-    };
+    });
   });
   card.querySelectorAll('.scan-copy-btn').forEach((btn) => {
-    btn.onclick = async () => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
       const spot = spots[Number(btn.dataset.index)];
       try {
         await navigator.clipboard.writeText(spot.path);
@@ -958,7 +1105,7 @@ function renderScan(scan) {
       } catch {
         showStatus("Yol kopyalanamadı.", "error");
       }
-    };
+    });
   });
 }
 
@@ -1487,6 +1634,7 @@ function rememberedFromInfo(inv) {
 
 btnScan.onclick = async () => {
   activateTab('tarama');
+  activateTaramaSubtab('kesif');
   rememberRetry(() => btnScan.click());
   setBusy(true);
   btnScanCancel.hidden = false;
