@@ -94,6 +94,10 @@ export function ScanBloat() {
   return window['go']['main']['App']['ScanBloat']();
 }
 
+export function ScanBloatNoHistory() {
+  return window['go']['main']['App']['ScanBloatNoHistory']();
+}
+
 export function ScanInventory() {
   return window['go']['main']['App']['ScanInventory']();
 }

@@ -1,7 +1,7 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.61" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.62" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
@@ -135,6 +135,15 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc release-signing.pub
 
 %changelog
+* Fri Dec 18 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.62-1
+- Keşif sağlamlaştırması: asılı journalctl/Docker ve sudo du çağrıları
+  nokta zaman aşımına bağlandı; kısmi sudo ölçümü artık "ok" değil
+  "partial"; ek tarama kesilirse rapor bunu bildirir ve JSON
+  extra_scan_partial alanı taşır; KESIF_* sayısal ayarlar diğer
+  ayarlarla aynı kapıdan doğrulanır; JSON raporlarına ayrı şema
+  sürümü (RAPOR_SCHEMA_VERSION); UI: tazeleme taraması geçmişi
+  doldurmaz, durumlar farklıysa delta/eğilim gizlenir, tazeleme
+  başarısızsa kullanıcı bilgilendirilir.
 * Fri Dec 18 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.61-1
 - AppImage kaldırma düzeltmesi: UI 'Seçilenleri kaldır' AppImage seçimini
   yok sayıyordu; seçim artık silme planına gider (plan/apply güvenlik

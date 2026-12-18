@@ -319,12 +319,12 @@ type PlanInfo struct {
 	Skipped int    `json:"skipped"`
 	Failed  int    `json:"failed"`
 	// Önceki plana göre fark (betiğin "# fark" üstbilgisi; ilk planda 0).
-	DiffAdded       int    `json:"diffAdded"`
-	DiffAddedBytes  int64  `json:"diffAddedBytes"`
-	DiffRemoved     int    `json:"diffRemoved"`
-	DiffRemovedBytes int64 `json:"diffRemovedBytes"`
-	DiffChanged     int    `json:"diffChanged"`
-	DiffPrevCreated string `json:"diffPrevCreated"`
+	DiffAdded        int    `json:"diffAdded"`
+	DiffAddedBytes   int64  `json:"diffAddedBytes"`
+	DiffRemoved      int    `json:"diffRemoved"`
+	DiffRemovedBytes int64  `json:"diffRemovedBytes"`
+	DiffChanged      int    `json:"diffChanged"`
+	DiffPrevCreated  string `json:"diffPrevCreated"`
 	// İşlem günlüğü: kesinti sonrası nerede kaldığı / ne silindi / ne kaldı.
 	JournalPath   string `json:"journalPath"`
 	JournalStatus string `json:"journalStatus"`
@@ -708,6 +708,18 @@ func (a *App) DiscardPlan() {
 // ScanBloat measures the known space hogs and returns them ranked by size,
 // largest first. The scan is read-only: it does not delete or move anything.
 func (a *App) ScanBloat() (ScanInfo, error) {
+	return a.scanBloat(true)
+}
+
+// ScanBloatNoHistory is the post-clean refresh: it re-measures and shows
+// fresh sizes, but does not append to the scan history. Auto-refreshes
+// seconds apart would otherwise push real earlier scans out of the
+// 12-scan trend window when several spots are cleaned one after another.
+func (a *App) ScanBloatNoHistory() (ScanInfo, error) {
+	return a.scanBloat(false)
+}
+
+func (a *App) scanBloat(record bool) (ScanInfo, error) {
 	if a.scriptPath == "" {
 		return ScanInfo{}, errScriptMissing
 	}
@@ -751,17 +763,21 @@ func (a *App) ScanBloat() (ScanInfo, error) {
 		report.Spots[i].Trend = kesifTrend(history, report.Spots[i])
 	}
 	// Cache the current scan (without nested trend series) and keep only
-	// the most recent kesifHistoryMax scans for per-spot trends.
+	// the most recent kesifHistoryMax scans for per-spot trends. The
+	// post-clean refresh (record=false) skips the cache: it reuses the
+	// existing history for trends/deltas but must not fill it.
 	cached := make([]BloatSpot, len(report.Spots))
 	copy(cached, report.Spots)
 	for i := range cached {
 		cached[i].Trend = nil
 	}
-	history = append(history, kesifCacheEntry{AtUnix: time.Now().Unix(), Spots: cached})
-	if len(history) > kesifHistoryMax {
-		history = history[len(history)-kesifHistoryMax:]
+	if record {
+		history = append(history, kesifCacheEntry{AtUnix: time.Now().Unix(), Spots: cached})
+		if len(history) > kesifHistoryMax {
+			history = history[len(history)-kesifHistoryMax:]
+		}
+		saveKesifHistory(history)
 	}
-	saveKesifHistory(history)
 	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out, PrevSpots: prevSpots, PrevAt: prevAt}, nil
 }
 
@@ -823,8 +839,11 @@ func spotMeasured(s BloatSpot) bool {
 
 // kesifTrend returns the spot's measured byte values across the stored
 // scans (oldest first) plus the current scan, skipping scans where the
-// spot was missing or unmeasured. Nil when the current scan itself is
-// not measured or there is no earlier comparable value.
+// spot was missing or unmeasured. Values measured at a different
+// completeness than the current scan (ok vs partial) are also skipped:
+// a partial total sitting next to a full one would fake a rise or a dip.
+// Nil when the current scan itself is not measured or there is no
+// earlier comparable value.
 func kesifTrend(history []kesifCacheEntry, current BloatSpot) []int64 {
 	if !spotMeasured(current) {
 		return nil
@@ -832,7 +851,7 @@ func kesifTrend(history []kesifCacheEntry, current BloatSpot) []int64 {
 	var values []int64
 	for _, entry := range history {
 		for _, s := range entry.Spots {
-			if s.Path == current.Path && spotMeasured(s) {
+			if s.Path == current.Path && s.Status == current.Status && spotMeasured(s) {
 				values = append(values, s.Bytes)
 				break
 			}
@@ -1184,30 +1203,51 @@ func readIslemGunlugu(path string) (status string, text string) {
 		}
 		switch parts[0] {
 		case "# durum":
-			if len(parts) > 1 { gdurum = parts[1] }
+			if len(parts) > 1 {
+				gdurum = parts[1]
+			}
 		case "# sonuc":
-			if len(parts) > 1 { sonuc = parts[1] }
+			if len(parts) > 1 {
+				sonuc = parts[1]
+			}
 		case "# baslangic":
-			if len(parts) > 1 { bas = parts[1] }
+			if len(parts) > 1 {
+				bas = parts[1]
+			}
 		case "# kaynak":
-			if len(parts) > 1 { kaynak = parts[1] }
+			if len(parts) > 1 {
+				kaynak = parts[1]
+			}
 		case "# baglam":
-			if len(parts) > 1 { baglam = parts[1] }
+			if len(parts) > 1 {
+				baglam = parts[1]
+			}
 		case "secildi", "basladi", "bitti", "atlandi", "hata":
-			if len(parts) < 4 { continue }
+			if len(parts) < 4 {
+				continue
+			}
 			p := parts[3]
-			if p == "" { p = parts[2] }
+			if p == "" {
+				p = parts[2]
+			}
 			// format: event, step, path, detail...
 			step := parts[1]
 			yol := parts[2]
 			det := ""
-			if len(parts) > 3 { det = strings.Join(parts[3:], " ") }
-			if !seen[yol] { seen[yol] = true; order = append(order, yol) }
+			if len(parts) > 3 {
+				det = strings.Join(parts[3:], " ")
+			}
+			if !seen[yol] {
+				seen[yol] = true
+				order = append(order, yol)
+			}
 			r := rows[yol]
 			r.status = parts[0]
 			r.step = step
 			r.path = yol
-			if det != "" || parts[0] != "secildi" { r.detail = det }
+			if det != "" || parts[0] != "secildi" {
+				r.detail = det
+			}
 			rows[yol] = r
 		}
 	}
@@ -1224,19 +1264,32 @@ func readIslemGunlugu(path string) (status string, text string) {
 		case "hata":
 			hata++
 		case "basladi":
-			kesintide++; bekliyor++
+			kesintide++
+			bekliyor++
 		default:
 			bekliyor++
 		}
 	}
 	status = gdurum
-	if sonuc != "" { status = sonuc }
+	if sonuc != "" {
+		status = sonuc
+	}
 	var b strings.Builder
-	if kaynak != "" { fmt.Fprintf(&b, "Kaynak: %s\n", kaynak) }
-	if baglam != "" { fmt.Fprintf(&b, "Bağlam: %s\n", baglam) }
-	if bas != "" { fmt.Fprintf(&b, "Başlangıç: %s\n", bas) }
-	if gdurum != "" { fmt.Fprintf(&b, "Günlük durumu: %s\n", gdurum) }
-	if sonuc != "" { fmt.Fprintf(&b, "Sonuç: %s\n", sonuc) }
+	if kaynak != "" {
+		fmt.Fprintf(&b, "Kaynak: %s\n", kaynak)
+	}
+	if baglam != "" {
+		fmt.Fprintf(&b, "Bağlam: %s\n", baglam)
+	}
+	if bas != "" {
+		fmt.Fprintf(&b, "Başlangıç: %s\n", bas)
+	}
+	if gdurum != "" {
+		fmt.Fprintf(&b, "Günlük durumu: %s\n", gdurum)
+	}
+	if sonuc != "" {
+		fmt.Fprintf(&b, "Sonuç: %s\n", sonuc)
+	}
 	fmt.Fprintf(&b, "Sayım: bitti=%d atlandi=%d hata=%d bekliyor=%d kesintide=%d toplam=%d\n", bitti, atlandi, hata, bekliyor, kesintide, len(order))
 	if kesintide > 0 {
 		fmt.Fprintf(&b, "UYARI: %d adım 'başladı' durumunda kaldı (kesinti olabilir).\n", kesintide)
@@ -1247,7 +1300,10 @@ func readIslemGunlugu(path string) (status string, text string) {
 		if r.status == "basladi" || r.status == "bekliyor" || r.status == "secildi" {
 			fmt.Fprintf(&b, "[KALDI] %s  %s  %s\n", r.step, r.path, r.detail)
 			shown++
-			if shown >= 30 { fmt.Fprintln(&b, "... (kalanlar günlük dosyasında)"); break }
+			if shown >= 30 {
+				fmt.Fprintln(&b, "... (kalanlar günlük dosyasında)")
+				break
+			}
 		}
 	}
 	shown = 0
@@ -1256,7 +1312,10 @@ func readIslemGunlugu(path string) (status string, text string) {
 		if r.status == "hata" {
 			fmt.Fprintf(&b, "[HATA] %s  %s  %s\n", r.step, r.path, r.detail)
 			shown++
-			if shown >= 20 { fmt.Fprintln(&b, "... (hatalar günlük dosyasında)"); break }
+			if shown >= 20 {
+				fmt.Fprintln(&b, "... (hatalar günlük dosyasında)")
+				break
+			}
 		}
 	}
 	if bitti > 0 {

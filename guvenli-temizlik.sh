@@ -2,16 +2,21 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.61"
+SCRIPT_VERSION="1.0.62"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
-# keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN), işlem günlüğü
-# (# islem-gunlugu) ve JSON raporları ("schema_version") bu sürümü taşır.
-# Okuyucu, desteklenenden YENİ sürümü sessizce yanlış okumak yerine yazmayı
-# durdurur (bkz. envanter ana(), apply_plan, kesif_snapshot_isle, doctor).
+# keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN) ve işlem günlüğü
+# (# islem-gunlugu) bu sürümü taşır. Okuyucu, desteklenenden YENİ sürümü
+# sessizce yanlış okumak yerine yazmayı durdurur (bkz. envanter ana(),
+# apply_plan, kesif_snapshot_isle, doctor).
 # Biçim değişikliğinde: burayı ve guvenli-temizlik-envanter.py SCHEMA_VERSION'ı
 # birlikte artır; eski sürüm okunmaya devam eder (göç = yeni başlıkla yazım).
 STATE_SCHEMA_VERSION=1
+
+# JSON raporlarının (paketler, keşif, dry-run) kendi şema sürümü: rapor alan
+# biçimi durum TSV biçiminden bağımsız değişebilir; ikisini tek sürüme bağlamak
+# TSV değişmeden raporun sürümünü gereksiz yere kaydırırdı (ya da tersi).
+RAPOR_SCHEMA_VERSION=1
 
 # Kalıcı release imza anahtarı (AÇIK anahtar — güvenle gömülür; gizli anahtar
 # repoda tutulmaz, yalnızca dağıtım secret'ında: GT_RELEASE_SIGNING_KEY).
@@ -1104,7 +1109,10 @@ measure_apt() {
 journal_disk_usage_bytes() {
     local out
     command -v journalctl >/dev/null 2>&1 || return 1
-    out=$(LC_ALL=C journalctl --disk-usage 2>/dev/null) || return 1
+    # Asılı kalan journallar/daemon'lar keşfi sonsuza dek bekletmemeli: keşif
+    # noktası zaman aşımı aynı burada da uygulanır (betik diğer du çağrıları
+    # gibi bu çağrıyı da terk edebilir olmalı).
+    out=$(LC_ALL=C timeout "${KESIF_SPOT_TIMEOUT:-180}" journalctl --disk-usage 2>/dev/null) || return 1
     [[ -n $out ]] || return 1
     printf '%s\n' "$out" | LC_ALL=C awk '
         function to_bytes(s,   num, unit, mult) {
@@ -1442,6 +1450,24 @@ require_int_setting ENVANTER_LIMIT "$ENVANTER_LIMIT" 1 10000 || SETTINGS_OK=0
 require_int_setting ENVANTER_HISTORY "$ENVANTER_HISTORY" 0 365 || SETTINGS_OK=0
 require_int_setting ENVANTER_ALERT_BYTES "$ENVANTER_ALERT_BYTES" || SETTINGS_OK=0
 require_int_setting ENVANTER_BILDIRIM "$ENVANTER_BILDIRIM" 0 1 || SETTINGS_OK=0
+# Keşif ayarları burada tanımlanır ki sayısal doğrulama diğer ayarlarla aynı
+# kapıdan geçsin: yapılandırma/ortamdan gelen geçersiz değer (örn.
+# KESIF_SPOT_TIMEOUT=abc) timeout'a çöp geçirip taramayı düşürmeden önce
+# yakalanır. KESIF_SPOTS listesi bu bloktan sonra, kendi bölümünde kalır.
+KESIF_EXTRA_MIN_BYTES=${KESIF_EXTRA_MIN_BYTES:-200000000}
+KESIF_EXTRA_LIMIT=${KESIF_EXTRA_LIMIT:-5}
+KESIF_EXTRA_TIMEOUT=${KESIF_EXTRA_TIMEOUT:-120}
+KESIF_SPOT_TIMEOUT=${KESIF_SPOT_TIMEOUT:-180}
+KESIF_ZAMANLA=${KESIF_ZAMANLA:-0}
+KESIF_ALERT_BYTES=${KESIF_ALERT_BYTES:-2147483648}
+KESIF_ALERT_PCT=${KESIF_ALERT_PCT:-50}
+require_int_setting KESIF_EXTRA_MIN_BYTES "$KESIF_EXTRA_MIN_BYTES" || SETTINGS_OK=0
+require_int_setting KESIF_EXTRA_LIMIT "$KESIF_EXTRA_LIMIT" 1 100 || SETTINGS_OK=0
+require_int_setting KESIF_EXTRA_TIMEOUT "$KESIF_EXTRA_TIMEOUT" 1 86400 || SETTINGS_OK=0
+require_int_setting KESIF_SPOT_TIMEOUT "$KESIF_SPOT_TIMEOUT" 1 86400 || SETTINGS_OK=0
+require_int_setting KESIF_ZAMANLA "$KESIF_ZAMANLA" 0 1 || SETTINGS_OK=0
+require_int_setting KESIF_ALERT_BYTES "$KESIF_ALERT_BYTES" || SETTINGS_OK=0
+require_int_setting KESIF_ALERT_PCT "$KESIF_ALERT_PCT" 0 100 || SETTINGS_OK=0
 if (( SETTINGS_OK == 0 )); then
     echo "Ayar hatası: yukarıdaki değerleri düzeltip tekrar dene (kaynak: ortam değişkeni ya da $CONFIG_FILE)." >&2
     exit 1
@@ -1836,8 +1862,8 @@ validate_doctor() {
     for _sema_dosya in "$durum_dizini"/*.json "${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik-ui"/*.json; do
         [[ -f $_sema_dosya ]] || continue
         _sema_deger=$(LC_ALL=C grep -o '"schema_version"[[:space:]]*:[[:space:]]*[0-9]\+' "$_sema_dosya" 2>/dev/null | head -n 1 | grep -o '[0-9]\+$' || true)
-        if [[ $_sema_deger =~ ^[0-9]+$ ]] && (( 10#$_sema_deger > STATE_SCHEMA_VERSION )); then
-            echo "  [UYARI] JSON durum şeması desteklenmiyor (sürüm $_sema_deger, desteklenen: $STATE_SCHEMA_VERSION): $_sema_dosya — betiği güncelleyin; dosya korunuyor"
+        if [[ $_sema_deger =~ ^[0-9]+$ ]] && (( 10#$_sema_deger > RAPOR_SCHEMA_VERSION )); then
+            echo "  [UYARI] JSON durum şeması desteklenmiyor (sürüm $_sema_deger, desteklenen: $RAPOR_SCHEMA_VERSION): $_sema_dosya — betiği güncelleyin; dosya korunuyor"
         fi
     done
     local doc_dizin=$durum_dizini doc_dizin_ui doc_simdi doc_mtime doc_yas doc_boyut doc_sayi doc_toplam doc_kok doc_birim doc_hedef
@@ -4774,14 +4800,9 @@ KESIF_SPOTS=(
 # iken sıralı du 15 sn sürüyordu; paralel ölçüm ~2,4 sn. Bir sabit noktanın
 # atası olan dizin (ör. ~/.local) tümüyle atlanmaz: sabit noktayla çakışmayan
 # alt dizinleri de görülsün diye o kolda bir seviye daha inilir.
-KESIF_EXTRA_MIN_BYTES=${KESIF_EXTRA_MIN_BYTES:-200000000}
-KESIF_EXTRA_LIMIT=${KESIF_EXTRA_LIMIT:-5}
-KESIF_EXTRA_TIMEOUT=${KESIF_EXTRA_TIMEOUT:-120}
-KESIF_SPOT_TIMEOUT=${KESIF_SPOT_TIMEOUT:-180}
+# (KESIF_EXTRA_* / KESIF_SPOT_TIMEOUT varsayılanları ve sayısal doğrulamaları
+# ayar doğrulama bloğunda, diğer ayarlarla aynı kapıdan geçer.)
 KESIF_PARALLEL=4
-KESIF_ZAMANLA=${KESIF_ZAMANLA:-0}
-KESIF_ALERT_BYTES=${KESIF_ALERT_BYTES:-2147483648}
-KESIF_ALERT_PCT=${KESIF_ALERT_PCT:-50}
 
 # Yalnızca gerçek yollarla ölçülen sabit noktalar. Günlük satırı bir dizin
 # olmadığı için buraya girmez; çakışma kontrolünde yol sayılmamalı.
@@ -4821,34 +4842,63 @@ kesif_covered() {
     return 1
 }
 
-# kesif_extra_dirs: sabit listede olmayan, eşik üstü dizinleri "bayt<TAB>yol"
-# olarak yazar. Salt okunur; yalnızca du çalışır. Çakışma kuralı: sabit noktayla
-# eşit/içinde olan ve sabit noktayı içeren (ata) dizinler elenir; kalanlardan da
-# yalnızca en sığ olanı kalır, böylece ata ve çocuğu ayrı ayrı sayılmaz.
+# kesif_extra_dirs [durum_dosyasi]: sabit listede olmayan, eşik üstü dizinleri
+# "bayt<TAB>yol" olarak yazar. Salt okunur; yalnızca du çalışır. Çakışma kuralı:
+# sabit noktayla eşit/içinde olan ve sabit noktayı içeren (ata) dizinler elenir;
+# kalanlardan da yalnızca en sığ olanı kalır, böylece ata ve çocuğu ayrı ayrı
+# sayılmaz. Durum dosyası verilmişse taramanın tamamlanıp tamamlanamadığı oraya
+# yazılır (tam | kesik): süre aşımı ya da okuma hatası listeyi sessizce
+# kısaltırdı; rapor bunu "ek tarama tamamlanamadı" diye bildirmelidir.
 kesif_extra_dirs() {
-    local bytes path candidate keep
+    local durum_dosyasi=${1:-}
+    local bytes path candidate keep var_out var_rc=0 ev_out ev_rc=0
     local -a rows=() kept=()
-    local skip
+    local skip kesik=0 var_err ev_err
 
     # /var: tek geçiş, derinlik 2; bu derinlikte birbirinin atası olan iki aday
     # olamaz, çakışma filtresi yeter.
+    var_err=$(mktemp 2>/dev/null) || var_err=""
+    if [[ -n $var_err ]]; then
+        var_out=$(timeout "$KESIF_EXTRA_TIMEOUT" du -b -x -d 2 /var 2>"$var_err") || var_rc=$?
+        [[ -s $var_err ]] && kesik=1
+        rm -f -- "$var_err"
+    else
+        var_out=$(timeout "$KESIF_EXTRA_TIMEOUT" du -b -x -d 2 /var 2>/dev/null) || var_rc=$?
+    fi
+    (( var_rc == 0 )) || kesik=1
     while IFS=$'\t' read -r bytes path; do
         [[ $bytes =~ ^[0-9]+$ ]] || continue
         (( bytes >= KESIF_EXTRA_MIN_BYTES )) || continue
         kesif_covered "$path" && continue
         printf '%s\t%s\n' "$bytes" "$path"
-    done < <(timeout "$KESIF_EXTRA_TIMEOUT" du -b -x -d 2 /var 2>/dev/null || true)
+    done <<<"$var_out"
 
     # Ev: her üst düzey dizin ayrı ölçülür, KESIF_PARALLEL kadar paralel;
     # -print0/-0 boşluklu adları korur. -d KESIF_HOME_DU_DEPTH, sabit noktaların
     # atası olan kolların alt dizinlerini de görünür kılar.
+    ev_err=$(mktemp 2>/dev/null) || ev_err=""
+    if [[ -n $ev_err ]]; then
+        ev_out=$(find "$HOME" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null \
+            | timeout "$KESIF_EXTRA_TIMEOUT" xargs -0 -r -n1 -P"$KESIF_PARALLEL" du -b -x -d "$KESIF_HOME_DU_DEPTH" 2>"$ev_err") || ev_rc=$?
+        [[ -s $ev_err ]] && kesik=1
+        rm -f -- "$ev_err"
+    else
+        ev_out=$(find "$HOME" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null \
+            | timeout "$KESIF_EXTRA_TIMEOUT" xargs -0 -r -n1 -P"$KESIF_PARALLEL" du -b -x -d "$KESIF_HOME_DU_DEPTH" 2>/dev/null) || ev_rc=$?
+    fi
+    (( ev_rc == 0 )) || kesik=1
     while IFS=$'\t' read -r bytes path; do
         [[ $bytes =~ ^[0-9]+$ ]] || continue
         (( bytes >= KESIF_EXTRA_MIN_BYTES )) || continue
         kesif_covered "$path" && continue
         rows+=("$bytes"$'\t'"$path")
-    done < <(find "$HOME" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null \
-        | timeout "$KESIF_EXTRA_TIMEOUT" xargs -0 -r -n1 -P"$KESIF_PARALLEL" du -b -x -d "$KESIF_HOME_DU_DEPTH" 2>/dev/null || true)
+    done <<<"$ev_out"
+
+    # Durum dosyası çıktıdan ÖNCE yazılır: okuyucu satır akışının sonunda
+    # (EOF) dosyayı eksiksiz bulur.
+    if [[ -n $durum_dosyasi ]]; then
+        if (( kesik )); then printf 'kesik\n' > "$durum_dosyasi"; else printf 'tam\n' > "$durum_dosyasi"; fi
+    fi
 
     # Yol sırasına göre ata, çocuğundan önce gelir; çocuk atlanır.
     while IFS= read -r candidate; do
@@ -4872,7 +4922,10 @@ kesif_extra_dirs() {
 docker_disk_usage_bytes() {
     command -v docker >/dev/null 2>&1 || return 1
     local out
-    out=$(docker system df --format '{{.Size}}' 2>/dev/null) || return 1
+    # Takılan Docker daemon'ı keşfi sonsuza dek bloklamamalı; tarama
+    # noktası zaman aşımı buraya da uygulanır (kullanıcıya hata yerine
+    # "ölçülemedi" görünür, betik diğer noktalara devam eder).
+    out=$(timeout "${KESIF_SPOT_TIMEOUT:-180}" docker system df --format '{{.Size}}' 2>/dev/null) || return 1
     [[ -n $out ]] || return 1
     printf '%s\n' "$out" | LC_ALL=C awk '
         function to_bytes(s,   num, unit, mult) {
@@ -4928,7 +4981,7 @@ kesif_permission_failure() {
 # durum missing olur (hata değil: kurulmamış aracı kullanıcı düzeltemez).
 # Varlık kontrolü yalnızca du ile ölçülen gerçek yollar için yapılır.
 kesif_measure_spot() {
-    local path=$1 source=$2 bytes="" errfile="" errtext="" sudo_bytes=""
+    local path=$1 source=$2 bytes="" errfile="" errtext="" sudo_bytes="" sudo_errfile="" sudo_errtext=""
     local -a du_args=(-sbx)
     case $source in
         journal)
@@ -4963,9 +5016,28 @@ kesif_measure_spot() {
         # varsa aynı ölçüm yinelenir ve raporda "sudo" notuyla açıkça
         # işaretlenir (salt okunur tarama sessizce kök yetkisi kazanmaz).
         # Parola sorulmaz. Kapatmak için: GUVENLI_TEMIZLIK_KESIF_SUDO=0.
-        sudo_bytes=$(sudo -n du "${du_args[@]}" -- "$path" 2>/dev/null | cut -f1) || sudo_bytes=""
+        # sudo du da asılı kalabilir: kullanıcı du'suyla aynı zaman aşımı.
+        sudo_errfile=$(mktemp 2>/dev/null) || sudo_errfile=""
+        # sudo 1 ile çıkarsa (pipefail) boru hattı durumu bozulur; çıktı
+        # yine de cut'a ulaşır, boşalma regex denetimine bırakılır.
+        if [[ -n $sudo_errfile ]]; then
+            sudo_bytes=$({ timeout "$KESIF_SPOT_TIMEOUT" sudo -n du "${du_args[@]}" -- "$path" 2>"$sudo_errfile" || true; } | cut -f1)
+            sudo_errtext=$(cat -- "$sudo_errfile" 2>/dev/null || true)
+            rm -f -- "$sudo_errfile"
+        else
+            sudo_bytes=$({ timeout "$KESIF_SPOT_TIMEOUT" sudo -n du "${du_args[@]}" -- "$path" 2>/dev/null || true; } | cut -f1)
+            sudo_errtext="?"
+        fi
         if [[ $sudo_bytes =~ ^[0-9]+$ ]]; then
-            printf 'ok %s sudo' "$sudo_bytes"; return 0
+            # sudo du da kısmi toplam + stderr verebilir: hata varsa sonuç
+            # "ok" değil "partial" işaretlenir; aksi hâlde eksik boyut
+            # "kök yetkisiyle ölçüldü" notuyla tam ölçüm gibi sunulurdu.
+            if [[ -z $sudo_errtext ]]; then
+                printf 'ok %s sudo' "$sudo_bytes"
+            else
+                printf 'partial %s sudo' "$sudo_bytes"
+            fi
+            return 0
         fi
     fi
     if [[ $bytes =~ ^[0-9]+$ ]]; then
@@ -5325,7 +5397,7 @@ paket_raporu() {
         # önceki bütün rapor kalır.
         local json_tmp="${JSON_FILE}.tmp.$$"
         if ! {
-            printf '{\n  "schema_version": %s,\n' "$STATE_SCHEMA_VERSION"
+            printf '{\n  "schema_version": %s,\n' "$RAPOR_SCHEMA_VERSION"
             printf '  "local": ['
             paket_json_grup "${YEREL_LISTE[@]}"
             printf '\n  ],\n  "thirdParty": ['
@@ -5573,7 +5645,7 @@ kesif_report() {
     echo "  Hiçbir dosya silinmez; her satır ne olduğunu ve güvenli sonraki adımı söyler."
     echo
 
-    local entry path label hint source step status bytes note sep=$'\x1f'
+    local entry path label hint source step status bytes note sep=$'\x1f' extra_partial=false
     local -a measured=() kesif_rows=()
     local denied=0 failed=0 missing_count=0 total=0 partial_count=0 sudo_count=0
     # Sabit noktalar paralel ölçülür (çoğu du koşusudur; KESIF_PARALLEL'lı
@@ -5627,12 +5699,20 @@ kesif_report() {
     [[ -n $spot_tmpdir ]] && rm -rf "$spot_tmpdir"
 
     # Sabit listede olmayan büyük dizinler: en büyük KESIF_EXTRA_LIMIT tanesi.
-    local extra_bytes extra_path
+    # Taramanın tamamlanıp tamamlanamadığı ayrı bildirilir: süre aşımı ya da
+    # okuma hatası listeyi sessizce kısaltırdı.
+    local extra_bytes extra_path extra_durum_dosyasi="" extra_durum=""
+    extra_durum_dosyasi=$(mktemp 2>/dev/null) || extra_durum_dosyasi=""
     while IFS=$'\t' read -r extra_bytes extra_path; do
         [[ -z ${extra_path:-} ]] && continue
         total=$((total + extra_bytes))
         measured+=("$(printf '%020d%s%s%s%s%s%s%s%s%s%s%s%s' "$extra_bytes" "$sep" "$extra_path" "$sep" "Listede olmayan büyük dizin" "$sep" "listede yok; silmeden önce içeriğe bak" "$sep" "" "$sep" "ok" "$sep" "-")")
-    done < <(kesif_extra_dirs | LC_ALL=C sort -t$'\t' -k1,1rn -k2,2 | awk -v sinir="$KESIF_EXTRA_LIMIT" 'NR <= sinir')
+    done < <(kesif_extra_dirs "$extra_durum_dosyasi" | LC_ALL=C sort -t$'\t' -k1,1rn -k2,2 | awk -v sinir="$KESIF_EXTRA_LIMIT" 'NR <= sinir')
+    if [[ -n $extra_durum_dosyasi ]]; then
+        extra_durum=$(cat -- "$extra_durum_dosyasi" 2>/dev/null || true)
+        rm -f -- "$extra_durum_dosyasi"
+    fi
+    [[ $extra_durum == kesik ]] && extra_partial=true || extra_partial=false
 
     printf '%-10s %-40s %s\n' "BOYUT" "KONUM" "NE YAPMALI"
     printf '%-10s %-40s %s\n' "----------" "----------------------------------------" "---------------------------------------"
@@ -5667,6 +5747,9 @@ kesif_report() {
     echo
     printf '  Ek tarama: /var (derinlik 2) ve ev dizini (sabit noktalarla çakışmayan en sığ dizinler); eşik %s, en fazla %s satır.\n' \
         "$(human_bytes "$KESIF_EXTRA_MIN_BYTES")" "$KESIF_EXTRA_LIMIT"
+    if [[ $extra_partial == true ]]; then
+        printf '  DİKKAT: ek tarama tamamlanamadı (süre aşımı ya da okuma hatası); listede olmayan büyük dizinler eksik olabilir.\n'
+    fi
     printf '  Ölçülen toplam: %s (%s konum)\n' "$(human_bytes "$total")" "$count"
     if (( partial_count > 0 )); then
         printf '  Kısmen ölçülen: %s konum (bazı alt girdiler okunamadı; boyut eksik olabilir)\n' "$partial_count"
@@ -5690,7 +5773,7 @@ kesif_report() {
         # arayüz dosyayı hemen okur, kısmi JSON çözümleme hatasına dönmemeli.
         local json_tmp="${JSON_FILE}.tmp.$$"
         if ! {
-            printf '{\n  "schema_version": %s,\n  "total_bytes": %s,\n  "spots": [\n' "$STATE_SCHEMA_VERSION" "$total"
+            printf '{\n  "schema_version": %s,\n  "total_bytes": %s,\n  "extra_scan_partial": %s,\n  "spots": [\n' "$RAPOR_SCHEMA_VERSION" "$total" "$extra_partial"
             local first=1 spot
             for spot in "${json_spots[@]}"; do
                 if (( first )); then first=0; else printf ',\n'; fi
@@ -6370,7 +6453,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
     echo
     if [[ -n $JSON_FILE ]]; then
         {
-            printf '{\n  "schema_version": %s,\n  "total_bytes": %s,\n  "total": "%s",\n  "steps": [\n' "$STATE_SCHEMA_VERSION" "$TOTAL_BYTES" "$(human_bytes "$TOTAL_BYTES")"
+            printf '{\n  "schema_version": %s,\n  "total_bytes": %s,\n  "total": "%s",\n  "steps": [\n' "$RAPOR_SCHEMA_VERSION" "$TOTAL_BYTES" "$(human_bytes "$TOTAL_BYTES")"
             first=1
             for entry in "${JSON_ENTRIES[@]}"; do
                 if (( first )); then first=0; else printf ',\n'; fi

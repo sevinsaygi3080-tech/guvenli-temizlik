@@ -48,6 +48,8 @@ export function RemovePackages(arg1:Array<string>,arg2:boolean):Promise<string>;
 
 export function ScanBloat():Promise<main.ScanInfo>;
 
+export function ScanBloatNoHistory():Promise<main.ScanInfo>;
+
 export function ScanInventory():Promise<main.InventoryInfo>;
 
 export function ScanPackages():Promise<main.PackageGroups>;

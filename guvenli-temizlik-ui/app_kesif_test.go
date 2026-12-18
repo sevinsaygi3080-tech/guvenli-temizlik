@@ -151,3 +151,56 @@ func TestOpenFolderValidation(t *testing.T) {
 		t.Fatal("olmayan yol reddedilmeli")
 	}
 }
+
+// Farklı ölçüm tamlığındaki (ok vs partial) değerler eğilimde yan yana
+// gelmemeli: kısmi toplam tam toplamın yanında sahte artış/azalış gösterirdi.
+func TestKesifTrendSkipsStatusMismatch(t *testing.T) {
+	history := []kesifCacheEntry{
+		{AtUnix: 1, Spots: []BloatSpot{{Path: "/var/log", Bytes: 80, Status: "partial"}}},
+		{AtUnix: 2, Spots: []BloatSpot{{Path: "/var/log", Bytes: 90, Status: "partial"}}},
+	}
+	if got := kesifTrend(history, BloatSpot{Path: "/var/log", Bytes: 100, Status: "ok"}); got != nil {
+		t.Fatalf("durumu tutarsız taramalar eğilime girmemeli, gelen: %v", got)
+	}
+	if got := kesifTrend(history, BloatSpot{Path: "/var/log", Bytes: 95, Status: "partial"}); len(got) != 3 || got[0] != 80 || got[2] != 95 {
+		t.Fatalf("aynı durumdaki değerler eğilime girmeli, gelen: %v", got)
+	}
+}
+
+// Temizlik sonrası tazeleme taraması geçmişi doldurmaz: art arda birkaç
+// nokta temizlenirse gerçek eski taramalar 12 taramalık pencereden
+// itilmesin. ScanBloat ise kaydetmeye devam eder.
+func TestScanBloatNoHistorySkipsHistorySave(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	stub := filepath.Join(base, "stub.sh")
+	script := `#!/bin/sh
+prev=""
+for arg in "$@"; do
+    if [ "$prev" = "--json" ]; then
+        printf '{"total_bytes": 10, "spots": [{"path": "/var/log", "label": "l", "hint": "", "step": "", "bytes": 10, "status": "ok", "note": ""}]}' > "$arg"
+    fi
+    prev=$arg
+done
+exit 0
+`
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{scriptPath: stub}
+	historyFile := filepath.Join(base, "guvenli-temizlik-ui", kesifCacheFile)
+
+	if _, err := app.ScanBloatNoHistory(); err != nil {
+		t.Fatalf("tazeleme taraması hata verdi: %v", err)
+	}
+	if _, err := os.Stat(historyFile); !os.IsNotExist(err) {
+		t.Fatalf("tazeleme taraması geçmiş dosyası yazmamalı (hata: %v)", err)
+	}
+
+	if _, err := app.ScanBloat(); err != nil {
+		t.Fatalf("tarama hata verdi: %v", err)
+	}
+	if _, err := os.Stat(historyFile); err != nil {
+		t.Fatalf("kullanıcı taraması geçmişi kaydetmeli (hata: %v)", err)
+	}
+}

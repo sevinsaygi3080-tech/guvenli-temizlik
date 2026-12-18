@@ -2,7 +2,7 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus} from '../wailsjs/go/main/App';
 import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
@@ -882,7 +882,9 @@ function renderScan(scan) {
   const maxBytes = Math.max(1, ...spots.filter(measured).map((s) => s.bytes || 0));
   const rows = spots.map((spot, i) => {
     const prev = prevByPath.get(spot.path);
-    const delta = prev && measured(spot) && measured(prev)
+    // Delta yalnızca iki tarama aynı ölçüm tamlığında (ok↔ok, partial↔partial)
+    // karşılaştırılır: kısmi toplam tam toplamın yanında sahte artış/azalış gösterirdi.
+    const delta = prev && measured(spot) && measured(prev) && spot.status === prev.status
       ? signedDelta((spot.bytes || 0) - (prev.bytes || 0)) : null;
     const trend = measured(spot) ? trendDelta(spot.trend) : null;
     const trendHtml = trend ? ` <span class="trend delta ${trend.delta > 0 ? 'up' : 'down'}" title="Son ${trend.points} taramanın eğilimi"><svg class="spark" viewBox="0 0 48 14" width="48" height="14" aria-hidden="true"><polyline points="${sparklinePoints(spot.trend, 48, 14)}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg> ${signedDelta(trend.delta).text} eğilim</span>` : '';
@@ -1000,13 +1002,17 @@ async function runSpotClean(spot) {
     const result = await CleanStep(spot.step);
     setOutput(result, spot.step);
     // Refresh scan list so sizes reflect the cleanup; keep the clean output.
+    // Geçmişi doldurmaz: art arda birkaç nokta temizlenirse gerçek eski
+    // taramalar 12 taramalık eğilim penceresinden itilmesin.
+    let refreshNote = '';
     try {
-      const scan = await ScanBloat();
+      const scan = await ScanBloatNoHistory();
       renderScan(scan);
     } catch (e) {
       console.error(e);
+      refreshNote = ' Boyut tazelemesi başarısız: listedeki değerler temizlik öncesi hâlini gösterebilir.';
     }
-    showStatus(`${spot.step} tamamlandı.`, "success");
+    showStatus(`${spot.step} tamamlandı.${refreshNote}`, refreshNote ? 'error' : 'success');
   } catch (err) {
     setOutput(String(err), spot.step);
     showRunFailure(err, "Adım başarısız (günlüğe bakın).");

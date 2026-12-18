@@ -122,7 +122,9 @@ sed -i "s|timeout \"\$SCAN_TIMEOUT\" find|\"$TEST_HOME/stub-home-files\"|g" "$TE
 OUT1=$(mktemp)
 OUT2=$(mktemp)
 OUT3=$(mktemp)
-trap 'rm -f "$OUT1" "$OUT2" "$OUT3"; rm -rf "$TEST_HOME" "$REAL_HOME" "$REAL_OUT"' EXIT
+trap 'rm -f "$OUT1" "$OUT2" "$OUT3"; rm -rf "$TEST_HOME" "${REAL_HOME:-}" "${REAL_OUT:-}"' EXIT
+REAL_HOME=""
+REAL_OUT=""
 
 export HOME="$TEST_HOME"
 export XDG_STATE_HOME="$TEST_STATE"
@@ -1664,6 +1666,9 @@ require_text "$KESIF_OUT" "yetki yok: bu konum okunamıyor" || exit 1
 require_text "$KESIF_OUT" "ölçüm başarısız: boyut alınamadı" || exit 1
 require_text "$KESIF_OUT" "Kısmen ölçülen:" || exit 1
 require_text "$KESIF_OUT" "kısmi ölçüm:" || exit 1
+# Ek tarama ev taramasında da kısmi kaldı (.cache stub'ı hata veriyor): rapor
+# bunu bildirmeli; listede olmayan dizinler sessizce eksik kalmaz.
+require_text "$KESIF_OUT" "ek tarama tamamlanamadı" || exit 1
 # "root ile çalıştır" yalnızca izin hatası olan satırda geçmeli; genel ölçüm
 # hatasında bu öneri yanlış yönlendirme olur.
 python3 - "$KESIF_OUT" "$KESIF_HOME" <<'PY'
@@ -1706,6 +1711,10 @@ assert isinstance(report["total_bytes"], int) and report["total_bytes"] > 0
 spots = report["spots"]
 assert isinstance(spots, list) and spots, "rapor boş"
 required = {"path", "label", "hint", "step", "bytes", "status", "note"}
+# Ek tarama durumu üst-seviye alandır: nokta taramanın tamamı kısmi kaldıysa
+# doğru bildirilmeli (stub .cache'i ev ek taramasında da kısmi bırakıyor).
+assert isinstance(report["extra_scan_partial"], bool)
+assert report["extra_scan_partial"] is True, report["extra_scan_partial"]
 for spot in spots:
     assert required <= set(spot), spot
     assert isinstance(spot["path"], str) and spot["path"], spot
@@ -1839,6 +1848,131 @@ assert "journalctl --disk-usage" not in paths, paths
 assert "/var/lib/docker" not in paths, paths
 PY
 echo "PASS: --kesif komutu eksik kaynakları missing sayar ve listelemez" >&2
+
+# Ölçüm kaynakları asılı kalırsa (journald/Docker daemon'ı takılırsa) keşif
+# noktası zaman aşımı devreye girmeli: betik sonsuza dek beklememeli, nokta
+# "error" sayılıp diğer noktalara devam edilmeli.
+KESIF5_BIN="$TEST_HOME/kesif5-bin"
+mkdir -p "$KESIF5_BIN"
+printf '#!/bin/sh
+sleep 5
+' > "$KESIF5_BIN/journalctl"
+printf '#!/bin/sh
+sleep 5
+' > "$KESIF5_BIN/docker"
+chmod +x "$KESIF5_BIN/journalctl" "$KESIF5_BIN/docker"
+KESIF5_JSON="$TEST_HOME/kesif5-report.json"
+if ! PATH="$KESIF5_BIN:$KESIF_BIN:$PATH" env HOME="$KESIF_HOME" XDG_STATE_HOME="$KESIF_STATE" KESIF_SPOT_TIMEOUT=1 \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif --json "$KESIF5_JSON" >"$TEST_HOME/kesif5.out" 2>&1; then
+    echo "FAIL: --kesif (asılı ölçüm kaynakları) sıfır olmayan kodla çıktı" >&2
+    cat "$TEST_HOME/kesif5.out" >&2
+    exit 1
+fi
+python3 - "$KESIF5_JSON" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+by_path = {s["path"]: s for s in report["spots"]}
+assert by_path["journalctl --disk-usage"]["status"] == "error", by_path.get("journalctl --disk-usage")
+assert "/var/lib/docker" in by_path, sorted(by_path)
+assert by_path["/var/lib/docker"]["status"] == "error", by_path["/var/lib/docker"]
+PY
+echo "PASS: --kesif asılı journalctl/docker'ı zaman aşımıyla keser ve error sayar" >&2
+
+# sudo du da kısmi toplam + stderr verebilir: hata varsa nokta "ok" değil
+# "partial" işaretlenmeli; aksi hâlde eksik boyut sudo notuyla tam ölçüm gibi
+# sunulurdu.
+KESIF4_BIN="$TEST_HOME/kesif4-bin"
+mkdir -p "$KESIF4_BIN"
+cp "$KESIF2_BIN/du" "$KESIF4_BIN/du"
+cat >"$KESIF4_BIN/sudo" <<'STUBEOF'
+#!/bin/sh
+if [ "$1" = "-n" ]; then shift; fi
+if [ "$1" = "true" ]; then exit 0; fi
+if [ "$1" = "du" ]; then
+    for last; do :; done
+    echo "du: cannot read directory '$last/alt': Permission denied" >&2
+    printf '42424242\t%s\n' "$last"
+    exit 1
+fi
+exec "$@"
+STUBEOF
+chmod +x "$KESIF4_BIN/du" "$KESIF4_BIN/sudo"
+KESIF4_JSON="$TEST_HOME/kesif4-report.json"
+if ! PATH="$KESIF4_BIN:$KESIF_BIN:$PATH" env HOME="$KESIF_HOME" XDG_STATE_HOME="$KESIF_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif --json "$KESIF4_JSON" >"$TEST_HOME/kesif4.out" 2>&1; then
+    echo "FAIL: --kesif (kısmi sudo) sıfır olmayan kodla çıktı" >&2
+    cat "$TEST_HOME/kesif4.out" >&2
+    exit 1
+fi
+python3 - "$KESIF4_JSON" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+vartmp = [s for s in report["spots"] if s["path"] == "/var/tmp"]
+assert len(vartmp) == 1, vartmp
+assert vartmp[0]["status"] == "partial", vartmp[0]
+assert vartmp[0]["bytes"] == 42424242, vartmp[0]
+assert vartmp[0]["note"] == "sudo", vartmp[0]
+PY
+echo "PASS: --kesif sudo ölçümü hata verirse noktayı partial işaretler (ok değil)" >&2
+
+# Ek tarama tamamlanınca uyarı çıkmamalı ve KESIF_EXTRA_LIMIT uygulanmalı:
+# sessiz stub'larla iki aday varken limit 1 yalnızca en büyüğünü bırakmalı.
+KESIF6_BIN="$TEST_HOME/kesif6-bin"
+mkdir -p "$KESIF6_BIN"
+cat >"$KESIF6_BIN/du" <<'STUBEOF'
+#!/bin/sh
+path=""
+for arg in "$@"; do
+    case $arg in
+        -*) ;;
+        *) path=$arg ;;
+    esac
+done
+if [ "$path" = "/var" ]; then
+    printf '700000000\t/var/lib/buyukdizin\n'
+    exit 0
+fi
+case $path in
+    "$HOME/buyuk-klasor")
+        printf '900000000\t%s/buyuk-klasor\n' "$HOME"
+        printf '850000000\t%s/buyuk-klasor/alt\n' "$HOME"
+        exit 0
+        ;;
+esac
+printf '1000\t%s\n' "$path"
+STUBEOF
+chmod +x "$KESIF6_BIN/du"
+KESIF6_JSON="$TEST_HOME/kesif6-report.json"
+if ! PATH="$KESIF6_BIN:$KESIF_BIN:$PATH" env HOME="$KESIF_HOME" XDG_STATE_HOME="$KESIF_STATE" KESIF_EXTRA_LIMIT=1 \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif --json "$KESIF6_JSON" >"$TEST_HOME/kesif6.out" 2>&1; then
+    echo "FAIL: --kesif (tam ek tarama) sıfır olmayan kodla çıktı" >&2
+    cat "$TEST_HOME/kesif6.out" >&2
+    exit 1
+fi
+if grep -q "ek tarama tamamlanamadı" "$TEST_HOME/kesif6.out"; then
+    echo "FAIL: tam ek taramada gereksiz kısmi uyarısı çıktı" >&2
+    exit 1
+fi
+python3 - "$KESIF6_JSON" "$KESIF_HOME" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+assert report["extra_scan_partial"] is False, report["extra_scan_partial"]
+extras = [s for s in report["spots"] if s["label"] == "Listede olmayan büyük dizin"]
+assert [s["path"] for s in extras] == [sys.argv[2] + "/buyuk-klasor"], extras
+PY
+echo "PASS: --kesif tam ek taramada uyarı vermez ve KESIF_EXTRA_LIMIT uygulanır" >&2
+
+# Geçersiz KESIF_* ayarları (yapılandırma/ortam) sessizce timeout'a çöp
+# geçirip taramayı düşürmemeli: diğer ayarlarla aynı kapıdan reddedilmeli.
+KESIF7_JSON="$TEST_HOME/kesif7-report.json"
+if env HOME="$KESIF_HOME" XDG_STATE_HOME="$KESIF_STATE" KESIF_SPOT_TIMEOUT=abc KESIF_EXTRA_LIMIT=yok \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif --json "$KESIF7_JSON" >"$TEST_HOME/kesif7.out" 2>&1; then
+    echo "FAIL: geçersiz KESIF_* ayarları reddedilmedi" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/kesif7.out" 'KESIF_SPOT_TIMEOUT tam sayı olmalı' || exit 1
+require_text "$TEST_HOME/kesif7.out" 'KESIF_EXTRA_LIMIT tam sayı olmalı' || exit 1
+echo "PASS: geçersiz KESIF_* ayarları anlaşılır hatayla reddediliyor" >&2
 
 # Taslak koruma: KESIF_SPOTS satırları tam 5 alanlı (ipuçlarında alan ayırıcı
 # | geçemez) ve adım kimlikleri STEP_TABLE'da var olmalı; Go tarafındaki
