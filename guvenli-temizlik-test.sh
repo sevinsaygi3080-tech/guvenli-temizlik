@@ -1962,6 +1962,53 @@ assert [s["path"] for s in extras] == [sys.argv[2] + "/buyuk-klasor"], extras
 PY
 echo "PASS: --kesif tam ek taramada uyarı vermez ve KESIF_EXTRA_LIMIT uygulanır" >&2
 
+# UI ilerleme olayı (KESIF_PROGRESS): sabit noktalar ölçüldükçe, ölçüm bitmeden
+# satır satır yazılmalı; sayılar 1..N tekil olmalı; sabit noktalardan sonra ek
+# tarama aşaması ayrı bir satırla bildirilmeli. UI modu kapalıyken satır çıkmaz.
+KESIF_UI_BIN="$TEST_HOME/kesif-ui-bin"
+mkdir -p "$KESIF_UI_BIN"
+cat > "$KESIF_UI_BIN/du" <<STUBEOF
+#!/bin/sh
+case " \$* " in
+    *"/systemd/coredump"*) sleep 0.4 ;;
+esac
+exec "$KESIF_BIN/du" "\$@"
+STUBEOF
+chmod +x "$KESIF_UI_BIN/du"
+python3 - "$TEST_HOME/guvenli-temizlik.sh" "$KESIF_UI_BIN" "$KESIF_BIN" "$KESIF_HOME" "$KESIF_STATE" "$KESIF_OUT" <<'PY'
+import os, re, subprocess, sys
+script, ui_bin, kesif_bin, home, state, plain_out = sys.argv[1:]
+env = dict(os.environ, HOME=home, XDG_STATE_HOME=state, GUVENLI_TEMIZLIK_UI="1",
+           PATH=ui_bin + ":" + kesif_bin + ":" + os.environ.get("PATH", ""))
+proc = subprocess.Popen(["bash", script, "--kesif"], stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT, text=True, env=env)
+lines = []
+seen_while_running = False
+while True:
+    line = proc.stdout.readline()
+    if not line:
+        break
+    line = line.rstrip("\n")
+    lines.append(line)
+    if line.startswith("KESIF_PROGRESS ") and proc.poll() is None:
+        seen_while_running = True
+rc = proc.wait()
+assert rc == 0, (rc, lines[-5:])
+assert seen_while_running, "ilerleme satırı ancak süreç bitince okunabildi"
+nums, total = [], None
+for line in lines:
+    m = re.match(r"^KESIF_PROGRESS (\d+)/(\d+) (.+)$", line)
+    if m:
+        nums.append(int(m.group(1)))
+        total = int(m.group(2))
+assert total and sorted(nums) == list(range(1, total + 1)), (total, nums)
+assert any(line.startswith("KESIF_PROGRESS ek tarama:") for line in lines), lines
+first_table = next(i for i, line in enumerate(lines) if line.startswith("BOYUT"))
+assert all(i < first_table for i, line in enumerate(lines) if line.startswith("KESIF_PROGRESS ")), lines
+assert "KESIF_PROGRESS" not in open(plain_out, encoding="utf-8").read(), "UI dışı çalıştırmada ilerleme satırı çıktı"
+PY
+echo "PASS: --kesif UI ilerlemesi ölçüm sırasında akar, 1..N tekil ve ek tarama aşaması ayrı bildirilir" >&2
+
 # Geçersiz KESIF_* ayarları (yapılandırma/ortam) sessizce timeout'a çöp
 # geçirip taramayı düşürmemeli: diğer ayarlarla aynı kapıdan reddedilmeli.
 KESIF7_JSON="$TEST_HOME/kesif7-report.json"

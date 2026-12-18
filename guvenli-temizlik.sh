@@ -5680,6 +5680,19 @@ kesif_report() {
             (
                 IFS='|' read -r _sp _sl _sh _ss _st <<<"$entry"
                 kesif_measure_spot "$_sp" "$_ss" > "$spot_tmpdir/$spot_idx"
+                # Gerçek nokta ilerlemesi: ölçüm biter bitmez, tamamlanan sayısıyla
+                # yazılır. Sayı noclobber dosyasıyla atomik alınır; birden çok iş
+                # aynı anda bitse de sıra numaraları 1..N tekil kalır.
+                if [[ ${GUVENLI_TEMIZLIK_UI:-0} == 1 ]]; then
+                    _kesif_done=0
+                    while (( _kesif_done < ${#KESIF_SPOTS[@]} )); do
+                        _kesif_done=$((_kesif_done + 1))
+                        if ( set -o noclobber; : > "$spot_tmpdir/done.$_kesif_done" ) 2>/dev/null; then
+                            break
+                        fi
+                    done
+                    printf 'KESIF_PROGRESS %s/%s %s\n' "$_kesif_done" "${#KESIF_SPOTS[@]}" "$_sp" >&2
+                fi
             ) &
             spot_idx=$((spot_idx + 1)); _bg=$((_bg + 1))
             if (( _bg >= KESIF_PARALLEL )); then
@@ -5701,9 +5714,6 @@ kesif_report() {
         note=${note:-}
         [[ -n $status ]] || status=error
         [[ $bytes =~ ^[0-9]+$ ]] || bytes=0
-        if [[ ${GUVENLI_TEMIZLIK_UI:-0} == 1 ]]; then
-            printf 'KESIF_PROGRESS %s/%s %s\n' "$spot_idx" "${#KESIF_SPOTS[@]}" "$path" >&2
-        fi
         if [[ $status == "missing" ]]; then
             missing_count=$((missing_count + 1))
             continue
@@ -5723,6 +5733,12 @@ kesif_report() {
         fi
     done
     [[ -n $spot_tmpdir ]] && rm -rf "$spot_tmpdir"
+
+    # Sabit noktalar bitti; ek tarama ayrı ve uzun bir aşamadır (zaman aşımı
+    # KESIF_EXTRA_TIMEOUT). Arayüz sayaçta bu aşamayı açıkça göstersin.
+    if [[ ${GUVENLI_TEMIZLIK_UI:-0} == 1 ]]; then
+        printf 'KESIF_PROGRESS ek tarama: /var ve ev dizinleri\n' >&2
+    fi
 
     # Sabit listede olmayan büyük dizinler: en büyük KESIF_EXTRA_LIMIT tanesi.
     # Taramanın tamamlanıp tamamlanamadığı ayrı bildirilir: süre aşımı ya da
