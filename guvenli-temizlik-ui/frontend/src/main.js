@@ -955,7 +955,6 @@ function renderScan(scan) {
     // karşılaştırılır: kısmi toplam tam toplamın yanında sahte artış/azalış gösterirdi.
     const delta = prev && measured(spot) && measured(prev) && spot.status === prev.status
       ? signedDelta((spot.bytes || 0) - (prev.bytes || 0)) : null;
-    if (delta && delta.delta > 0) growers.push({spot, delta: delta.delta});
     const trend = measured(spot) ? trendDelta(spot.trend) : null;
     const trendHtml = trend ? ` <span class="trend delta ${trend.delta > 0 ? 'up' : 'down'}" title="Son ${trend.points} taramanın eğilimi"><svg class="spark" viewBox="0 0 48 14" width="48" height="14" aria-hidden="true"><polyline points="${sparklinePoints(spot.trend, 48, 14)}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg> ${signedDelta(trend.delta).text} eğilim</span>` : '';
     const reason = spot.note === 'sudo'
