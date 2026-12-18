@@ -12,7 +12,7 @@ export function createPackagesRemover({checked, removePackages, removeApps, addI
     const imageNames = checked('appimage');
     if (aptNames.length === 0 && snapNames.length === 0 && flatNames.length === 0 && imageNames.length === 0) {
       showStatus('Kaldırmak için en az bir paket/uygulama ya da AppImage seçin.', 'error');
-      return {ok: false, reason: 'empty'};
+      return;
     }
     const outputs = [];
     let failed = false;
@@ -22,6 +22,7 @@ export function createPackagesRemover({checked, removePackages, removeApps, addI
       showStatus('Kaldırma çalışıyor...', 'running');
       setOutput('Bekleyin...', 'paketler', false);
       try {
+        // Simülasyon yok: simülasyon ayrı düğmededir; bu akış purge'tur.
         if (aptNames.length > 0) outputs.push(await removePackages(aptNames, false));
         if (snapNames.length > 0) outputs.push(await removeApps('snap', snapNames));
         if (flatNames.length > 0) outputs.push(await removeApps('flatpak', flatNames));
@@ -40,14 +41,13 @@ export function createPackagesRemover({checked, removePackages, removeApps, addI
           (imageNames.length > 0 ? " Seçilen AppImage'lar plana eklenmedi; yeniden deneyin." : ''),
         'Meşgul: başka işlem kilidi tuttu. Kaldırma kısmen uygulanmış olabilir; günlüğü kontrol edip kilit kalkınca yeniden deneyin.'
       );
-      return {ok: false, reason: 'failed'};
+      return;
     }
     if (imageNames.length > 0) {
       await addImagesToPlan(imageNames);
-      return {ok: true, reason: 'planned'};
+      return;
     }
     showStatus('Seçilen uygulamalar kaldırıldı.', 'success');
     reload();
-    return {ok: true, reason: 'removed'};
   };
 }

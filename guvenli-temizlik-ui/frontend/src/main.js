@@ -463,7 +463,7 @@ function setBusy(value) {
   btnScan.disabled = value;
   btnInventory.disabled = value;
   btnConfirmApply.disabled = value;
-  for (const id of ['btn-pkg-sim', 'btn-pkg-remove', 'btn-pkg-plan']) {
+  for (const id of ['btn-pkg-sim', 'btn-pkg-remove']) {
     const b = document.getElementById(id);
     if (b) b.disabled = value;
   }
@@ -1079,12 +1079,11 @@ function renderPackages(groups) {
       <div class="pkg-actions">
         <button type="button" id="btn-pkg-sim" class="btn secondary small">Simülasyon (apt)</button>
         <button type="button" id="btn-pkg-remove" class="btn danger small">Seçilenleri kaldır</button>
-        <button type="button" id="btn-pkg-plan" class="btn secondary small">AppImage'ları plana ekle</button>
       </div>
       <p class="card-note">★ elle kurulmuş (apt-mark). Kaynak sınıflandırması apt politika tablosundan tahmin edilir; kaldırma bağımlılıkları apt ile çözer, sudo isteyebilir. AppImage dosyası doğrudan silinmez: seçip kaldırsanız bile silme planına eklenir — Temizlik sekmesinde Uygula'ya basınca silinir.</p>
     </div>`;
   packagesEl.querySelectorAll('.pkg-old-plan').forEach((btn) => {
-    btn.onclick = () => { rememberRetry(() => document.getElementById('btn-pkg-plan')?.click()); addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || []); };
+    btn.onclick = () => { rememberRetry(() => addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || [])); addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || []); };
   });
 }
 
@@ -1109,13 +1108,13 @@ function disarmPkgRemove() {
 // sessizce yok sayılmaz. Akışın kendisi birim testli bağımsız modüldedir.
 const removeSelectedPackages = createPackagesRemover({
   checked: pkgChecked,
-  removePackages: (names, simulation) => RemovePackages(names, simulation),
-  removeApps: (kind, names) => RemoveApps(kind, names),
+  removePackages: RemovePackages,
+  removeApps: RemoveApps,
   addImagesToPlan: (paths) => addAppImagesToPlan(paths, 'Plana eklemek için AppImage seçin.'),
   setBusy,
   setOutput,
   showStatus,
-  showFailure: (err, msg, busyMsg) => showRunFailure(err, msg, busyMsg),
+  showFailure: showRunFailure,
   reload: loadPackages,
 });
 
@@ -1147,8 +1146,6 @@ packagesEl.addEventListener('click', async (e) => {
     disarmPkgRemove();
     rememberRetry(() => document.getElementById('btn-pkg-remove')?.click());
     await removeSelectedPackages();
-  } else if (btn.id === 'btn-pkg-plan') {
-    addAppImagesToPlan(pkgChecked('appimage'), 'Plana eklemek için AppImage seçin.');
   }
 });
 
