@@ -2,7 +2,7 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
@@ -242,6 +242,10 @@ loadKesifAyarlar();
 loadTrashStatus();
 loadDoctorHealth();
 LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
+// Show the last stored scan at startup; no new measurement runs.
+LastKesif().then((scan) => {
+  if (scan && (scan.spots || []).length > 0) renderScan(scan);
+}).catch(() => { /* son tarama yoksa yer tutucu kalır */ });
 
 function isPlanStepId(id) {
   return PLAN_STEPS.includes(id);
@@ -913,11 +917,13 @@ function renderScan(scan) {
       <span class="scan-actions">${acts.join('')}</span>
     </div>`;
   }).join("");
+  const atNote = scan.at > 0
+    ? `son tarama: ${new Date(scan.at * 1000).toLocaleString('tr-TR', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})} · ` : '';
   const prevNote = scan.prevAt > 0
     ? ` · farklar önceki taramaya göre (${new Date(scan.prevAt * 1000).toLocaleDateString('tr-TR')})` : '';
   const card = showCard('scanCard', `
     <div class="result-head">
-      <h3>🔍 Sistem taraması</h3><span class="when">ölçüm silmez; "Temizle" önce dry-run gösterir${prevNote}</span>
+      <h3>🔍 Sistem taraması</h3><span class="when">${atNote}ölçüm silmez; "Temizle" önce dry-run gösterir${prevNote}</span>
       <div class="stat-chips">
         <span class="stat"><b>${spots.length}</b> konum</span>
         <span class="stat"><b>${formatBytes(scan.totalBytes)}</b></span>

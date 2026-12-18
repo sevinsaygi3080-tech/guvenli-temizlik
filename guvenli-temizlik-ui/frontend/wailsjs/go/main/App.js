@@ -74,6 +74,10 @@ export function LastInventory() {
   return window['go']['main']['App']['LastInventory']();
 }
 
+export function LastKesif() {
+  return window['go']['main']['App']['LastKesif']();
+}
+
 export function OpenFolder(arg1) {
   return window['go']['main']['App']['OpenFolder'](arg1);
 }

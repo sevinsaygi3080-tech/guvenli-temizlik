@@ -38,6 +38,8 @@ export function KesifAyarlariKaydet(arg1:number,arg2:number):Promise<void>;
 
 export function LastInventory():Promise<main.RememberedInventory>;
 
+export function LastKesif():Promise<main.ScanInfo>;
+
 export function OpenFolder(arg1:string):Promise<void>;
 
 export function PendingPlan():Promise<main.PlanInfo>;

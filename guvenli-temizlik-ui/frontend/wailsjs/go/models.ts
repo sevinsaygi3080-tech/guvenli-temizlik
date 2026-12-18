@@ -490,6 +490,7 @@ export namespace main {
 	    spots: BloatSpot[];
 	    totalBytes: number;
 	    output: string;
+	    at?: number;
 	    prevSpots: BloatSpot[];
 	    prevAt: number;
 	
@@ -502,6 +503,7 @@ export namespace main {
 	        this.spots = this.convertValues(source["spots"], BloatSpot);
 	        this.totalBytes = source["totalBytes"];
 	        this.output = source["output"];
+	        this.at = source["at"];
 	        this.prevSpots = this.convertValues(source["prevSpots"], BloatSpot);
 	        this.prevAt = source["prevAt"];
 	    }

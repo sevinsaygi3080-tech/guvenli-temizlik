@@ -52,6 +52,59 @@ func TestKesifHistoryMissing(t *testing.T) {
 	}
 }
 
+func TestLastKesifEmpty(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	got, err := (&App{}).LastKesif()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Spots) != 0 || got.At != 0 || got.TotalBytes != 0 {
+		t.Fatalf("geçmiş yokken boş tarama bilgisi dönmeli, gelen: %+v", got)
+	}
+}
+
+func TestLastKesifRestoresLastScan(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	now := time.Now().Unix()
+	saveKesifHistory([]kesifCacheEntry{
+		{AtUnix: now - 100, Spots: []BloatSpot{{Path: "/var/log", Bytes: 100, Status: "ok"}, {Path: "/tmp", Bytes: 50, Status: "denied"}}},
+		{AtUnix: now - 10, Spots: []BloatSpot{{Path: "/var/log", Bytes: 160, Status: "ok"}, {Path: "/tmp", Bytes: 0, Status: "denied"}}},
+	})
+	got, err := (&App{}).LastKesif()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.At != now-10 || got.PrevAt != now-100 {
+		t.Fatalf("zaman damgaları yanlış: %+v", got)
+	}
+	if got.TotalBytes != 160 {
+		t.Fatalf("toplam yalnızca ölçülen konumları saymalı, gelen: %d", got.TotalBytes)
+	}
+	if len(got.Spots) != 2 || len(got.PrevSpots) != 2 {
+		t.Fatalf("konumlar ve önceki konumlar gelmeli: %+v", got)
+	}
+	if len(got.Spots[0].Trend) != 2 || got.Spots[0].Trend[0] != 100 || got.Spots[0].Trend[1] != 160 {
+		t.Fatalf("eğilim geçmişten gelmeli, gelen: %v", got.Spots[0].Trend)
+	}
+	// Salt okunur: geri yükleme geçmişi değiştirmemeli.
+	path := filepath.Join(base, "guvenli-temizlik-ui", kesifCacheFile)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&App{}).LastKesif(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("LastKesif geçmiş dosyasını değiştirmemeli")
+	}
+}
+
 func TestKesifTrend(t *testing.T) {
 	history := []kesifCacheEntry{
 		{AtUnix: 1, Spots: []BloatSpot{{Path: "/var/log", Bytes: 100, Status: "ok"}, {Path: "/tmp", Bytes: 5, Status: "ok"}}},
