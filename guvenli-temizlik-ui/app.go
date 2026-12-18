@@ -1006,9 +1006,11 @@ func mergeKesifTimerSnapshot(history []kesifCacheEntry) []kesifCacheEntry {
 
 // writeKesifTSV mirrors a UI scan into the timer's TSV so --kesif-zamanla
 // compares against the latest measurement regardless of which side produced
-// it. Unmeasured spots that existed in the previous TSV are carried forward
-// as "eski" (same rule as kesif_snapshot_isle) so a partial UI scan does not
-// erase the timer's baseline.
+// it. Only measured (ok/partial) known spots are written, matching the
+// timer's own kesif_rows filter; extra dirs and non-measured spots are
+// excluded. Unmeasured known spots that existed in the previous TSV are
+// carried forward as "eski" (same rule as kesif_snapshot_isle) so a partial
+// UI scan does not erase the timer's baseline.
 func writeKesifTSV(entry kesifCacheEntry) {
 	path, err := kesifTSVPath()
 	if err != nil {
@@ -1021,7 +1023,10 @@ func writeKesifTSV(entry kesifCacheEntry) {
 	prev := readKesifTSV()
 	measured := map[string]struct{}{}
 	for _, s := range entry.Spots {
-		if s.Path != "" {
+		if s.Path == "" || s.Label == "Listede olmayan büyük dizin" {
+			continue
+		}
+		if s.Status == "ok" || s.Status == "partial" {
 			measured[s.Path] = struct{}{}
 		}
 	}
@@ -1038,7 +1043,10 @@ func writeKesifTSV(entry kesifCacheEntry) {
 	fmt.Fprintf(&b, "# guvenli-temizlik kesif-tsv v1\n")
 	fmt.Fprintf(&b, "#at\t%d\n", entry.AtUnix)
 	for _, s := range entry.Spots {
-		if s.Path == "" {
+		if s.Path == "" || s.Label == "Listede olmayan büyük dizin" {
+			continue
+		}
+		if s.Status != "ok" && s.Status != "partial" {
 			continue
 		}
 		fmt.Fprintf(&b, "%s\t%d\t%s\n", s.Path, s.Bytes, s.Status)

@@ -365,3 +365,39 @@ exit 0
 		t.Fatalf("tazeleme taraması timer TSV'sini yazmamalı (hata: %v)", err)
 	}
 }
+
+func TestWriteKesifTSVSkipsNonMeasuredAndExtra(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	tsvDir := filepath.Join(base, "guvenli-temizlik")
+	if err := os.MkdirAll(tsvDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Previous snapshot knew a spot that will now be denied.
+	prev := "# guvenli-temizlik kesif-tsv v1\n#at\t100\n/var/log\t1000\tok\n/var/lib/docker\t5000\tok\n"
+	if err := os.WriteFile(filepath.Join(tsvDir, "kesif-son.tsv"), []byte(prev), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeKesifTSV(kesifCacheEntry{AtUnix: 200, Spots: []BloatSpot{
+		{Path: "/var/log", Label: "Sistem günlüğü", Bytes: 1200, Status: "ok"},
+		{Path: "/var/lib/docker", Label: "Docker", Bytes: 0, Status: "denied"}, // ölçülemedi -> eski taşınmalı
+		{Path: "/run/user/1000/big", Label: "Listede olmayan büyük dizin", Bytes: 9999, Status: "ok"}, // extra -> TSV'ye girmez
+	}})
+	data, err := os.ReadFile(filepath.Join(tsvDir, "kesif-son.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(data)
+	if !strings.Contains(out, "/var/log\t1200\tok\n") {
+		t.Fatalf("ölçülen sabit nokta yazılmalı: %q", out)
+	}
+	if !strings.Contains(out, "/var/lib/docker\t5000\teski\n") {
+		t.Fatalf("denied nokta eski olarak taşınmalı: %q", out)
+	}
+	if strings.Contains(out, "/run/user/1000/big") {
+		t.Fatalf("extra dizin TSV'ye yazılmamalı: %q", out)
+	}
+	if strings.Contains(out, "\tdenied\n") {
+		t.Fatalf("denied satır TSV'ye yazılmamalı: %q", out)
+	}
+}
