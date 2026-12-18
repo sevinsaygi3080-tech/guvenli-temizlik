@@ -5701,6 +5701,9 @@ kesif_report() {
         note=${note:-}
         [[ -n $status ]] || status=error
         [[ $bytes =~ ^[0-9]+$ ]] || bytes=0
+        if [[ ${GUVENLI_TEMIZLIK_UI:-0} == 1 ]]; then
+            printf 'KESIF_PROGRESS %s/%s %s\n' "$spot_idx" "${#KESIF_SPOTS[@]}" "$path" >&2
+        fi
         if [[ $status == "missing" ]]; then
             missing_count=$((missing_count + 1))
             continue

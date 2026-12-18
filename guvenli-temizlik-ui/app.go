@@ -2,10 +2,12 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +17,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	runtime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // planSteps are the steps the script can write to a plan file. The other steps
@@ -33,6 +37,7 @@ var errScriptMissing = errors.New("guvenli-temizlik.sh bulunamadı. Lütfen beti
 
 // App struct
 type App struct {
+	ctx        context.Context
 	scriptPath string
 	planPath   string
 
@@ -54,6 +59,7 @@ func NewApp() *App {
 // startup resolves the cleanup script path and reattaches a plan that is still
 // waiting to be applied.
 func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
 	a.pruneStateBudget()
 	a.restorePlan()
 
@@ -200,6 +206,10 @@ func (a *App) runScript(args ...string) (string, error) {
 }
 
 func (a *App) runScriptContext(ctx context.Context, args ...string) (string, error) {
+	return a.runScriptContextStream(ctx, nil, args...)
+}
+
+func (a *App) runScriptContextStream(ctx context.Context, onLine func(string), args ...string) (string, error) {
 	if !a.runMu.TryLock() {
 		return "", fmt.Errorf("başka bir betik işlemi sürüyor; bitince tekrar dene")
 	}
@@ -220,7 +230,35 @@ func (a *App) runScriptContext(ctx context.Context, args ...string) (string, err
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = append(append([]string{}, os.Environ()...), "LANG=C.UTF-8", "GUVENLI_TEMIZLIK_UI=1")
 
-	output, err := cmd.CombinedOutput()
+	var output []byte
+	var err error
+	if onLine == nil {
+		output, err = cmd.CombinedOutput()
+	} else {
+		var buf bytes.Buffer
+		pr, pw := io.Pipe()
+		cmd.Stdout = io.MultiWriter(&buf, pw)
+		cmd.Stderr = io.MultiWriter(&buf, pw)
+		if startErr := cmd.Start(); startErr != nil {
+			pw.Close()
+			pr.Close()
+			return "", fmt.Errorf("betik başlatılamadı: %v", startErr)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			sc := bufio.NewScanner(pr)
+			sc.Buffer(make([]byte, 64*1024), 1024*1024)
+			for sc.Scan() {
+				onLine(sc.Text())
+			}
+		}()
+		err = cmd.Wait()
+		pw.Close()
+		<-done
+		_ = pr.Close()
+		output = buf.Bytes()
+	}
 	outStr := strings.TrimSpace(string(output))
 	if err != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {
@@ -736,7 +774,14 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 	defer cancel()
 	a.setScanCancel(cancel)
 	defer a.setScanCancel(nil)
-	out, err := a.runScriptContext(ctx, "--kesif", "--json", reportPath)
+	out, err := a.runScriptContextStream(ctx, func(line string) {
+		if !strings.HasPrefix(line, "KESIF_PROGRESS ") {
+			return
+		}
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "kesif:progress", strings.TrimPrefix(line, "KESIF_PROGRESS "))
+		}
+	}, "--kesif", "--json", reportPath)
 	if err != nil {
 		return ScanInfo{Output: out}, err
 	}

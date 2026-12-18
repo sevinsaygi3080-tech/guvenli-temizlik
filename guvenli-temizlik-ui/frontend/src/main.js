@@ -3,6 +3,7 @@ import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
   ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus} from '../wailsjs/go/main/App';
+import {EventsOn} from '../wailsjs/runtime/runtime';
 import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
@@ -1481,9 +1482,12 @@ btnScan.onclick = async () => {
   setBusy(true);
   btnScanCancel.hidden = false;
   const started = Date.now();
+  let progress = '';
+  const offProgress = EventsOn('kesif:progress', (msg) => { progress = String(msg || ''); });
   const tick = () => {
     const sec = Math.max(0, Math.floor((Date.now() - started) / 1000));
-    showStatus(`Sistem taranıyor… ${sec} sn · hiçbir dosya silinmez`, "running");
+    const detail = progress ? ` · ${progress}` : '';
+    showStatus(`Sistem taranıyor… ${sec} sn${detail} · hiçbir dosya silinmez`, "running");
   };
   tick();
   const scanTimer = setInterval(tick, 1000);
@@ -1507,6 +1511,7 @@ btnScan.onclick = async () => {
     }
   } finally {
     clearInterval(scanTimer);
+    offProgress();
     btnScanCancel.hidden = true;
     setBusy(false);
   }
