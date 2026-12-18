@@ -48,7 +48,7 @@ jobs:
         run: cd guvenli-temizlik-ui && go test .
       - name: Frontend unit tests
         working-directory: guvenli-temizlik-ui/frontend
-        run: node --test src/scan-format.test.mjs src/tabs.test.mjs src/modal.test.mjs src/packages-loader.test.mjs src/operation-status.test.mjs src/scheduled-jobs.test.mjs
+        run: node --test src/scan-format.test.mjs src/tabs.test.mjs src/modal.test.mjs src/packages-loader.test.mjs src/packages-remove.test.mjs src/operation-status.test.mjs src/scheduled-jobs.test.mjs
       - name: Install Wails CLI
         run: |
           for attempt in 1 2 3; do

@@ -3956,6 +3956,14 @@ printf 'x' > "$TEST_HOME/Apps2/Same.AppImage"
 printf 'yy' > "$TEST_HOME/Apps3/Same.AppImage"
 touch -d '2030-01-01' "$TEST_HOME/Apps3/Same.AppImage"
 printf 'z' > "$TEST_HOME/Apps1/Solo-3.1.AppImage"
+# Sürüm sonda değil ortada: -v<sayı>-<platform>-<mimari> biçimi de aynı
+# tabana gruplanmalı (yoksa eski sürüm "eski" işaretlenmez). v100 dosyasında
+# gerçek sistemdeki gibi noktasız ı'lı platform adı kullanılır.
+mkdir -p "$TEST_HOME/Apps4"
+printf 'x' > "$TEST_HOME/Apps4/KelimeOgren-v100-platform-ındependent-x86_64.AppImage"
+printf 'yy' > "$TEST_HOME/Apps4/KelimeOgren-v101-platform-independent-x86_64.AppImage"
+# Mimari + platform ekleri zinciri (-x86_64-linux) birlikte atılmalı.
+printf 'zzz' > "$TEST_HOME/Apps4/vibe-1.12.0-x86_64-linux.AppImage"
 PATH="$PAKET_FIX_BIN:$PATH" "$TEST_HOME/guvenli-temizlik.sh" --paketler --json "$PAKET_FIX_JSON" >"$PAKET_FIX_OUT" 2>&1 || {
     echo "FAIL: --paketler fikstür koşusu başarısız" >&2; exit 1; }
 if ! python3 - "$PAKET_FIX_JSON" <<'PYEOF'
@@ -3978,6 +3986,12 @@ assert len(sames) == 2 and sum(x["latest"] for x in sames) == 1, sames
 assert [x for x in sames if x["latest"]][0]["name"].endswith("Apps3/Same.AppImage"), sames
 solo = imgs["Solo-3.1.AppImage"]
 assert solo["latest"] is True and solo["version"] == "3.1", solo
+kel = [x for x in d["appImage"] if x["app"] == "KelimeOgren"]
+assert len(kel) == 2, kel
+assert {x["version"] for x in kel} == {"100", "101"}, kel
+assert [x for x in kel if x["latest"]][0]["version"] == "101", kel
+vibe = imgs["vibe-1.12.0-x86_64-linux.AppImage"]
+assert vibe["app"] == "vibe" and vibe["version"] == "1.12.0" and vibe["latest"] is True, vibe
 PYEOF
 then
     echo "FAIL: --paketler sınıflandırması fikstürle uyuşmuyor" >&2; exit 1

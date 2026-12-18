@@ -6,6 +6,7 @@ import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelSca
 import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
+import {createPackagesRemover} from './packages-remove.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
@@ -1015,8 +1016,10 @@ async function runSpotClean(spot) {
 }
 
 // Harici uygulamalar: elle/harici yüklenmiş paket ve uygulamalar gruplar
-// hâlinde listelenir; apt paketleri simülasyon + purge, snap/flatpak doğrudan,
-// AppImage'lar dosya planına eklenerek kaldırılmaya hazır tutulur.
+// hâlinde listelenir; apt paketleri simülasyon + purge, snap/flatpak doğrudan
+// kaldırılır. AppImage bir dosya olduğu için doğrudan silinmez: "Seçilenleri
+// kaldır" da dahil her yol onu silme planına ekler; silme Temizlik
+// sekmesinde Uygula'ya basınca olur.
 function pkgRow(kind, value, display, version, size, origin) {
   const title = origin ? `${display} — ${origin}` : display;
   return `<label class="file-row pkg-row">` +
@@ -1078,7 +1081,7 @@ function renderPackages(groups) {
         <button type="button" id="btn-pkg-remove" class="btn danger small">Seçilenleri kaldır</button>
         <button type="button" id="btn-pkg-plan" class="btn secondary small">AppImage'ları plana ekle</button>
       </div>
-      <p class="card-note">★ elle kurulmuş (apt-mark). Kaynak sınıflandırması apt politika tablosundan tahmin edilir; kaldırma bağımlılıkları apt ile çözer, sudo isteyebilir.</p>
+      <p class="card-note">★ elle kurulmuş (apt-mark). Kaynak sınıflandırması apt politika tablosundan tahmin edilir; kaldırma bağımlılıkları apt ile çözer, sudo isteyebilir. AppImage dosyası doğrudan silinmez: seçip kaldırsanız bile silme planına eklenir — Temizlik sekmesinde Uygula'ya basınca silinir.</p>
     </div>`;
   packagesEl.querySelectorAll('.pkg-old-plan').forEach((btn) => {
     btn.onclick = () => { rememberRetry(() => document.getElementById('btn-pkg-plan')?.click()); addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || []); };
@@ -1100,6 +1103,21 @@ function disarmPkgRemove() {
     btn.classList.remove('ready');
   }
 }
+
+// Kaldırma akışı (packages-remove.mjs): apt/snap/flatpak doğrudan kaldırılır;
+// seçili AppImage'lar — yalnızca onlar seçili olsa bile — silme planına gider,
+// sessizce yok sayılmaz. Akışın kendisi birim testli bağımsız modüldedir.
+const removeSelectedPackages = createPackagesRemover({
+  checked: pkgChecked,
+  removePackages: (names, simulation) => RemovePackages(names, simulation),
+  removeApps: (kind, names) => RemoveApps(kind, names),
+  addImagesToPlan: (paths) => addAppImagesToPlan(paths, 'Plana eklemek için AppImage seçin.'),
+  setBusy,
+  setOutput,
+  showStatus,
+  showFailure: (err, msg, busyMsg) => showRunFailure(err, msg, busyMsg),
+  reload: loadPackages,
+});
 
 packagesEl.addEventListener('click', async (e) => {
   const btn = e.target.closest('button');
@@ -1128,40 +1146,7 @@ packagesEl.addEventListener('click', async (e) => {
     }
     disarmPkgRemove();
     rememberRetry(() => document.getElementById('btn-pkg-remove')?.click());
-    const aptNames = pkgChecked('apt');
-    const snapNames = pkgChecked('snap');
-    const flatNames = pkgChecked('flatpak');
-    if (aptNames.length === 0 && snapNames.length === 0 && flatNames.length === 0) {
-      showStatus('Kaldırmak için en az bir paket/uygulama seçin.', 'error');
-      return;
-    }
-    setBusy(true);
-    showStatus('Kaldırma çalışıyor...', 'running');
-    setOutput('Bekleyin...', 'paketler', false);
-    const outputs = [];
-    let failed = false;
-    let failure;
-    try {
-      if (aptNames.length > 0) outputs.push(await RemovePackages(aptNames, false));
-      if (snapNames.length > 0) outputs.push(await RemoveApps('snap', snapNames));
-      if (flatNames.length > 0) outputs.push(await RemoveApps('flatpak', flatNames));
-    } catch (err) {
-      failed = true;
-      failure = err;
-      outputs.push(String(err));
-    }
-    setOutput(outputs.join('\n\n') || '(çıktı yok)', 'paketler');
-    setBusy(false);
-    if (!failed) {
-      showStatus('Seçilen uygulamalar kaldırıldı.', 'success');
-      loadPackages();
-    } else {
-      showRunFailure(
-        failure,
-        'Kaldırma tamamlanamadı (günlüğe bakın).',
-        'Meşgul: başka işlem kilidi tuttu. Kaldırma kısmen uygulanmış olabilir; günlüğü kontrol edip kilit kalkınca yeniden deneyin.'
-      );
-    }
+    await removeSelectedPackages();
   } else if (btn.id === 'btn-pkg-plan') {
     addAppImagesToPlan(pkgChecked('appimage'), 'Plana eklemek için AppImage seçin.');
   }

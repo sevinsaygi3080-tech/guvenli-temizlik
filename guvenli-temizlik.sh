@@ -5233,8 +5233,11 @@ paketleri_topla() {
 }
 
 # appimage_meta <yol>: "<taban>\t<surum>" yazar. Taban, .AppImage uzantısı
-# ve varsa mimari eki (örn. -x86_64) atılmış dosya adıdır; sürüm, sondaki
-# -<sayı...> / _<sayı...> parçasıdır (yoksa "-").
+# ve varsa mimari/platform ekleri (örn. -x86_64, -linux) atılmış dosya
+# adıdır; sürüm, sondaki -<sayı...> / _<sayı...> parçasıdır (yoksa "-").
+# Sürüm sonda değil de -v<sayı>-<platform> biçiminde ortadaysa da tanınır
+# (örn. KelimeOgren-v101-platform-independent-x86_64): aksi hâlde aynı
+# uygulamanın eski sürümü ayrı bir uygulama sanılıp "eski" işaretlenmez.
 appimage_meta() {
     local ad=${1##*/} taban surum="-"
     # Uzantı karşılaştırması LC_ALL=C ile yapılır: tr_TR locale'inde
@@ -5242,15 +5245,26 @@ appimage_meta() {
     if [[ $(printf '%s' "${ad##*.}" | LC_ALL=C tr 'A-Z' 'a-z') == "appimage" ]]; then
         ad=${ad%.*}
     fi
-    ad=${ad%-x86_64}
-    ad=${ad%-amd64}
-    ad=${ad%-aarch64}
-    ad=${ad%-arm64}
-    ad=${ad%-i386}
-    ad=${ad%-i686}
-    ad=${ad%-x64}
+    # Mimari/platform ekleri zincir yapabilir (örn. -x86_64-linux): bilinen
+    # ekler tükenene kadar ardı ardına atılır.
+    while :; do
+        case $ad in
+            *-x86_64) ad=${ad%-x86_64} ;;
+            *-amd64) ad=${ad%-amd64} ;;
+            *-aarch64) ad=${ad%-aarch64} ;;
+            *-arm64) ad=${ad%-arm64} ;;
+            *-i386) ad=${ad%-i386} ;;
+            *-i686) ad=${ad%-i686} ;;
+            *-x64) ad=${ad%-x64} ;;
+            *-linux) ad=${ad%-linux} ;;
+            *) break ;;
+        esac
+    done
     taban=$ad
     if [[ $ad =~ ^(.*)[-_][vV]?([0-9]+(\.[0-9]+)*)$ ]]; then
+        taban=${BASH_REMATCH[1]}
+        surum=${BASH_REMATCH[2]}
+    elif [[ $ad =~ ^(.*)-[vV]([0-9]+(\.[0-9]+)*)- ]]; then
         taban=${BASH_REMATCH[1]}
         surum=${BASH_REMATCH[2]}
     fi
