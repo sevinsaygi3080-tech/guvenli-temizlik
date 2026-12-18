@@ -920,14 +920,18 @@ function renderScan(scan) {
     ? `son tarama: ${new Date(scan.at * 1000).toLocaleString('tr-TR', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})} · ` : '';
   const prevNote = scan.prevAt > 0
     ? ` · farklar önceki taramaya göre (${new Date(scan.prevAt * 1000).toLocaleDateString('tr-TR')})` : '';
+  const partialWarn = scan.extraScanPartial
+    ? `<div class="trend-note"><b class="up">DİKKAT:</b> ek tarama tamamlanamadı (süre aşımı ya da okuma hatası); listede olmayan büyük dizinler eksik olabilir.</div>` : '';
   const card = showCard('scanCard', `
     <div class="result-head">
       <h3>🔍 Sistem taraması</h3><span class="when">${atNote}ölçüm silmez; "Temizle" önce dry-run gösterir${prevNote}</span>
       <div class="stat-chips">
+        ${scan.extraScanPartial ? '<span class="stat warn">Ek tarama tamamlanamadı</span>' : ''}
         <span class="stat"><b>${spots.length}</b> konum</span>
         <span class="stat"><b>${formatBytes(scan.totalBytes)}</b></span>
       </div>
     </div>
+    ${partialWarn}
     ${rows}
   `);
 

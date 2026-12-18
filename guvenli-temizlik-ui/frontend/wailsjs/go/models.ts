@@ -491,6 +491,7 @@ export namespace main {
 	    totalBytes: number;
 	    output: string;
 	    at?: number;
+	    extraScanPartial: boolean;
 	    prevSpots: BloatSpot[];
 	    prevAt: number;
 	
@@ -504,6 +505,7 @@ export namespace main {
 	        this.totalBytes = source["totalBytes"];
 	        this.output = source["output"];
 	        this.at = source["at"];
+	        this.extraScanPartial = source["extraScanPartial"];
 	        this.prevSpots = this.convertValues(source["prevSpots"], BloatSpot);
 	        this.prevAt = source["prevAt"];
 	    }

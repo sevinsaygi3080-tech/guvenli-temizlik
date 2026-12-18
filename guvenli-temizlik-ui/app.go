@@ -395,6 +395,10 @@ type ScanInfo struct {
 	// At is when the restored scan was measured (Unix seconds). Zero for
 	// a fresh scan; the caller already knows when it ran.
 	At int64 `json:"at,omitempty"`
+	// ExtraScanPartial is true when the extra directory scan hit a timeout
+	// or read error, so large directories outside the fixed list may be
+	// missing from Spots.
+	ExtraScanPartial bool `json:"extraScanPartial"`
 	// PrevSpots/PrevAt are the previous scan from the state cache, so the
 	// UI can show per-spot deltas. Empty/zero on the first scan.
 	PrevSpots []BloatSpot `json:"prevSpots"`
@@ -794,8 +798,9 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 		return ScanInfo{Output: out}, fmt.Errorf("tarama raporu okunamadı: %v", err)
 	}
 	var report struct {
-		TotalBytes int64       `json:"total_bytes"`
-		Spots      []BloatSpot `json:"spots"`
+		TotalBytes       int64       `json:"total_bytes"`
+		Spots            []BloatSpot `json:"spots"`
+		ExtraScanPartial bool        `json:"extra_scan_partial"`
 	}
 	if err := json.Unmarshal(data, &report); err != nil {
 		return ScanInfo{Output: out}, fmt.Errorf("tarama raporu çözümlenemedi: %v", err)
@@ -821,7 +826,7 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 	}
 	if record {
 		at := time.Now().Unix()
-		history = append(history, kesifCacheEntry{AtUnix: at, Spots: cached})
+		history = append(history, kesifCacheEntry{AtUnix: at, Spots: cached, ExtraPartial: report.ExtraScanPartial})
 		if len(history) > kesifHistoryMax {
 			history = history[len(history)-kesifHistoryMax:]
 		}
@@ -831,7 +836,7 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 		// both sides tell the same story.
 		writeKesifTSV(kesifCacheEntry{AtUnix: at, Spots: cached})
 	}
-	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out, PrevSpots: prevSpots, PrevAt: prevAt}, nil
+	return ScanInfo{Spots: report.Spots, TotalBytes: report.TotalBytes, Output: out, ExtraScanPartial: report.ExtraScanPartial, PrevSpots: prevSpots, PrevAt: prevAt}, nil
 }
 
 // LastKesif returns the most recent stored bloat scan, so the window can show
@@ -859,7 +864,7 @@ func (a *App) LastKesif() (ScanInfo, error) {
 		prevSpots = history[len(history)-2].Spots
 		prevAt = history[len(history)-2].AtUnix
 	}
-	return ScanInfo{Spots: spots, TotalBytes: total, At: last.AtUnix, PrevSpots: prevSpots, PrevAt: prevAt}, nil
+	return ScanInfo{Spots: spots, TotalBytes: total, At: last.AtUnix, ExtraScanPartial: last.ExtraPartial, PrevSpots: prevSpots, PrevAt: prevAt}, nil
 }
 
 func (a *App) setScanCancel(fn context.CancelFunc) {
@@ -905,8 +910,9 @@ const kesifCacheFile = "kesif-son.json"
 const kesifHistoryMax = 12
 
 type kesifCacheEntry struct {
-	AtUnix int64       `json:"at"`
-	Spots  []BloatSpot `json:"spots"`
+	AtUnix       int64       `json:"at"`
+	Spots        []BloatSpot `json:"spots"`
+	ExtraPartial bool        `json:"extraPartial,omitempty"`
 }
 
 type kesifCacheV2 struct {

@@ -69,11 +69,14 @@ func TestLastKesifRestoresLastScan(t *testing.T) {
 	now := time.Now().Unix()
 	saveKesifHistory([]kesifCacheEntry{
 		{AtUnix: now - 100, Spots: []BloatSpot{{Path: "/var/log", Bytes: 100, Status: "ok"}, {Path: "/tmp", Bytes: 50, Status: "denied"}}},
-		{AtUnix: now - 10, Spots: []BloatSpot{{Path: "/var/log", Bytes: 160, Status: "ok"}, {Path: "/tmp", Bytes: 0, Status: "denied"}}},
+		{AtUnix: now - 10, Spots: []BloatSpot{{Path: "/var/log", Bytes: 160, Status: "ok"}, {Path: "/tmp", Bytes: 0, Status: "denied"}}, ExtraPartial: true},
 	})
 	got, err := (&App{}).LastKesif()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !got.ExtraScanPartial {
+		t.Fatalf("ek tarama kısmi bilgisi geri yüklenmeli: %+v", got)
 	}
 	if got.At != now-10 || got.PrevAt != now-100 {
 		t.Fatalf("zaman damgaları yanlış: %+v", got)
