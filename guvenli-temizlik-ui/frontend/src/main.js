@@ -595,6 +595,7 @@ document.getElementById('tarama-subtabs')?.addEventListener('keydown', (e) => {
   activateTaramaSubtab(next);
   document.querySelector(`.tarama-subtab[data-subtab="${next}"]`)?.focus();
 });
+activateTaramaSubtab('kesif');
 document.querySelector('.tabbar')?.addEventListener('click', (e) => {
   const tab = e.target.closest('.tab');
   if (tab && isTabName(tab.dataset.tab)) activateTab(tab.dataset.tab);
@@ -947,13 +948,6 @@ function renderScan(scan) {
 
   // Büyüyen kaynaklar: önceki taramayla aynı statüde kıyaslanabilen ve artanlar.
   const growers = [];
-  for (const spot of spots) {
-    const prev = prevByPath.get(spot.path);
-    if (!prev || !measured(spot) || !measured(prev) || spot.status !== prev.status) continue;
-    const d = (spot.bytes || 0) - (prev.bytes || 0);
-    if (d > 0) growers.push({spot, delta: d});
-  }
-  growers.sort((a, b) => b.delta - a.delta);
 
   const rows = spots.map((spot, i) => {
     const prev = prevByPath.get(spot.path);
@@ -961,6 +955,7 @@ function renderScan(scan) {
     // karşılaştırılır: kısmi toplam tam toplamın yanında sahte artış/azalış gösterirdi.
     const delta = prev && measured(spot) && measured(prev) && spot.status === prev.status
       ? signedDelta((spot.bytes || 0) - (prev.bytes || 0)) : null;
+    if (delta && delta.delta > 0) growers.push({spot, delta: delta.delta});
     const trend = measured(spot) ? trendDelta(spot.trend) : null;
     const trendHtml = trend ? ` <span class="trend delta ${trend.delta > 0 ? 'up' : 'down'}" title="Son ${trend.points} taramanın eğilimi"><svg class="spark" viewBox="0 0 48 14" width="48" height="14" aria-hidden="true"><polyline points="${sparklinePoints(spot.trend, 48, 14)}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg> ${signedDelta(trend.delta).text} eğilim</span>` : '';
     const reason = spot.note === 'sudo'
@@ -1017,6 +1012,7 @@ function renderScan(scan) {
       </div>
     </div>`;
   }).join("");
+  growers.sort((a, b) => b.delta - a.delta);
 
   const atNote = scan.at > 0
     ? `son tarama: ${new Date(scan.at * 1000).toLocaleString('tr-TR', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})} · ` : '';
