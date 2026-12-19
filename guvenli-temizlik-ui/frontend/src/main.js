@@ -2,7 +2,7 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus, BrowseInventoryDirectory} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {barPercent, escapeHTML, formatBytes, growingSpots, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
@@ -591,7 +591,60 @@ function showCard(id, html) {
   card.id = id;
   card.innerHTML = html;
   TAB_RESULTS[tabForCard(id)].prepend(card);
-  refreshResultsEmpty();
+ 
+  const parts = (info.path || ".").split("/").filter(Boolean);
+  const parentPath = parts.length > 1
+    ? parts.slice(0, -1).join("/")
+    : ".";
+
+  const parentButton = info.path && info.path != "."
+    ? `<button class="btn secondary tiny inv-browse-btn"
+        data-path="${escapeHTML(parentPath)}">Üst klasör</button>`
+    : "";
+
+  const rows = (info.entries || []).map((entry) => {
+    const size = entry.sizeComplete
+      ? formatBytes(entry.sizeBytes)
+      : `>= ${formatBytes(entry.sizeBytes)}`;
+
+    const type = entry.isSymlink
+      ? "sembolik bağlantı"
+      : entry.isDir ? "klasör" : "dosya";
+
+    const browse = entry.isDir && !entry.isSymlink
+      ? `<button class="btn secondary tiny inv-browse-btn"
+          data-path="${escapeHTML(entry.path)}">Aç</button>`
+      : "";
+
+    return `
+      <div class="inv-browser-entry">
+        <span>${entry.isDir ? "📁" : "📄"} ${escapeHTML(entry.name)}</span>
+        <span>${type}</span>
+        <span>${size}</span>
+        ${browse}
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="inv-browser-head">
+      <b>${escapeHTML(info.path || ".")}</b>
+      ${parentButton}
+    </div>
+
+    ${rows || '<div class="result-empty">Klasör boş.</div>'}
+
+    ${(info.warnings || []).map((w) =>
+      `<div class="inv-browser-warning">${escapeHTML(w)}</div>`
+    ).join("")}
+
+    <div class="inv-browser-note">
+      Boyutlar mantıksal dosya boyutlarıdır.
+      Bu işlem dosyaları değiştirmez veya silmez.
+    </div>
+  `;
+}
+refreshResultsEmpty();
   return card;
 }
 
@@ -742,7 +795,16 @@ function subTabsHtml(sections) {
   return `<div class="subtabs-host"><div class="subtabs">${tabs}</div>${panels}</div>`;
 }
 
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
+
+const browseBtn = e.target.closest(".inv-browse-btn");
+
+if (browseBtn) {
+  e.stopPropagation();
+  await loadInventoryBrowse(browseBtn);
+  return;
+}
+
   const tab = e.target.closest('.subtab');
   if (!tab) return;
   const host = tab.closest('.subtabs-host');
@@ -1983,7 +2045,262 @@ function renderInventory(inv) {
   refreshResultsEmpty();
 }
 
-// Inventory row detail toggle + actions (scan-row style).
+
+  const parts = (info.path || ".").split("/").filter(Boolean);
+  const parentPath = parts.length > 1
+    ? parts.slice(0, -1).join("/")
+    : ".";
+
+  const parentButton = info.path && info.path != "."
+    ? `<button class="btn secondary tiny inv-browse-btn"
+        data-path="${escapeHTML(parentPath)}">Üst klasör</button>`
+    : "";
+
+  const rows = (info.entries || []).map((entry) => {
+    const size = entry.sizeComplete
+      ? formatBytes(entry.sizeBytes)
+      : `>= ${formatBytes(entry.sizeBytes)}`;
+
+    const type = entry.isSymlink
+      ? "sembolik bağlantı"
+      : entry.isDir ? "klasör" : "dosya";
+
+    const browse = entry.isDir && !entry.isSymlink
+      ? `<button class="btn secondary tiny inv-browse-btn"
+          data-path="${escapeHTML(entry.path)}">Aç</button>`
+      : "";
+
+    return `
+      <div class="inv-browser-entry">
+        <span>${entry.isDir ? "📁" : "📄"} ${escapeHTML(entry.name)}</span>
+        <span>${type}</span>
+        <span>${size}</span>
+        ${browse}
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="inv-browser-head">
+      <b>${escapeHTML(info.path || ".")}</b>
+      ${parentButton}
+    </div>
+
+    ${rows || '<div class="result-empty">Klasör boş.</div>'}
+
+    ${(info.warnings || []).map((w) =>
+      `<div class="inv-browser-warning">${escapeHTML(w)}</div>`
+    ).join("")}
+
+    <div class="inv-browser-note">
+      Boyutlar mantıksal dosya boyutlarıdır.
+      Bu işlem dosyaları değiştirmez veya silmez.
+    </div>
+  `;
+}
+
+unction inventoryBrowseRows(info) {
+  const parts = (info.path || ".").split("/").filter(Boolean);
+  const parentPath = parts.length > 1
+    ? parts.slice(0, -1).join("/")
+    : ".";
+
+  const parentButton = info.path && info.path != "."
+    ? `<button class="btn secondary tiny inv-browse-btn"
+        data-path="${escapeHTML(parentPath)}">Üst klasör</button>`
+    : "";
+
+  const rows = (info.entries || []).map((entry) => {
+    const size = entry.sizeComplete
+      ? formatBytes(entry.sizeBytes)
+      : `>= ${formatBytes(entry.sizeBytes)}`;
+
+    const type = entry.isSymlink
+      ? "sembolik bağlantı"
+      : entry.isDir ? "klasör" : "dosya";
+
+    const browse = entry.isDir && !entry.isSymlink
+      ? `<button class="btn secondary tiny inv-browse-btn"
+          data-path="${escapeHTML(entry.path)}">Aç</button>`
+      : "";
+
+    return `
+      <div class="inv-browser-entry">
+        <span>${entry.isDir ? "📁" : "📄"} ${escapeHTML(entry.name)}</span>
+        <span>${type}</span>
+        <span>${size}</span>
+        ${browse}
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="inv-browser-head">
+      <b>${escapeHTML(info.path || ".")}</b>
+      ${parentButton}
+    </div>
+
+    ${rows || '<div class="result-empty">Klasör boş.</div>'}
+
+    ${(info.warnings || []).map((w) =>
+      `<div class="inv-browser-warning">${escapeHTML(w)}</div>`
+    ).join("")}
+
+    <div class="inv-browser-note">
+      Boyutlar mantıksal dosya boyutlarıdır.
+      Bu işlem dosyaları değiştirmez veya silmez.
+    </div>
+  `;
+}
+async function loadInventoryBrowse(button) {
+  const row = button.closest(".inv-row");
+  const detail = row?.querySelector(".scan-detail");
+
+  if (!row || !detail) return;
+
+  let panel = detail.querySelector(".inv-browser-panel");
+
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.className = "inv-browser-panel";
+    detail.append(panel);
+  }
+
+  const requestedPath = button.dataset.path || ".";
+
+  if (
+    panel.dataset.loaded === "true" &&
+    panel.dataset.path === requestedPath
+  ) {
+    panel.hidden = !panel.hidden;
+    return;
+  }
+
+  panel.hidden = false;
+  panel.dataset.path = requestedPath;
+  panel.dataset.loaded = "false";
+  panel.innerHTML = "<div>Yükleniyor…</div>";
+
+  button.disabled = true;
+
+  try {
+    const result = await BrowseInventoryDirectory(requestedPath);
+    panel.innerHTML = inventoryBrowseRows(result);
+    panel.dataset.loaded = "true";
+  } catch (err) {
+    panel.innerHTML =
+      `<div class="inv-browser-warning">${escapeHTML(String(err))}</div>`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+  const parts = (info.path || ".").split("/").filter(Boolean);
+  const parentPath = parts.length > 1
+    ? parts.slice(0, -1).join("/")
+    : ".";
+
+  const parentButton = info.path && info.path != "."
+    ? `<button class="btn secondary tiny inv-browse-btn"
+        data-path="${escapeHTML(parentPath)}">Üst klasör</button>`
+    : "";
+
+  const rows = (info.entries || []).map((entry) => {
+    const size = entry.sizeComplete
+      ? formatBytes(entry.sizeBytes)
+      : `>= ${formatBytes(entry.sizeBytes)}`;
+
+    const type = entry.isSymlink
+      ? "sembolik bağlantı"
+      : entry.isDir ? "klasör" : "dosya";
+
+    const browse = entry.isDir && !entry.isSymlink
+      ? `<button class="btn secondary tiny inv-browse-btn"
+          data-path="${escapeHTML(entry.path)}">Aç</button>`
+      : "";
+
+    return `
+      <div class="inv-browser-entry">
+        <span>${entry.isDir ? "📁" : "📄"} ${escapeHTML(entry.name)}</span>
+        <span>${type}</span>
+        <span>${size}</span>
+        ${browse}
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="inv-browser-head">
+      <b>${escapeHTML(info.path || ".")}</b>
+      ${parentButton}
+    </div>
+
+    ${rows || '<div class="result-empty">Klasör boş.</div>'}
+
+    ${(info.warnings || []).map((w) =>
+      `<div class="inv-browser-warning">${escapeHTML(w)}</div>`
+    ).join("")}
+
+    <div class="inv-browser-note">
+      Boyutlar mantıksal dosya boyutlarıdır.
+      Bu işlem dosyaları değiştirmez veya silmez.
+    </div>
+  `;
+}
+
+  const parts = (info.path || ".").split("/").filter(Boolean);
+  const parentPath = parts.length > 1
+    ? parts.slice(0, -1).join("/")
+    : ".";
+
+  const parentButton = info.path && info.path != "."
+    ? `<button class="btn secondary tiny inv-browse-btn"
+        data-path="${escapeHTML(parentPath)}">Üst klasör</button>`
+    : "";
+
+  const rows = (info.entries || []).map((entry) => {
+    const size = entry.sizeComplete
+      ? formatBytes(entry.sizeBytes)
+      : `>= ${formatBytes(entry.sizeBytes)}`;
+
+    const type = entry.isSymlink
+      ? "sembolik bağlantı"
+      : entry.isDir ? "klasör" : "dosya";
+
+    const browse = entry.isDir && !entry.isSymlink
+      ? `<button class="btn secondary tiny inv-browse-btn"
+          data-path="${escapeHTML(entry.path)}">Aç</button>`
+      : "";
+
+    return `
+      <div class="inv-browser-entry">
+        <span>${entry.isDir ? "📁" : "📄"} ${escapeHTML(entry.name)}</span>
+        <span>${type}</span>
+        <span>${size}</span>
+        ${browse}
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="inv-browser-head">
+      <b>${escapeHTML(info.path || ".")}</b>
+      ${parentButton}
+    </div>
+
+    ${rows || '<div class="result-empty">Klasör boş.</div>'}
+
+    ${(info.warnings || []).map((w) =>
+      `<div class="inv-browser-warning">${escapeHTML(w)}</div>`
+    ).join("")}
+
+    <div class="inv-browser-note">
+      Boyutlar mantıksal dosya boyutlarıdır.
+      Bu işlem dosyaları değiştirmez veya silmez.
+    </div>
+  `;
+}
+Inventory row detail toggle + actions (scan-row style).
 document.addEventListener('click', async (e) => {
   const openBtn = e.target.closest('.inv-open-btn');
   if (openBtn) {
