@@ -61,7 +61,7 @@ npm ci --ignore-scripts
 npm run build
 popd
 pushd guvenli-temizlik-ui
-CGO_ENABLED=1 go build -trimpath -tags "production webkit2_41" -o ../guvenli-temizlik-ui-bin .
+GOTOOLCHAIN=auto CGO_ENABLED=1 go build -trimpath -tags "production webkit2_41" -o ../guvenli-temizlik-ui-bin .
 popd
 %endif
 
