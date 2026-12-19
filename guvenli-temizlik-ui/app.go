@@ -952,7 +952,11 @@ func kesifTrend(history []kesifCacheEntry, current BloatSpot) []int64 {
 }
 
 func loadKesifHistory() []kesifCacheEntry {
-	dir, err := planDir()
+// JSON format (kesif-son.json) is the single source of truth for the UI's
+// 12-scan trend history. The timer's TSV (kesif-son.tsv) is the timer's own
+// format; it is merged into the JSON history via mergeKesifTimerSnapshot() so
+// that a scan performed by either the UI or the CLI is visible to both sides.
+dir, err := planDir()
 	if err != nil {
 		return mergeKesifTimerSnapshot(nil)
 	}
