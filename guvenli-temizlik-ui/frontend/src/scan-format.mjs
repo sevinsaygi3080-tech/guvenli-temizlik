@@ -100,3 +100,19 @@ export function sparklinePoints(values, width, height) {
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   }).join(" ");
 }
+
+// Büyüyen kaynaklar: önceki taramaya göre yalnızca iki tarama da ölçülmüş ve
+// aynı ölçüm tamlığındaysa (ok↔ok, partial↔partial) kıyaslanır; kısmi toplam
+// tam toplamın yanında sahte artış göstermesin. Büyükten küçüğe sıralı döner.
+export function growingSpots(spots, prevSpots) {
+  const measured = (s) => s?.status === "ok" || s?.status === "partial";
+  const prevByPath = new Map((prevSpots || []).map((s) => [s.path, s]));
+  const out = [];
+  for (const spot of spots || []) {
+    const prev = prevByPath.get(spot.path);
+    if (!measured(spot) || !measured(prev) || spot.status !== prev.status) continue;
+    const delta = (spot.bytes || 0) - (prev.bytes || 0);
+    if (delta > 0) out.push({ spot, delta });
+  }
+  return out.sort((a, b) => b.delta - a.delta);
+}

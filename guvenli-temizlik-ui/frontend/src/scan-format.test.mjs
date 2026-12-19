@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta } from "./scan-format.mjs";
+import { barPercent, escapeHTML, formatBytes, growingSpots, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta } from "./scan-format.mjs";
 
 test("ölçülemeyen konum 'ölçülemedi' yazar", () => {
   const denied = {
@@ -118,4 +118,29 @@ test("eğilim: yetersiz ya da değişimsiz seride null", () => {
 test("escapeHTML özel karakterleri kaçırır", () => {
   assert.equal(escapeHTML(`<a href="x">'&'`), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;");
   assert.equal(escapeHTML(42), "42");
+});
+
+test("büyüyenler yalnızca aynı durumda ölçülen ve artanları alır", () => {
+  const prev = [
+    { path: "/var/log", bytes: 100, status: "ok" },
+    { path: "/var/tmp", bytes: 50, status: "partial" },
+    { path: "/var/lib/docker", bytes: 900, status: "ok" },
+    { path: "/eski", bytes: 10, status: "ok" },
+  ];
+  const spots = [
+    { path: "/var/log", bytes: 300, status: "ok", label: "Günlük" },
+    { path: "/var/tmp", bytes: 80, status: "partial", label: "Geçici" },
+    { path: "/var/lib/docker", bytes: 10, status: "ok", label: "Docker" },
+    { path: "/eski", bytes: 0, status: "denied", label: "Yetkisiz" },
+    { path: "/yeni", bytes: 500, status: "ok", label: "Önceki yok" },
+  ];
+  const got = growingSpots(spots, prev);
+  assert.deepEqual(got.map((g) => [g.spot.path, g.delta]), [["/var/log", 200], ["/var/tmp", 30]]);
+});
+
+test("büyüyenler durum değişince ya da önceki tarama yoksa kıyaslamaz", () => {
+  assert.deepEqual(growingSpots([{ path: "/a", bytes: 10, status: "ok" }], []), []);
+  assert.deepEqual(growingSpots([{ path: "/a", bytes: 10, status: "ok" }], [{ path: "/a", bytes: 1, status: "partial" }]), []);
+  assert.deepEqual(growingSpots([{ path: "/a", bytes: 10, status: "denied" }], [{ path: "/a", bytes: 1, status: "denied" }]), []);
+  assert.deepEqual(growingSpots(null, null), []);
 });

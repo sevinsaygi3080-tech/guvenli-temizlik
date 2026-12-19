@@ -4,7 +4,7 @@ import './app.css';
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
   ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
-import {barPercent, escapeHTML, formatBytes, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
+import {barPercent, escapeHTML, formatBytes, growingSpots, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
 import {createPackagesRemover} from './packages-remove.mjs';
@@ -1025,7 +1025,7 @@ function renderScan(scan) {
   const maxBytes = Math.max(1, ...spots.filter(measured).map((s) => s.bytes || 0));
 
   // Büyüyen kaynaklar: önceki taramayla aynı statüde kıyaslanabilen ve artanlar.
-  const growers = [];
+  const growers = growingSpots(spots, scan.prevSpots);
 
   const rows = spots.map((spot, i) => {
     const prev = prevByPath.get(spot.path);
@@ -1089,8 +1089,6 @@ function renderScan(scan) {
       </div>
     </div>`;
   }).join("");
-  growers.sort((a, b) => b.delta - a.delta);
-
   const atNote = scan.at > 0
     ? `son tarama: ${new Date(scan.at * 1000).toLocaleString('tr-TR', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})} · ` : '';
   const prevNote = scan.prevAt > 0
