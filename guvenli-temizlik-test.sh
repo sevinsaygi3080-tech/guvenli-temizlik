@@ -110,7 +110,11 @@ run_real() {
     fi
     # Girdi, PTY ayarı tamamlandıktan sonra verilir: erken gelen girdi arabellek
     # temizliğinde kaybolup betiği EOF ile baş başa bırakabilir (CI'da görüldü).
-    { sleep 0.3; printf '%s\n' "$input" || true; } | script -q -e -c "$*" /dev/null | tr -d '\r' >"$out"
+    # Komut, PTY'ye tek bir kabuk satırı olarak verilir; argümanlar boşluk
+    # içerebildiği için (ör. geçici dizin yolu) %q ile tırnaklanır.
+    local cmd
+    printf -v cmd '%q ' "$@"
+    { sleep 0.3; printf '%s\n' "$input" || true; } | script -q -e -c "$cmd" /dev/null | tr -d '\r' >"$out"
 }
 
 # Kopya ve değiştir: home_files içindeki timeout find çağrısını stub-home-files çağrısına dönüştür
@@ -1177,7 +1181,8 @@ echo "PASS: göreli XDG kökleri yoksayılıyor, sondaki eğik çizgiler kırpı
 # yorumlanmak yerine açık hatayla durur (gerçek mod PTY ile çalıştırılır;
 # --cop-kutusu kuru çalıştırmayla birleştirilemediğinden).
 TRASH_REL_OUT="$TEST_HOME/trash-rel.out"
-run_real "$TRASH_REL_OUT" "" "env HOME=\"$XDG_HOME_TEST\" \"$TEST_HOME/guvenli-temizlik.sh\" --cop-kutusu relative/trash --sadece big" || true
+run_real "$TRASH_REL_OUT" "" env HOME="$XDG_HOME_TEST" \
+    "$TEST_HOME/guvenli-temizlik.sh" --cop-kutusu relative/trash --sadece big || true
 require_text "$TRASH_REL_OUT" "mutlak yol olmalı" || exit 1
 echo "PASS: göreli çöp kutusu dizini açık hatayla reddediliyor" >&2
 
@@ -1186,9 +1191,11 @@ echo "PASS: göreli çöp kutusu dizini açık hatayla reddediliyor" >&2
 # için bu sınır kritiktir.
 for bad_trash in / /home "$XDG_HOME_TEST" /tmp /var/lib/nottrash; do
     TRASH_BAD_OUT="$TEST_HOME/trash-bad.out"
-    run_real "$TRASH_BAD_OUT" "" "env HOME=\"$XDG_HOME_TEST\" \"$TEST_HOME/guvenli-temizlik.sh\" --cop-kutusu $bad_trash --sadece big" || true
+    run_real "$TRASH_BAD_OUT" "" env HOME="$XDG_HOME_TEST" \
+        "$TEST_HOME/guvenli-temizlik.sh" --cop-kutusu "$bad_trash" --sadece big || true
     require_text "$TRASH_BAD_OUT" "özel bir alt dizin olmalı" || exit 1
-    run_real "$TRASH_BAD_OUT" "" "env HOME=\"$XDG_HOME_TEST\" \"$TEST_HOME/guvenli-temizlik.sh\" --cop-kutusu-temizle $bad_trash" || true
+    run_real "$TRASH_BAD_OUT" "" env HOME="$XDG_HOME_TEST" \
+        "$TEST_HOME/guvenli-temizlik.sh" --cop-kutusu-temizle "$bad_trash" || true
     require_text "$TRASH_BAD_OUT" "özel bir alt dizin olmalı" || exit 1
 done
 echo "PASS: tehlikeli çöp kutusu kökleri reddediliyor" >&2
@@ -1961,6 +1968,47 @@ extras = [s for s in report["spots"] if s["label"] == "Listede olmayan büyük d
 assert [s["path"] for s in extras] == [sys.argv[2] + "/buyuk-klasor"], extras
 PY
 echo "PASS: --kesif tam ek taramada uyarı vermez ve KESIF_EXTRA_LIMIT uygulanır" >&2
+
+# KESIF_EXTRA_LIMIT sınırları: üst sınır (100) kabul edilir, alt/üst dışı
+# değerler (0, 101) sessizce kırpılmak yerine açık hatayla reddedilir.
+KESIF6B_JSON="$TEST_HOME/kesif6b-report.json"
+if ! PATH="$KESIF6_BIN:$KESIF_BIN:$PATH" env HOME="$KESIF_HOME" XDG_STATE_HOME="$KESIF_STATE" KESIF_EXTRA_LIMIT=100 \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif --json "$KESIF6B_JSON" >"$TEST_HOME/kesif6b.out" 2>&1; then
+    echo "FAIL: KESIF_EXTRA_LIMIT=100 (üst sınır) kabul edilmedi" >&2
+    cat "$TEST_HOME/kesif6b.out" >&2
+    exit 1
+fi
+for bad_limit in 0 101; do
+    if env HOME="$KESIF_HOME" XDG_STATE_HOME="$KESIF_STATE" KESIF_EXTRA_LIMIT="$bad_limit" \
+        "$TEST_HOME/guvenli-temizlik.sh" --kesif --json "$KESIF6B_JSON" >"$TEST_HOME/kesif6b.out" 2>&1; then
+        echo "FAIL: KESIF_EXTRA_LIMIT=$bad_limit reddedilmedi" >&2
+        exit 1
+    fi
+    require_text "$TEST_HOME/kesif6b.out" 'KESIF_EXTRA_LIMIT 1 ile 100 arasında olmalı' || exit 1
+done
+echo "PASS: KESIF_EXTRA_LIMIT üst sınırı kabul edilir, aralık dışı değerler reddedilir" >&2
+
+# KESIF_SPOTS yolları $HOME'dan türetilir; boşluk içeren bir ev dizini
+# alanlara bölünüp yanlış ölçülmemeli (fuzz: boşluklu HOME).
+KESIF_SP_HOME="$TEST_HOME/kesif home"
+KESIF_SP_STATE="$TEST_HOME/kesif-sp-state"
+KESIF_SP_JSON="$TEST_HOME/kesif-sp-report.json"
+cp -a "$KESIF_HOME" "$KESIF_SP_HOME"
+mkdir -p "$KESIF_SP_STATE"
+if ! PATH="$KESIF_BIN:$PATH" env HOME="$KESIF_SP_HOME" XDG_STATE_HOME="$KESIF_SP_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif --json "$KESIF_SP_JSON" >"$TEST_HOME/kesif-sp.out" 2>&1; then
+    echo "FAIL: boşluklu HOME ile --kesif sıfır olmayan kodla çıktı" >&2
+    cat "$TEST_HOME/kesif-sp.out" >&2
+    exit 1
+fi
+python3 - "$KESIF_SP_JSON" "$KESIF_SP_HOME" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+cache = [s for s in report["spots"] if s["path"] == sys.argv[2] + "/.cache"]
+assert len(cache) == 1, [s["path"] for s in report["spots"] if "kesif home" in s["path"]]
+assert cache[0]["status"] == "partial", cache[0]
+PY
+echo "PASS: boşluk içeren HOME KESIF_SPOTS'ta doğru genişler" >&2
 
 # UI ilerleme olayı (KESIF_PROGRESS): sabit noktalar ölçüldükçe, ölçüm bitmeden
 # satır satır yazılmalı; sayılar 1..N tekil olmalı; sabit noktalardan sonra ek
