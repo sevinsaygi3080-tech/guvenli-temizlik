@@ -102,7 +102,8 @@
   flex: none;
 }
 
-.status-pill.busy {
+.status-pill.busy,
+.status-pill.running {
   background: rgba(69, 26, 3, 0.35);
   color: #fcd34d;
   border-color: #92400e;
@@ -145,12 +146,6 @@ textarea:focus-visible,
 }
 
 .btn-retry:focus-visible { outline: 2px solid #fbbf24; outline-offset: 1px; }
-
-.status-pill.running {
-  background: rgba(69, 26, 3, 0.35);
-  color: #fcd34d;
-  border-color: #92400e;
-}
 
 .status-pill.running .dot {
   background: #fbbf24;
@@ -259,7 +254,8 @@ textarea:focus-visible,
   border-color: #35507a;
 }
 
-.step-card:focus-within {
+.step-card:focus-within,
+.chip:focus-within {
   outline: 2px solid #3b82f6;
   outline-offset: 1px;
 }
@@ -396,11 +392,6 @@ textarea:focus-visible,
   background: #2563eb;
   border-color: #2563eb;
   color: #fff;
-}
-
-.chip:focus-within {
-  outline: 2px solid #3b82f6;
-  outline-offset: 1px;
 }
 
 /* Sonuç kartları */
@@ -584,17 +575,12 @@ textarea:focus-visible,
   white-space: nowrap;
 }
 
-.grow-row {
-  cursor: pointer;
-}
-
 .inv-grow-check {
   accent-color: #2563eb;
   flex: none;
 }
 
 .scan-main.grow-main { flex-direction: row; align-items: flex-start; gap: 8px; }
-.scan-main.grow-main .grow-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
 .grow-pick { flex: none; margin-top: 2px; cursor: pointer; }
 
 #btn-inv-plan {
@@ -604,6 +590,12 @@ textarea:focus-visible,
 .btn.small {
   padding: 6px 12px;
   font-size: 0.75rem;
+}
+
+/* Envanter satırlarının kompakt eylem düğmeleri. */
+.btn.tiny {
+  padding: 3px 8px;
+  font-size: 0.68rem;
 }
 
 .hist-svg {
@@ -629,10 +621,9 @@ textarea:focus-visible,
   font-size: 0.72rem;
 }
 
-.od-meta {
-  font-size: 0.72rem;
+/* İkincil/ipucu metni (JS'te class="muted" ile kullanılır). */
+.muted {
   color: var(--muted, #8a94a6);
-  margin: 0 0 6px 2px;
 }
 
 .od-guide {
@@ -662,11 +653,13 @@ textarea:focus-visible,
   cursor: pointer;
 }
 
-.tab:hover {
+.tab:hover,
+.pill-tab:hover {
   color: #dbe7f5;
 }
 
-.tab.active {
+.tab.active,
+.pill-tab.active {
   background: #16283f;
   color: #ffffff;
   border-color: #2b4a73;
@@ -686,16 +679,6 @@ textarea:focus-visible,
   font-size: 0.72rem;
   font-weight: 600;
   cursor: pointer;
-}
-
-.pill-tab:hover {
-  color: #dbe7f5;
-}
-
-.pill-tab.active {
-  background: #16283f;
-  color: #ffffff;
-  border-color: #2b4a73;
 }
 
 .log-tabs {
@@ -790,7 +773,8 @@ textarea:focus-visible,
   color: #86efac;
 }
 
-.scan-main {
+.scan-main,
+.scan-main.grow-main .grow-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1056,6 +1040,26 @@ textarea:focus-visible,
   .fs-mini {
     display: none;
   }
+
+  /* Dar pencerede satırlar tek sütuna yığılır: yol, çubuk, değer ve
+     eylemler alt alta okunur, taşma yerine sarar. */
+  .scan-row,
+  .bar-row,
+  .bar-row.plan-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .scan-row .v,
+  .bar-row .v,
+  .bar-row .d {
+    text-align: left;
+  }
+
+  .scan-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
 }
 
 .ayar-grid {
@@ -1128,4 +1132,3 @@ textarea:focus-visible,
 .scan-detail-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
 .scan-detail-actions .btn-link { font-size: 0.74rem; }
 .scan-grow-badge { color: #fca5a5; font-weight: 600; }
-.scan-shrink-badge { color: #86efac; font-weight: 600; }
