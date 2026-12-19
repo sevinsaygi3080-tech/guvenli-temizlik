@@ -1,7 +1,7 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.67" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.68" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
@@ -135,6 +135,10 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc release-signing.pub
 
 %changelog
+* Fri Dec 18 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.68-1
+- Envanter UI eşitlemesi: alt sekmeler (Özet/Büyüyenler/Dosyalar),
+  tıklanabilir satır ayrıntıları (yol/klasör aç/kopyala) ve tutarlı
+  ilerleme göstergesi; Go bağımlılık güvenlik güncellemeleri (Dependabot).
 * Fri Dec 18 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.67-1
 - Tarama UI: büyüyen kaynaklar özeti, tıklanabilir satır ayrıntısı
   (temizle/klasör aç/yolu kopyala hazır) ve Tarama sekmesinde alt

@@ -593,6 +593,10 @@ textarea:focus-visible,
   flex: none;
 }
 
+.scan-main.grow-main { flex-direction: row; align-items: flex-start; gap: 8px; }
+.scan-main.grow-main .grow-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.grow-pick { flex: none; margin-top: 2px; cursor: pointer; }
+
 #btn-inv-plan {
   margin-top: 8px;
 }
@@ -1095,13 +1099,17 @@ textarea:focus-visible,
 
 /* Tarama alt sekmeleri: kaydırmayı azaltır, bölümleri ayırır. */
 .subtabbar { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; padding: 2px 0; }
-.tarama-subtab {
+.tarama-subtab,
+.inv-subtab {
   appearance: none; border: 1px solid #2b3f5c; background: #101a2c; color: #b7c5d8;
   border-radius: 999px; padding: 6px 12px; font-size: 0.76rem; cursor: pointer;
 }
-.tarama-subtab:hover { border-color: #3b5a86; color: #e5edf7; }
-.tarama-subtab.active { background: #183153; border-color: #3b82f6; color: #eaf2ff; }
-.tarama-subtab:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+.tarama-subtab:hover,
+.inv-subtab:hover { border-color: #3b5a86; color: #e5edf7; }
+.tarama-subtab.active,
+.inv-subtab.active { background: #183153; border-color: #3b82f6; color: #eaf2ff; }
+.tarama-subtab:focus-visible,
+.inv-subtab:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
 .subpanel { min-width: 0; }
 .section-compact .step-title { margin-bottom: 8px; }
 .section-compact .result-card { margin-top: 10px; }

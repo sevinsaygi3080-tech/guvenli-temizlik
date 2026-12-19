@@ -83,8 +83,47 @@ document.querySelector('#app').innerHTML = `
         </div>
         <div id="inv-remembered"><div class="result-empty">Hatırlanan envanter yükleniyor…</div></div>
       </section>
-      <div id="results-envanter">
-        <div class="result-empty">Henüz envanter ölçümü yok. Aşağıdan Envanter düğmesiyle ölçüm yapın.</div>
+
+      <nav class="subtabbar" id="inv-subtabs" aria-label="Envanter alt bölümleri">
+        <button class="inv-subtab active" data-subtab="ozet" type="button">Özet</button>
+        <button class="inv-subtab" data-subtab="buyuyen" type="button">Büyüyenler</button>
+        <button class="inv-subtab" data-subtab="dosyalar" type="button">Dosyalar</button>
+      </nav>
+
+      <div class="subpanel" id="inv-subpanel-ozet">
+        <section class="section-compact">
+          <div class="step-title">
+            <h2>Dizin özeti</h2>
+            <span class="note">nerede yer kaplıyor; satıra tıklayınca ayrıntı ve kopyalama</span>
+          </div>
+          <div id="results-envanter">
+            <div class="result-empty">Henüz envanter ölçümü yok. Aşağıdan Envanter düğmesiyle ölçüm yapın.</div>
+          </div>
+        </section>
+      </div>
+
+      <div class="subpanel" id="inv-subpanel-buyuyen" hidden>
+        <section class="section-compact">
+          <div class="step-title">
+            <h2>Büyüyen dosyalar</h2>
+            <span class="note">önceki görüntüye göre büyüyenler — seçip plana alabilirsiniz</span>
+          </div>
+          <div id="results-envanter-buyuyen">
+            <div class="result-empty">Henüz envanter ölçümü yok.</div>
+          </div>
+        </section>
+      </div>
+
+      <div class="subpanel" id="inv-subpanel-dosyalar" hidden>
+        <section class="section-compact">
+          <div class="step-title">
+            <h2>Büyük dosyalar ve silinmiş-açık</h2>
+            <span class="note">büyük dosyalar izlenir; silinmiş-açık alan süreç kapanınca boşalır</span>
+          </div>
+          <div id="results-envanter-dosyalar">
+            <div class="result-empty">Henüz envanter ölçümü yok.</div>
+          </div>
+        </section>
       </div>
     </div>
 
@@ -199,6 +238,8 @@ const drawerMetaEl = document.getElementById("drawer-meta");
 const resultsEl = document.getElementById("results");
 const resultsEmptyEl = document.getElementById("results-empty");
 const invResultsEl = document.getElementById("results-envanter");
+const invGrowEl = document.getElementById("results-envanter-buyuyen");
+const invFilesEl = document.getElementById("results-envanter-dosyalar");
 const scanResultsEl = document.getElementById("results-tarama");
 const TAB_RESULTS = {temizlik: resultsEl, envanter: invResultsEl, tarama: scanResultsEl};
 const profileEl = document.getElementById("profile-card");
@@ -292,6 +333,12 @@ const SEMANTICS_TITLES = {
   'kullanıcı-dosya': 'Varsayılan kalıcı silme (geri indirilemez); çöp kutusu açıksa geçici karantina uygulanır.',
   'asla-dokunulmaz': 'Korunan yollar ölçülür ama silinmez.',
 };
+
+function parentDir(p) {
+  const s = String(p || '');
+  const i = s.lastIndexOf('/');
+  return i > 0 ? s.slice(0, i) : '/';
+}
 
 function renderSteps() {
   stepsGrid.innerHTML = availableSteps.map((s) => `
@@ -517,7 +564,7 @@ function setBusy(value) {
 // while no card exists there.
 function refreshResultsEmpty() {
   resultsEmptyEl.style.display = resultsEl.querySelector('.result-card') ? 'none' : '';
-  for (const el of [invResultsEl, scanResultsEl]) {
+  for (const el of [invResultsEl, invGrowEl, invFilesEl, scanResultsEl]) {
     const has = el.querySelector('.result-card');
     el.querySelectorAll('.result-empty').forEach((p) => { p.style.display = has ? 'none' : ''; });
   }
@@ -596,6 +643,37 @@ document.getElementById('tarama-subtabs')?.addEventListener('keydown', (e) => {
   document.querySelector(`.tarama-subtab[data-subtab="${next}"]`)?.focus();
 });
 activateTaramaSubtab('kesif');
+
+const INVENTAR_SUBTABS = ['ozet', 'buyuyen', 'dosyalar'];
+function activateInventorySubtab(name) {
+  const target = INVENTAR_SUBTABS.includes(name) ? name : 'ozet';
+  document.querySelectorAll('.inv-subtab').forEach((btn) => {
+    const on = btn.dataset.subtab === target;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    btn.tabIndex = on ? 0 : -1;
+  });
+  for (const n of INVENTAR_SUBTABS) {
+    const p = document.getElementById('inv-subpanel-' + n);
+    if (p) p.hidden = n !== target;
+  }
+}
+document.getElementById('inv-subtabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.inv-subtab');
+  if (btn?.dataset.subtab) activateInventorySubtab(btn.dataset.subtab);
+});
+document.getElementById('inv-subtabs')?.addEventListener('keydown', (e) => {
+  const btn = e.target.closest('.inv-subtab');
+  if (!btn) return;
+  const keys = {ArrowRight: 1, ArrowLeft: -1};
+  if (!(e.key in keys)) return;
+  e.preventDefault();
+  const idx = INVENTAR_SUBTABS.indexOf(btn.dataset.subtab);
+  const next = INVENTAR_SUBTABS[(idx + keys[e.key] + INVENTAR_SUBTABS.length) % INVENTAR_SUBTABS.length];
+  activateInventorySubtab(next);
+  document.querySelector(`.inv-subtab[data-subtab="${next}"]`)?.focus();
+});
+activateInventorySubtab('ozet');
 document.querySelector('.tabbar')?.addEventListener('click', (e) => {
   const tab = e.target.closest('.tab');
   if (tab && isTabName(tab.dataset.tab)) activateTab(tab.dataset.tab);
@@ -1697,8 +1775,17 @@ function updateFsMini(fs) {
 function renderInventory(inv) {
   const dirs = [...(inv.dirs || [])].sort((a, b) => (b.diskBytes || 0) - (a.diskBytes || 0));
   const files = inv.topFiles || [];
-  if (dirs.length === 0 && files.length === 0) {
-    removeCard('invCard');
+  const growing = (inv.growing || []).filter((g) => (g.deltaDiskBytes || 0) > 0);
+  const openDeleted = inv.openDeleted || [];
+  if (dirs.length === 0 && files.length === 0 && growing.length === 0 && openDeleted.length === 0) {
+    invResultsEl.innerHTML = '<div class="result-empty">Henüz envanter ölçümü yok. Aşağıdan Envanter düğmesiyle ölçüm yapın.</div>';
+    invGrowEl.innerHTML = '<div class="result-empty">Henüz envanter ölçümü yok.</div>';
+    invFilesEl.innerHTML = '<div class="result-empty">Henüz envanter ölçümü yok.</div>';
+    for (const [name, label] of [['ozet','Özet'],['buyuyen','Büyüyenler'],['dosyalar','Dosyalar']]) {
+      const b = document.querySelector(`.inv-subtab[data-subtab="${name}"]`);
+      if (b) b.textContent = label;
+    }
+    refreshResultsEmpty();
     return;
   }
   updateFsMini(inv.filesystem);
@@ -1709,6 +1796,9 @@ function renderInventory(inv) {
     const d = signedDelta(inv.changes.deltaDiskBytes);
     chips.push(`<span class="stat">fark <span class="${d.kind}">${d.text}</span></span>`);
   }
+  if (growing.length > 0) {
+    chips.push(`<span class="stat warn">${growing.length} büyüyen</span>`);
+  }
   if (inv.openDeletedBytes > 0) {
     chips.push(`<span class="stat">silinmiş-açık <b>${formatBytes(inv.openDeletedBytes)}</b></span>`);
   }
@@ -1717,28 +1807,32 @@ function renderInventory(inv) {
   }
 
   const maxDir = Math.max(1, dirs[0]?.diskBytes || 0);
-  const dirRows = dirs.slice(0, 8).map((d) => {
+  const dirRows = dirs.slice(0, 8).map((d, i) => {
     const sd = signedDelta(d.deltaDiskBytes);
+    const deltaText = sd.text || '—';
     return `
-    <div class="bar-row">
-      <span class="p" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</span>
+    <div class="scan-row inv-row" data-inv-kind="dir" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(d.path)} ayrıntısı">
+      <span class="scan-main">
+        <span class="p" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</span>
+        <span class="scan-desc">dizin · disk kullanımı</span>
+      </span>
       <div class="bar-track"><i style="width:${barPercent(d.diskBytes, maxDir)}%"></i></div>
-      <span class="v">${formatBytes(d.diskBytes)}</span>
-      <span class="d ${sd.kind}">${sd.text}</span>
+      <span class="v">${formatBytes(d.diskBytes)} <span class="d ${sd.kind}">${deltaText}</span></span>
+      <span class="scan-actions">
+        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(d.path)}">Yolu kopyala</button>
+        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(d.path)}">Klasörü aç</button>
+      </span>
+      <div class="scan-detail" aria-hidden="true">
+        <div class="scan-detail-grid">
+          <div><b>Yol</b><div class="mono" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</div></div>
+          <div><b>Diskte</b><div>${formatBytes(d.diskBytes)}</div></div>
+          <div><b>Öncekiye göre</b><div class="${sd.kind}">${deltaText}</div></div>
+        </div>
+      </div>
     </div>`;
   }).join('');
   const moreDirs = dirs.length > 8
     ? `<div class="more-note">+${dirs.length - 8} dizin daha — tamamı çıktı günlüğünde</div>` : '';
-
-  const fileRows = files.slice(0, 6).map((f) => `
-    <div class="file-row">
-      <span class="p" title="${escapeHTML(f.path)}">${escapeHTML(f.path)}</span>
-      ${(f.labels || []).map((l) => `<span class="${labelClass(l)}">${escapeHTML(l)}</span>`).join('')}
-      <span class="s">${formatBytes(f.diskBytes)}</span>
-    </div>
-  `).join('');
-  const moreFiles = files.length > 6
-    ? `<div class="more-note">+${files.length - 6} dosya daha — tamamı çıktı günlüğünde</div>` : '';
 
   let trend = '';
   const history = inv.history || [];
@@ -1749,22 +1843,6 @@ function renderInventory(inv) {
     const growText = growDir && growDir.deltaDiskBytes > 0
       ? ` — artışın çoğu <span class="mono">${escapeHTML(growDir.path)}</span> altında.` : '.';
     trend = `<div class="trend-note">İlk görüntüden bu yana toplam fark: <b class="${td.kind}">${td.text}</b>${growText}</div>`;
-  }
-
-  const growing = (inv.growing || []).filter((g) => (g.deltaDiskBytes || 0) > 0);
-  let growBlock = '';
-  if (growing.length > 0) {
-    const growRows = growing.slice(0, 8).map((g) => `
-    <label class="file-row grow-row">
-      <input type="checkbox" class="inv-grow-check" value="${escapeHTML(g.path)}">
-      <span class="p" title="${escapeHTML(g.path)}">${escapeHTML(g.path)}</span>
-      <span class="d pos">+${formatBytes(g.deltaDiskBytes)}</span>
-    </label>`).join('');
-    const moreGrow = growing.length > 8
-      ? `<div class="more-note">+${growing.length - 8} büyüyen daha — tamamı çıktı günlüğünde</div>` : '';
-    growBlock = `
-      ${growRows}${moreGrow}
-      <button id="btn-inv-plan" class="btn secondary small" disabled>Büyüyenleri plana al</button>`;
   }
 
   const histAll = (inv.history || []).filter((p) => p.createdEpoch > 0 && (p.totalDiskBytes || 0) > 0);
@@ -1783,38 +1861,165 @@ function renderInventory(inv) {
       </svg>`;
   }
 
+  invResultsEl.innerHTML = `
+    <div class="result-card" id="invCard">
+      <div class="result-head">
+        <h3>📊 Envanter</h3><span class="when">akıllı takip · önceki görüntüyle karşılaştırmalı</span>
+        <div class="stat-chips">${chips.join('')}</div>
+      </div>
+      ${trend}${histBlock}
+      ${dirRows ? `<div class="mini-title" style="margin-top:10px">Dizinler <span class="mini-note">${dirs.length} kayıt · en büyük üstte</span></div>${dirRows}${moreDirs}` : '<div class="result-empty">Dizin verisi yok.</div>'}
+    </div>`;
+
+  // Büyüyenler paneli
+  let growBlock = '';
+  if (growing.length > 0) {
+    const maxGrow = Math.max(1, ...growing.map((x) => x.deltaDiskBytes || 0));
+    const growRows = growing.slice(0, 8).map((g, i) => `
+    <div class="scan-row inv-row" data-inv-kind="grow" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(g.path)} ayrıntısı">
+      <span class="scan-main grow-main">
+        <label class="grow-pick" title="Plana almak için seç"><input type="checkbox" class="inv-grow-check" value="${escapeHTML(g.path)}"></label>
+        <span class="grow-text">
+          <span class="p" title="${escapeHTML(g.path)}">${escapeHTML(g.path)}</span>
+          <span class="scan-desc">önceki görüntüye göre büyüme</span>
+        </span>
+      </span>
+      <div class="bar-track"><i style="width:${barPercent(g.deltaDiskBytes, maxGrow)}%"></i></div>
+      <span class="v"><span class="delta up">+${formatBytes(g.deltaDiskBytes)}</span></span>
+      <span class="scan-actions">
+        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(g.path)}">Yolu kopyala</button>
+        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(parentDir(g.path))}">Klasörü aç</button>
+      </span>
+      <div class="scan-detail" aria-hidden="true">
+        <div class="scan-detail-grid">
+          <div><b>Yol</b><div class="mono" title="${escapeHTML(g.path)}">${escapeHTML(g.path)}</div></div>
+          <div><b>Büyüme</b><div class="delta up">+${formatBytes(g.deltaDiskBytes)}</div></div>
+          <div><b>Eylem</b><div>Seçip "Büyüyenleri plana al" ile temizleme planına ekleyin (silme onaylı)</div></div>
+        </div>
+      </div>
+    </div>`).join('');
+    const moreGrow = growing.length > 8
+      ? `<div class="more-note">+${growing.length - 8} büyüyen daha — tamamı çıktı günlüğünde</div>` : '';
+    growBlock = `
+      ${growRows}${moreGrow}
+      <div style="margin-top:10px"><button id="btn-inv-plan" class="btn secondary small" disabled>Büyüyenleri plana al</button></div>`;
+  }
+  invGrowEl.innerHTML = `
+    <div class="result-card" id="invGrowCard">
+      <div class="result-head">
+        <h3>📈 Büyüyenler</h3><span class="when">önceki görüntüye göre artan dosyalar</span>
+        <div class="stat-chips">${growing.length > 0 ? `<span class="stat warn">${growing.length} büyüyen</span>` : '<span class="stat">büyüme yok</span>'}</div>
+      </div>
+      ${growBlock || '<div class="result-empty">Önceki görüntüye göre belirgin büyüyen dosya yok.</div>'}
+    </div>`;
+
+  // Büyük dosyalar + silinmiş-açık paneli
+  const maxFile = Math.max(1, ...files.map((f) => f.diskBytes || 0));
+  const fileRows = files.slice(0, 6).map((f, i) => `
+    <div class="scan-row inv-row" data-inv-kind="file" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(f.path)} ayrıntısı">
+      <span class="scan-main">
+        <span class="p" title="${escapeHTML(f.path)}">${escapeHTML(f.path)}</span>
+        <span class="scan-desc">${(f.labels || []).length ? (f.labels || []).map((l) => escapeHTML(l)).join(', ') : 'büyük dosya'}</span>
+      </span>
+      <div class="bar-track"><i style="width:${barPercent(f.diskBytes, maxFile)}%"></i></div>
+      <span class="v">${formatBytes(f.diskBytes)}</span>
+      <span class="scan-actions">
+        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(f.path)}">Yolu kopyala</button>
+        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(parentDir(f.path))}">Klasörü aç</button>
+      </span>
+      <div class="scan-detail" aria-hidden="true">
+        <div class="scan-detail-grid">
+          <div><b>Yol</b><div class="mono" title="${escapeHTML(f.path)}">${escapeHTML(f.path)}</div></div>
+          <div><b>Boyut</b><div>${formatBytes(f.diskBytes)}</div></div>
+          <div><b>Etiketler</b><div>${(f.labels || []).length ? (f.labels || []).map((l) => `<span class="${labelClass(l)}">${escapeHTML(l)}</span>`).join(' ') : '—'}</div></div>
+        </div>
+      </div>
+    </div>`).join('');
+  const moreFiles = files.length > 6
+    ? `<div class="more-note">+${files.length - 6} dosya daha — tamamı çıktı günlüğünde</div>` : '';
+
   let openBlock = '';
-  const openDeleted = inv.openDeleted || [];
   if (openDeleted.length > 0) {
-    const odRows = openDeleted.slice(0, 5).map((o) => `
-    <div class="file-row">
-      <span class="p" title="${escapeHTML(o.path)}">${escapeHTML(o.path)}</span>
-      <span class="s">${formatBytes(o.sizeBytes)}</span>
-    </div>
-    <div class="od-meta mono">PID ${escapeHTML(o.pid)} · ${escapeHTML(o.command)}</div>`).join('');
+    const odRows = openDeleted.slice(0, 5).map((o, i) => `
+    <div class="scan-row inv-row" data-inv-kind="open" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(o.path)} ayrıntısı">
+      <span class="scan-main">
+        <span class="p" title="${escapeHTML(o.path)}">${escapeHTML(o.path)}</span>
+        <span class="scan-desc">silinmiş ama süreç açık tutuyor · PID ${escapeHTML(o.pid)}</span>
+      </span>
+      <div class="bar-track"><i style="width:0%"></i></div>
+      <span class="v">${formatBytes(o.sizeBytes)}</span>
+      <span class="scan-actions">
+        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(o.path)}">Yolu kopyala</button>
+      </span>
+      <div class="scan-detail" aria-hidden="true">
+        <div class="scan-detail-grid">
+          <div><b>Yol</b><div class="mono" title="${escapeHTML(o.path)}">${escapeHTML(o.path)}</div></div>
+          <div><b>Boyut</b><div>${formatBytes(o.sizeBytes)}</div></div>
+          <div><b>Süreç</b><div class="mono">PID ${escapeHTML(o.pid)} · ${escapeHTML(o.command)}</div></div>
+          <div><b>Not</b><div>Alan, süreç kapanınca/restart olunca geri kazanılır. Betik bu dosyaları silmez.</div></div>
+        </div>
+      </div>
+    </div>`).join('');
     const moreOd = openDeleted.length > 5
       ? `<div class="more-note">+${openDeleted.length - 5} dosya daha — tamamı çıktı günlüğünde</div>` : '';
     openBlock = `
+      <div class="mini-title" style="margin-top:10px">Silinmiş ama açık <span class="mini-note">${openDeleted.length} kayıt</span></div>
       ${odRows}${moreOd}
       <div class="od-guide">Bu dosyalar diskten silinmiş görünse de süreçler hâlâ açık tutuyor; alan, ilgili süreç yeniden başlatıldığında ya da kapandığında geri kazanılır. Betik bu dosyaları silmez — süreci siz kapatın.</div>`;
   }
 
-  const invSections = [];
-  if (dirs.length > 0) invSections.push({label: `Dizinler ${dirs.length}`, html: dirRows + moreDirs});
-  if (files.length > 0) invSections.push({label: `Büyük dosyalar ${files.length}`, html: fileRows + moreFiles});
-  if (growing.length > 0) invSections.push({label: `Büyüyenler ${growing.length}`, html: growBlock});
-  if (openDeleted.length > 0) invSections.push({label: `Silinmiş-açık ${openDeleted.length}`, html: openBlock});
-  const invTabs = invSections.length > 1 ? subTabsHtml(invSections) : (invSections[0]?.html || '');
+  invFilesEl.innerHTML = `
+    <div class="result-card" id="invFilesCard">
+      <div class="result-head">
+        <h3>📄 Büyük dosyalar</h3><span class="when">izlenen en büyük dosyalar · silme önerisi yok</span>
+        <div class="stat-chips"><span class="stat"><b>${files.length}</b> dosya</span>${openDeleted.length > 0 ? `<span class="stat warn">${openDeleted.length} silinmiş-açık</span>` : ''}</div>
+      </div>
+      ${fileRows ? `<div class="mini-title">Büyük dosyalar <span class="mini-note">${files.length} kayıt</span></div>${fileRows}${moreFiles}` : '<div class="result-empty">Büyük dosya kaydı yok.</div>'}
+      ${openBlock}
+    </div>`;
 
-  showCard('invCard', `
-    <div class="result-head">
-      <h3>📊 Envanter</h3><span class="when">akıllı takip · önceki görüntüyle karşılaştırmalı</span>
-      <div class="stat-chips">${chips.join('')}</div>
-    </div>
-    ${trend}${histBlock}
-    ${invTabs}
-  `);
+  for (const [name, label, count] of [['ozet','Özet', dirs.length], ['buyuyen','Büyüyenler', growing.length], ['dosyalar','Dosyalar', files.length + openDeleted.length]]) {
+    const b = document.querySelector(`.inv-subtab[data-subtab="${name}"]`);
+    if (b) b.textContent = count > 0 ? `${label} (${count})` : label;
+  }
+  refreshResultsEmpty();
 }
+
+// Inventory row detail toggle + actions (scan-row style).
+document.addEventListener('click', async (e) => {
+  const openBtn = e.target.closest('.inv-open-btn');
+  if (openBtn) {
+    e.stopPropagation();
+    try { await OpenFolder(openBtn.dataset.path); } catch (err) { showStatus(`Klasör açılamadı: ${err}`, "error"); }
+    return;
+  }
+  const copyBtn = e.target.closest('.inv-copy-btn');
+  if (copyBtn) {
+    e.stopPropagation();
+    const text = copyBtn.dataset.path || '';
+    try { await navigator.clipboard.writeText(text); showStatus('Yol kopyalandı.', 'success'); }
+    catch { showStatus('Yol kopyalanamadı.', 'error'); }
+    return;
+  }
+  const row = e.target.closest('.inv-row');
+  if (!row) return;
+  if (e.target.closest('button, a, input, label, select, textarea')) return;
+  const expanded = row.classList.toggle('expanded');
+  row.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  const detail = row.querySelector('.scan-detail');
+  if (detail) detail.setAttribute('aria-hidden', expanded ? 'false' : 'true');
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const row = e.target.closest('.inv-row');
+  if (!row) return;
+  if (e.target.closest('button, a, input, label, select, textarea')) return;
+  e.preventDefault();
+  const expanded = row.classList.toggle('expanded');
+  row.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  const detail = row.querySelector('.scan-detail');
+  if (detail) detail.setAttribute('aria-hidden', expanded ? 'false' : 'true');
+});
 
 // Inventory growers -> plan: picking growers writes a plan (nothing is
 // deleted); the existing confirm modal + script re-verification still apply.

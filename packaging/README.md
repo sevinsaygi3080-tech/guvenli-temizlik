@@ -26,8 +26,8 @@ lisansı beyan eder; Nunito yazı tipi ayrıca OFL-1.1 altındadır.
 sudo dnf install -y rpm-build golang nodejs npm gcc glibc-devel \
   pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel \
   systemd-rpm-macros desktop-file-utils
-scripts/build-rpm.sh 1.0.67 ./guvenli-temizlik-1.0.67-1.fc42.x86_64.rpm
-sudo dnf install -y ./guvenli-temizlik-1.0.67-1.fc42.x86_64.rpm
+scripts/build-rpm.sh 1.0.68 ./guvenli-temizlik-1.0.68-1.fc42.x86_64.rpm
+sudo dnf install -y ./guvenli-temizlik-1.0.68-1.fc42.x86_64.rpm
 ```
 
 Hızlı deneme için önceden derlenmiş arayüz verilebilir:
@@ -51,7 +51,7 @@ scripts/aur-yayin.sh hazirla --cikti ~/aur/guvenli-temizlik
 # Hazırlanan PKGBUILD/.SRCINFO'yu AUR deposuna kopyalayın:
 git clone ssh://aur@aur.archlinux.org/guvenli-temizlik.git ~/aur-repo
 cp ~/aur/guvenli-temizlik/PKGBUILD ~/aur/guvenli-temizlik/.SRCINFO ~/aur-repo/
-git -C ~/aur-repo commit -m "guvenli-temizlik 1.0.67-1" && git -C ~/aur-repo push
+git -C ~/aur-repo commit -m "guvenli-temizlik 1.0.68-1" && git -C ~/aur-repo push
 ```
 
 Ya da doğrudan: `scripts/aur-yayin.sh yayinla --repo ~/aur-repo` kopyalar
@@ -74,7 +74,7 @@ GT_PPA_UI_BIN_ARM64=/yol/guvenli-temizlik-ui-arm64 \
 # (GT_PPA_UI_BIN_* yoksa depodaki yerel derleme ana mimari için kullanılır;
 #  alt katmanda build-ppa-source.sh çağrılır.)
 
-scripts/ppa-yayin.sh imzala --changes ./ppa-cikti/guvenli-temizlik_1.0.67~ppa1_source.changes --ppa <launchpad-kimligi>
+scripts/ppa-yayin.sh imzala --changes ./ppa-cikti/guvenli-temizlik_1.0.68~ppa1_source.changes --ppa <launchpad-kimligi>
 ```
 
 İmzala adımı sürüm senkronunu doğrular, `debsign` + `dput` koşar.
