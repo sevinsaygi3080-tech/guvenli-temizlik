@@ -2,6 +2,65 @@
    (temizlik/envanter/tarama) → aksiyon çubuğu → çıktı günlüğü çekmecesi.
    Sayfa kaydırılmaz; içerik sekme geçişiyle değişir. */
 
+
+:root {
+  /* Brand primary */
+  --brand-primary: #2563eb;
+  --brand-primary-hover: #1d4ed8;
+
+  /* Surface colors */
+  --surface-background: #0d1524;
+  --surface-card: #101a2c;
+  --surface-elevated: #1e293b;
+  --surface-hover: #2563eb;
+
+  /* Text colors */
+  --text-primary: #e5edf7;
+  --text-secondary: #94a3b8;
+  --text-muted: #8a94a6;
+  --text-inverse: #0d1524;
+
+  /* Status colors */
+  --status-ok: #22c55e;
+  --status-partial: #fbbf24;
+  --status-error: #f87171;
+  --status-denied: #fcd34d;
+  --status-warning: #fca5a5;
+
+  /* Action colors */
+  --action-primary: #2563eb;
+  --action-primary-hover: #1d4ed8;
+  --action-secondary: #24344d;
+  --action-secondary-hover: #2d4160;
+  --action-danger: #dc2626;
+
+  /* Border colors */
+  --border-default: #24354f;
+  --border-subtle: #374151;
+  --border-radius: 8px;
+  --border-radius-sm: 4px;
+
+  /* Radius */
+  --radius: 999px;
+  --radius-sm: 4px;
+
+  /* Shadow */
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="light"] {
+  /* Surface colors */
+  --surface-background: #f8f9fa;
+  --surface-card: #ffffff;
+  --surface-elevated: #f1f5f9;
+
+  /* Text colors */
+  --text-primary: #1e293b;
+  --text-secondary: #64748b;
+  --text-muted: #94a3b8;
+}
+
 .container {
   max-width: 1100px;
   margin: 0 auto;
