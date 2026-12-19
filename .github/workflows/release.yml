@@ -35,7 +35,7 @@ jobs:
           npm install
           npm run build
       - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.0
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.3
       - name: Wails build (UI)
         run: |
           cd guvenli-temizlik-ui

@@ -14,7 +14,7 @@ Mevcut `guvenli-temizlik.sh` betiğini modern bir masaüstü uygulamasına dön�
 ## Gereksinimler
 
 - Go 1.22+
-- Wails CLI (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.0`)
+- Wails CLI (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.3`)
 - Node.js + npm (frontend için)
 - System libs: `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `pkg-config` (Debian/Ubuntu; trixie ships webkit2gtk 4.1 only)
 
