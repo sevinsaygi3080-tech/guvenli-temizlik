@@ -36,7 +36,7 @@ for needle in \
     '%{_prefix}/lib/%{name}' 'guvenli-temizlik.sh' 'guvenli-temizlik-ui' \
     'systemd/user' 'guvenli-temizlik.desktop' 'appicon.png' \
     'guvenli-temizlik.1' 'sudoers-profiles' 'webkit2gtk4.1' 'npm ci' \
-    'go build -trimpath -tags "production webkit2_41"'; do
+    'wails build -tags webkit2_41'; do
     has "$SPEC" "$needle"
 done
 
@@ -44,7 +44,7 @@ done
 PKG=packaging/aur/PKGBUILD
 for needle in \
     'pkgname=guvenli-temizlik' 'pkgver=' 'arch=(' \
-    'webkit2gtk-4.1' 'go build -trimpath -tags "production webkit2_41"' \
+    'webkit2gtk-4.1' 'wails build -tags webkit2_41' \
     'usr/lib/systemd/user' 'usr/share/applications' 'usr/share/man/man1'; do
     has "$PKG" "$needle"
 done

@@ -17,7 +17,8 @@ build() {
     npm run build
 
     cd "$srcdir/$pkgname/guvenli-temizlik-ui"
-    CGO_ENABLED=1 go build -trimpath -tags "production webkit2_41" -o guvenli-temizlik-ui .
+    wails build -tags webkit2_41
+    mv guvenli-temizlik-ui/guvenli-temizlik-ui .
 }
 
 package() {
