@@ -26,30 +26,23 @@ function fakeDoc() {
 // Synchronous scheduler: announcements land immediately in tests.
 const sync = (fn) => fn();
 
-test('regions are created lazily, one per politeness', () => {
+test('regions are created lazily, one per politeness, and receive the message', () => {
   const doc = fakeDoc();
   const {announce} = createAnnouncer(doc, sync);
   assert.equal(doc.appended.length, 0);
-  announce('Plan hazır');
+  announce('Envanter tamamlandı');
   assert.equal(doc.appended.length, 1);
   announce('Yine de hazır');
   assert.equal(doc.appended.length, 1);
-  announce('Hata oluştu', true);
+  announce('Plan oluşturulamadı', true);
   assert.equal(doc.appended.length, 2);
   const [polite, assertive] = doc.appended;
   assert.equal(polite.getAttribute('aria-live'), 'polite');
   assert.equal(polite.className, 'sr-only');
+  assert.equal(polite.textContent, 'Yine de hazır');
   assert.equal(assertive.getAttribute('aria-live'), 'assertive');
   assert.equal(assertive.getAttribute('role'), 'alert');
-});
-
-test('message lands in the matching region', () => {
-  const doc = fakeDoc();
-  const {announce} = createAnnouncer(doc, sync);
-  announce('Envanter tamamlandı');
-  announce('Plan oluşturulamadı', true);
-  assert.equal(doc.appended[0].textContent, 'Envanter tamamlandı');
-  assert.equal(doc.appended[1].textContent, 'Plan oluşturulamadı');
+  assert.equal(assertive.textContent, 'Plan oluşturulamadı');
 });
 
 test('empty messages announce nothing and create no regions', () => {

@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 
 import {createBusyRetry, isBusyError} from "./operation-status.mjs";
 
-test("lock conflicts from the script and UI mutex are recognized as busy", () => {
+test("isBusyError busy durumlarını tanır, ilgisizleri reddeder", () => {
   assert.equal(isBusyError("Başka bir guvenli-temizlik süreci çalışıyor (PID 42)"), true);
   assert.equal(isBusyError("betik hata ile bitti: başka bir betik işlemi sürüyor; bitince tekrar dene"), true);
+  assert.equal(isBusyError("izin reddedildi"), false);
+  assert.equal(isBusyError(new Error("dosya bulunamadı")), false);
 });
 
 test("busy retry remembers and re-invokes the last action", () => {
@@ -29,7 +31,4 @@ test("busy retry remembers and re-invokes the last action", () => {
   assert.equal(retry.pending, false);
 });
 
-test("unrelated failures are not mislabeled as busy", () => {
-  assert.equal(isBusyError("izin reddedildi"), false);
-  assert.equal(isBusyError(new Error("dosya bulunamadı")), false);
-});
+
