@@ -91,7 +91,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y xvfb libwebkit2gtk-4.1-0
           IMG="Güvenli_Temizlik-${GITHUB_REF_NAME#v}-${{ matrix.appimage_arch }}.AppImage"
           test -x "$IMG"
-          "$IMG" --appimage-extract >/dev/null
+          "./$IMG" --appimage-extract >/dev/null
           test -x squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik-ui
           test -f squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik.sh
           set +e
