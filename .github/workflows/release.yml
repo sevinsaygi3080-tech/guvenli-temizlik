@@ -59,6 +59,54 @@ jobs:
           path: guvenli-temizlik-ui-${{ github.ref_name }}-linux-${{ matrix.arch }}
           if-no-files-found: error
 
+  appimage:
+    needs: ui
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            appimage_arch: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            appimage_arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guvenli-temizlik-ui-${{ github.ref_name }}-linux-${{ matrix.arch }}
+          path: bin
+      - name: Build AppImage
+        run: |
+          scripts/build-appimage.sh \
+            "bin/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}" \
+            "${{ matrix.appimage_arch }}" \
+            "${GITHUB_REF_NAME}" \
+            "Güvenli_Temizlik-${GITHUB_REF_NAME#v}-${{ matrix.appimage_arch }}.AppImage"
+          ls -la Güvenli_Temizlik-*.AppImage
+      - name: AppImage smoke (extract + headless launch)
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb libwebkit2gtk-4.1-0
+          IMG="Güvenli_Temizlik-${GITHUB_REF_NAME#v}-${{ matrix.appimage_arch }}.AppImage"
+          test -x "$IMG"
+          "$IMG" --appimage-extract >/dev/null
+          test -x squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik-ui
+          test -f squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik.sh
+          set +e
+          WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 timeout 25 xvfb-run -a ./squashfs-root/AppRun > /tmp/appimage-smoke.log 2>&1
+          rc=$?
+          cat /tmp/appimage-smoke.log
+          if grep -qi panic /tmp/appimage-smoke.log; then echo 'arayüz panikle düştü'; exit 1; fi
+          if [ "$rc" -ne 124 ]; then echo "arayüz erken sonlandı (rc=$rc)"; exit 1; fi
+          echo 'smoke OK: AppImage arayüzü 25 sn ayakta kaldı'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guvenli-temizlik-appimage-${{ github.ref_name }}-${{ matrix.arch }}
+          path: Güvenli_Temizlik-*.AppImage
+          if-no-files-found: error
+
   deb:
     needs: ui
     strategy:
@@ -125,7 +173,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [ui, deb, rpm]
+    needs: [ui, deb, rpm, appimage]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -145,7 +193,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json > SHA256SUMS
+          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 "Güvenli_Temizlik-${GITHUB_REF_NAME#v}-x86_64.AppImage" "Güvenli_Temizlik-${GITHUB_REF_NAME#v}-aarch64.AppImage" guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json > SHA256SUMS
           cat SHA256SUMS
       - name: Sign checksums (kalıcı anahtar varsa kalıcı, yoksa uçucu)
         env:
@@ -172,6 +220,8 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64" \
             "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64" \
+            "dist/Güvenli_Temizlik-${GITHUB_REF_NAME#v}-x86_64.AppImage" \
+            "dist/Güvenli_Temizlik-${GITHUB_REF_NAME#v}-aarch64.AppImage" \
             "dist/guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" \
             "dist/guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json" \
             "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb" \

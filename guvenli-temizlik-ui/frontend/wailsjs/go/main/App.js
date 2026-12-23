@@ -6,6 +6,10 @@ export function ApplyPlan() {
   return window['go']['main']['App']['ApplyPlan']();
 }
 
+export function BrowseInventoryDirectory(arg1) {
+  return window['go']['main']['App']['BrowseInventoryDirectory'](arg1);
+}
+
 export function CancelScanBloat() {
   return window['go']['main']['App']['CancelScanBloat']();
 }
@@ -121,8 +125,3 @@ export function SystemProfile() {
 export function TrashStatus() {
   return window['go']['main']['App']['TrashStatus']();
 }
-
-export function BrowseInventoryDirectory(arg1) {
-  return window['go']['main']['App']['BrowseInventoryDirectory'](arg1);
-}
-

@@ -4,6 +4,8 @@ import {main} from '../models';
 
 export function ApplyPlan():Promise<string>;
 
+export function BrowseInventoryDirectory(arg1:string):Promise<main.InventoryBrowseInfo>;
+
 export function CancelScanBloat():Promise<void>;
 
 export function CancelScanInventory():Promise<void>;
