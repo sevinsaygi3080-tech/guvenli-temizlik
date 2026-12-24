@@ -4771,7 +4771,7 @@ apply_plan() {
     fi
     printf '  Plandaki satır: %s, atlanan: %s, başarısız: %s\n' "$planned" "$skipped" "$failed"
     if (( rmdir_removed + rmdir_kept > 0 )); then
-        printf '  Dizin: %s kaldırıldı, %s atlandı (boş değildi)\n' "$rmdir_removed" "$rmdir_kept"
+        printf '  Dizin: %s kaldırıldı, %s atlandı (boş değil ya da değişmiş)\n' "$rmdir_removed" "$rmdir_kept"
     fi
     echo "  Not: plandan sonra değişmiş ya da doğrulanamayan yollar silinmez."
     log_line "=== Plan özeti: silinen $deleted, atlanan $skipped, başarısız $failed, kaldırılan dizin $rmdir_removed ==="

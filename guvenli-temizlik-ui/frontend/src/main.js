@@ -1444,9 +1444,12 @@ packagesEl.addEventListener('click', async (e) => {
   }
 });
 
-async function addAppImagesToPlan(paths, emptyMsg) {
+async function createPlanFromPathsUi(paths, { emptyMessage, emptyPlanMessage } = {}) {
   if (busy) { showBusyStatus(); return; }
-  if (!paths || paths.length === 0) { showStatus(emptyMsg || 'Plana eklemek için AppImage seçin.', 'error'); return; }
+  if (!paths || paths.length === 0) {
+    if (emptyMessage) showStatus(emptyMessage, 'error');
+    return;
+  }
   setBusy(true);
   currentPlan = null;
   removeCard('planCard');
@@ -1454,8 +1457,8 @@ async function addAppImagesToPlan(paths, emptyMsg) {
   showStatus('Plan hazırlanıyor... hiçbir dosya silinmez', 'running');
   try {
     const plan = await CreatePlanFromPaths(paths);
-    if (plan.fileCount === 0) {
-      showStatus('Planda dosya yok; seçilen AppImage bulunamadı.', 'error');
+    if (!planHasWork(plan)) {
+      showStatus(emptyPlanMessage || 'Planda öğe yok.', 'error');
     } else {
       renderPlan(plan);
       activateTab('temizlik');
@@ -1464,7 +1467,16 @@ async function addAppImagesToPlan(paths, emptyMsg) {
   } catch (err) {
     setOutput(String(err), 'plan oluşturulamadı');
     showRunFailure(err, 'Plan oluşturulamadı: ' + String(err));
-  } finally { setBusy(false); }
+  } finally {
+    setBusy(false);
+  }
+}
+
+function addAppImagesToPlan(paths, emptyMsg) {
+  return createPlanFromPathsUi(paths, {
+    emptyMessage: emptyMsg || 'Plana eklemek için AppImage seçin.',
+    emptyPlanMessage: 'Planda dosya yok; seçilen AppImage bulunamadı.',
+  });
 }
 
 const packagesLoader = createPackagesLoader({
@@ -2221,32 +2233,12 @@ folderEntriesEl?.addEventListener('change', (e) => {
 });
 
 folderPlanBtn?.addEventListener('click', async () => {
-  if (busy) { showBusyStatus(); return; }
   const paths = [...(folderState.selected || [])];
-  if (paths.length === 0) return;
   rememberRetry(() => document.getElementById('folder-plan')?.click());
-  setBusy(true);
+  await createPlanFromPathsUi(paths, {
+    emptyPlanMessage: 'Planda öğe yok; seçilenler artık bulunamadı.',
+  });
   syncFolderPlanButton();
-  currentPlan = null;
-  removeCard('planCard');
-  syncApply();
-  showStatus('Plan hazırlanıyor... hiçbir dosya silinmez', 'running');
-  try {
-    const plan = await CreatePlanFromPaths(paths);
-    if (plan.fileCount === 0 && plan.dirCount === 0) {
-      showStatus('Planda öğe yok; seçilenler artık bulunamadı.', 'error');
-    } else {
-      renderPlan(plan);
-      activateTab('temizlik');
-      showStatus('Uygulamak için “Uygula”ya basın.', 'success');
-    }
-  } catch (err) {
-    setOutput(String(err), 'plan oluşturulamadı');
-    showRunFailure(err, 'Plan oluşturulamadı: ' + String(err));
-  } finally {
-    setBusy(false);
-    syncFolderPlanButton();
-  }
 });
 
 folderFilterEl?.addEventListener('input', () => {
@@ -2330,30 +2322,11 @@ document.addEventListener('change', (e) => {
 
 document.addEventListener('click', async (e) => {
   if (e.target.id !== 'btn-inv-plan') return;
-  if (busy) { showBusyStatus(); return; }
   const paths = [...document.querySelectorAll('.inv-grow-check:checked')].map((cb) => cb.value);
-  if (paths.length === 0) return;
   rememberRetry(() => document.getElementById('btn-inv-plan')?.click());
-  setBusy(true);
-  currentPlan = null;
-  removeCard('planCard');
-  syncApply();
-  showStatus('Plan hazırlanıyor... hiçbir dosya silinmez', 'running');
-  try {
-    const plan = await CreatePlanFromPaths(paths);
-    if (plan.fileCount === 0) {
-      showStatus('Planda dosya yok; seçilen dosyalar artık bulunamadı.', 'error');
-    } else {
-      renderPlan(plan);
-      activateTab('temizlik');
-      showStatus('Uygulamak için “Uygula”ya basın.', 'success');
-    }
-  } catch (err) {
-    setOutput(String(err), 'plan oluşturulamadı');
-    showRunFailure(err, 'Plan oluşturulamadı: ' + String(err));
-  } finally {
-    setBusy(false);
-  }
+  await createPlanFromPathsUi(paths, {
+    emptyPlanMessage: 'Planda dosya yok; seçilen dosyalar artık bulunamadı.',
+  });
 });
 
 btnInventory.onclick = async () => {

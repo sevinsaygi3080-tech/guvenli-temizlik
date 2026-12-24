@@ -1740,7 +1740,7 @@ func readPlan(path string) (PlanInfo, error) {
 		if strings.HasPrefix(line, "# rmdir\t") {
 			if d := strings.TrimSpace(strings.TrimPrefix(line, "# rmdir\t")); d != "" {
 				info.DirCount++
-				if len(info.Directories) < 200 {
+				if len(info.Directories) < planPathLimit {
 					info.Directories = append(info.Directories, d)
 				}
 			}
