@@ -851,7 +851,7 @@ function renderPlan(plan) {
     ${planFilter}
     ${planFiles}
     ${journal}
-    <p class="card-note">“Uygula”ya bastığınızda onay penceresi açılır; dosyaları tek tek hariç tutabilirsiniz.</p>
+    <p class="card-note">“Uygula”ya bastığınızda onay penceresi açılır; dosyaları ve dizinleri tek tek hariç tutabilirsiniz.</p>
   `);
   wirePlanFilter();
   announcer.announce(planSummaryText(plan));
@@ -935,7 +935,7 @@ function renderConfirmDirs() {
         <span>${currentPlan.dirCount} dizin</span>
       </div>
       <ul class="modal-paths">
-        ${dirs.map((dir) => `<li><code>${escapeHTML(dir)}</code></li>`).join("")}
+        ${dirs.map((dir) => `<li><label><input type="checkbox" class="path-cb" value="${escapeHTML(dir)}" ${excludedPaths.has(dir) ? '' : 'checked'}> <code>${escapeHTML(dir)}</code></label></li>`).join("")}
         ${currentPlan.dirCount > dirs.length ? `<li class="modal-more">+${currentPlan.dirCount - dirs.length} dizin daha…</li>` : ""}
       </ul>
     </li>`;
@@ -2123,7 +2123,7 @@ function renderFolderEntries() {
   if (sum.warnings) bits.push(`<span class="warn">${sum.warnings} uyarı</span>`);
   folderMetaEl.innerHTML = bits.join(' · ');
 
-  const selected = folderState.selected || new Set();
+  const selected = folderState.selected;
   const rows = visible.map((entry) => {
     const size = entry.sizeComplete
       ? formatBytes(entry.sizeBytes)
@@ -2153,7 +2153,7 @@ function renderFolderEntries() {
 
 function syncFolderPlanButton() {
   if (!folderPlanBtn) return;
-  const n = folderState.selected?.size || 0;
+  const n = folderState.selected.size;
   folderPlanBtn.disabled = busy || n === 0;
   folderPlanBtn.textContent = n > 0 ? `Seçilen ${n} öğeyi plana al` : 'Seçilenleri plana al';
 }
@@ -2246,7 +2246,7 @@ folderEntriesEl?.addEventListener('change', (e) => {
 });
 
 folderPlanBtn?.addEventListener('click', async () => {
-  const paths = [...(folderState.selected || [])];
+  const paths = [...folderState.selected];
   rememberRetry(() => document.getElementById('folder-plan')?.click());
   await createPlanFromPathsUi(paths, {
     emptyPlanMessage: 'Planda öğe yok; seçilenler artık bulunamadı.',

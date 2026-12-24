@@ -735,6 +735,12 @@ func (a *App) ExcludePlanPaths(excluded []string) (PlanInfo, error) {
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := sc.Text()
+		if strings.HasPrefix(line, "# rmdir\t") {
+			if !ex[strings.TrimPrefix(line, "# rmdir\t")] {
+				w.WriteString(line + "\n")
+			}
+			continue
+		}
 		fields := strings.Split(line, "\t")
 		// Candidate lines have 11+ fields. Shorter lines are the plan header
 		// (comment, home, created), which --apply requires: keep them as-is

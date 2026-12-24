@@ -126,6 +126,35 @@ func TestExcludePlanPathsPreservesPlanHeader(t *testing.T) {
 	}
 }
 
+func TestExcludePlanPathsDropsExcludedRmdir(t *testing.T) {
+	dir := t.TempDir()
+	keepDir := filepath.Join(dir, "kalacak-dizin")
+	excludeDir := filepath.Join(dir, "cikarilacak-dizin")
+	planPath := writePlan(t, dir,
+		"# rmdir\t"+keepDir,
+		"# rmdir\t"+excludeDir,
+	)
+
+	app := &App{planPath: planPath}
+	info, err := app.ExcludePlanPaths([]string{excludeDir})
+	if err != nil {
+		t.Fatalf("ExcludePlanPaths hata verdi: %v", err)
+	}
+	if info.DirCount != 1 || len(info.Directories) != 1 || info.Directories[0] != keepDir {
+		t.Errorf("çıkarma sonrası yalnızca bir dizin kalmalıydı: %+v", info)
+	}
+	raw, err := os.ReadFile(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), excludeDir) {
+		t.Errorf("çıkarılan dizin planda kalmamalı: %s", raw)
+	}
+	if !strings.Contains(string(raw), keepDir) {
+		t.Errorf("kalan dizin planda olmalıydı: %s", raw)
+	}
+}
+
 func TestExcludePlanPathsEmptyKeepsFile(t *testing.T) {
 	dir := t.TempDir()
 	keep := writeVictim(t, dir, "kalacak.bin", 10)
