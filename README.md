@@ -571,8 +571,12 @@ Envanter sekmesi, betiğin sakladığı
 son ölçümün özetini (`envanter.tsv`) tarama yapmadan hatırlatır ve varsa
 önceki arşiv kaydına göre değişimi de gösterir; yeni ölçüm
 bu özeti günceller. Sonuç kartlarının ilgili bölümleri kart içinde alt
-sekmelidir (plan dosyaları; dizinler, büyük dosyalar, büyüyenler,
-silinmiş-açık). Çıktı günlüğü de sekmelidir: her işlemin çıktısı kendi
+sekmelidir (**Özet**, **Büyüyenler**, **Dosyalar**, **Klasörler**).
+Klasörler sekmesi ev altındaki İndirilenler, Belgeler gibi klasörleri
+salt okunur listeler (XDG kısayolları, kırılım yolu, süzme, sıralama);
+envanter dizin satırlarındaki “İçeriği gör” aynı gezgini açar. Tanınan
+kullanıcı klasörleri envanter boyut limitine takılsa bile özet raporunda
+görünür kalır. Çıktı günlüğü de sekmelidir: her işlemin çıktısı kendi
 sekmesinde saklanır. Plan kartında bir yol arama kutusu gösterilen aday
 satırlarını süzer (alt sekmeleri de etkiler; sonuç sayısı canlı bölgeyle
 duyurulur) — onay penceresindeki adım filtrelerinden bağımsız, yalnızca

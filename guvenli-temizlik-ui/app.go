@@ -1148,12 +1148,35 @@ func writeKesifTSV(entry kesifCacheEntry) {
 }
 
 // OpenFolder opens a directory (or the parent directory of a file) in the
-// system file manager. Only existing absolute paths are accepted and no
-// shell is involved, so a crafted path cannot execute anything.
+// system file manager. Absolute paths are accepted as before; home-relative
+// paths (as produced by the inventory browser) are resolved under HOME and
+// must stay inside it. No shell is involved, so a crafted path cannot
+// execute anything.
 func (a *App) OpenFolder(path string) error {
-	clean := filepath.Clean(path)
-	if !filepath.IsAbs(clean) {
-		return fmt.Errorf("mutlak yol gerekli: %s", path)
+	clean := filepath.Clean(strings.TrimSpace(path))
+	if clean == "" || clean == "." {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("ev dizini bulunamadı: %v", err)
+		}
+		clean = home
+	} else if !filepath.IsAbs(clean) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("ev dizini bulunamadı: %v", err)
+		}
+		home, err = filepath.EvalSymlinks(home)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(clean, "..") {
+			return fmt.Errorf("geçersiz yol: %s", path)
+		}
+		clean = filepath.Join(home, clean)
+		rel, err := filepath.Rel(home, clean)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return fmt.Errorf("ev dizini dışına açılamaz: %s", path)
+		}
 	}
 	info, err := os.Stat(clean)
 	if err != nil {

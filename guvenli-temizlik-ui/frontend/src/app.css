@@ -1191,31 +1191,13 @@ textarea:focus-visible,
 .scan-detail-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
 .scan-detail-actions .btn-link { font-size: 0.74rem; }
 .scan-grow-badge { color: #fca5a5; font-weight: 600; }
-.inv-browser-panel {
-  flex: 1 0 100%;
-  width: 100%;
-  margin: 8px 0 2px;
-  padding: 10px;
-  border: 1px solid var(--border-default);
-  border-radius: 7px;
-  background: rgba(8, 15, 27, .55);
-}
-
-.inv-browser-head,
+/* Ortak satır + uyarı (eski satır-içi panel kaldırıldı; tek gezgin
+   Klasörler sekmesindedir). */
 .inv-browser-entry {
   display: grid;
   grid-template-columns: minmax(120px, 1fr) auto auto auto;
   align-items: center;
   gap: 9px;
-}
-
-.inv-browser-head {
-  padding-bottom: 8px;
-  margin-bottom: 5px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.inv-browser-entry {
   min-height: 32px;
   padding: 4px 0;
   border-bottom: 1px solid rgba(55, 65, 81, .45);
@@ -1229,14 +1211,165 @@ textarea:focus-visible,
   overflow-wrap: anywhere;
 }
 
-.inv-browser-note {
-  font-size: .7rem;
-  color: var(--text-muted);
-  margin-top: 9px;
-}
-
 @media (max-width: 760px) {
   .inv-browser-entry {
     grid-template-columns: minmax(100px, 1fr) auto;
+  }
+}
+
+/* Klasör gezgini (Envanter → Klasörler) */
+.folder-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.folder-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.folder-chip {
+  appearance: none;
+  border: 1px solid #2b3f5c;
+  background: #101a2c;
+  color: #b7c5d8;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.folder-chip:hover {
+  border-color: #3b5a86;
+  color: #e5edf7;
+}
+
+.folder-chip.active {
+  background: #183153;
+  border-color: #3b82f6;
+  color: #eaf2ff;
+}
+
+.folder-chip:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.folder-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.folder-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.78rem;
+}
+
+.folder-crumbs .crumb {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: #9fb3cc;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.folder-crumbs .crumb:hover:not(:disabled) {
+  color: #e5edf7;
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.folder-crumbs .crumb.current {
+  color: #eaf2ff;
+  font-weight: 650;
+  cursor: default;
+}
+
+.folder-crumbs .crumb-sep {
+  color: #5b6b84;
+  padding: 0 1px;
+}
+
+.folder-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.folder-tools input[type="search"],
+.folder-tools select {
+  background: #101a2c;
+  color: var(--text, #e5edf7);
+  border: 1px solid #2b3f5c;
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 0.78rem;
+}
+
+.folder-tools input[type="search"] {
+  min-width: 160px;
+}
+
+.folder-tools input:focus-visible,
+.folder-tools select:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 1px;
+}
+
+.folder-meta {
+  font-size: 0.74rem;
+  color: var(--muted, #8a94a6);
+}
+
+.folder-meta .warn {
+  color: var(--status-warning, #fbbf24);
+}
+
+.folder-entries {
+  border: 1px solid var(--border-default, #24354f);
+  border-radius: 8px;
+  background: rgba(8, 15, 27, 0.45);
+  padding: 4px 10px;
+  max-height: 48vh;
+  overflow: auto;
+}
+
+.folder-row {
+  grid-template-columns: minmax(140px, 1fr) auto auto auto;
+}
+
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-acts {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+@media (max-width: 760px) {
+  .folder-row {
+    grid-template-columns: minmax(100px, 1fr) auto;
+  }
+
+  .folder-type,
+  .folder-size {
+    display: none;
   }
 }

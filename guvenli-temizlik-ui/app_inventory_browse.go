@@ -15,6 +15,147 @@ const (
 	inventoryBrowseMaxTime    = 1500 * time.Millisecond
 )
 
+// InventoryShortcut is one well-known home subfolder offered as a quick
+// jump target in the folder browser (İndirilenler, Belgeler, …). Path is
+// relative to home ("." for home itself). Only directories that exist
+// right now are returned, so there is no separate Exists/AbsPath field.
+type InventoryShortcut struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Path  string `json:"path"`
+}
+
+// inventoryShortcutSpecs are candidate relative paths per shortcut, tried
+// in order (XDG English name first, then common Turkish/local names).
+var inventoryShortcutSpecs = []struct {
+	id, label string
+	cands     []string
+}{
+	{"home", "Ev", []string{"."}},
+	{"indirilenler", "İndirilenler", []string{"Downloads", "İndirilenler", "download", "downloads", "Download"}},
+	{"belgeler", "Belgeler", []string{"Documents", "Belgeler", "docs"}},
+	{"masaustu", "Masaüstü", []string{"Desktop", "Masaüstü", "Masaustu"}},
+	{"gorseller", "Görüntüler", []string{"Pictures", "Görüntüler", "Resimler"}},
+	{"muzik", "Müzik", []string{"Music", "Müzik"}},
+	{"videolar", "Videolar", []string{"Videos", "Videolar"}},
+	{"genel", "Genel", []string{"Public", "Genel", "Ortak"}},
+	{"onbellek", "Önbellek", []string{".cache"}},
+	{"yapilandirma", "Yapılandırma", []string{".config"}},
+	{"yerel", "Yerel veri", []string{".local"}},
+}
+
+// InventoryShortcuts returns the well-known user folders that currently
+// exist under home, for the folder browser's quick navigation. Paths are
+// home-relative so BrowseInventoryDirectory can open them directly.
+func (a *App) InventoryShortcuts() []InventoryShortcut {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	home, err = filepath.EvalSymlinks(home)
+	if err != nil {
+		return nil
+	}
+
+	// XDG user-dirs.dirs (varsa) birincil kaynaktır: kullanıcının gerçek
+	// İndirilenler yolu örneğin /data/indir olabilir.
+	xdg := loadXDGUserDirs(home)
+
+	out := make([]InventoryShortcut, 0, len(inventoryShortcutSpecs)+len(xdg))
+	seen := map[string]bool{}
+
+	add := func(id, label, rel string) {
+		rel = strings.TrimSpace(rel)
+		if rel == "" || seen[id] {
+			return
+		}
+		rel = filepath.Clean(rel)
+		// Ev dışı (mutlak / "..") yollar reddedilir; tarayıcı yalnız ev altı.
+		if filepath.IsAbs(rel) || rel == ".." ||
+			strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return
+		}
+		full := filepath.Join(home, rel)
+		fi, err := os.Lstat(full)
+		if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+			return
+		}
+		r, err := filepath.Rel(home, full)
+		if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(os.PathSeparator)) {
+			return
+		}
+		seen[id] = true
+		out = append(out, InventoryShortcut{
+			ID: id, Label: label, Path: filepath.ToSlash(r),
+		})
+	}
+
+	// XDG karşılıkları önce; kalan adaylar tamamlayıcıdır.
+	xdgOrder := map[string][]string{}
+	for _, x := range xdg {
+		xdgOrder[x.id] = []string{x.rel}
+	}
+	for _, spec := range inventoryShortcutSpecs {
+		cands := xdgOrder[spec.id]
+		cands = append(cands, spec.cands...)
+		for _, c := range cands {
+			before := len(out)
+			add(spec.id, spec.label, c)
+			if len(out) > before {
+				break
+			}
+		}
+	}
+	return out
+}
+
+// loadXDGUserDirs parses ~/.config/user-dirs.dirs for the XDG_*_DIR keys
+// we care about. Values are either $HOME-relative or absolute; absolute
+// paths outside home are ignored by the caller.
+func loadXDGUserDirs(home string) []struct{ id, rel string } {
+	path := filepath.Join(home, ".config", "user-dirs.dirs")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	want := map[string]string{
+		"XDG_DOWNLOAD_DIR":  "indirilenler",
+		"XDG_DOCUMENTS_DIR": "belgeler",
+		"XDG_DESKTOP_DIR":   "masaustu",
+		"XDG_PICTURES_DIR":  "gorseller",
+		"XDG_MUSIC_DIR":     "muzik",
+		"XDG_VIDEOS_DIR":    "videolar",
+		"XDG_PUBLIC_SHARE_DIR": "genel",
+	}
+	var out []struct{ id, rel string }
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		id, ok := want[strings.TrimSpace(key)]
+		if !ok {
+			continue
+		}
+		val = strings.TrimSpace(val)
+		val = strings.Trim(val, `"`)
+		val = strings.ReplaceAll(val, "$HOME", home)
+		val = strings.ReplaceAll(val, "${HOME}", home)
+		if !filepath.IsAbs(val) {
+			val = filepath.Join(home, val)
+		}
+		if r, err := filepath.Rel(home, val); err == nil &&
+			r != ".." && !strings.HasPrefix(r, ".."+string(os.PathSeparator)) {
+			out = append(out, struct{ id, rel string }{id, filepath.ToSlash(r)})
+		}
+	}
+	return out
+}
+
 type InventoryBrowseEntry struct {
 	Name         string `json:"name"`
 	Path         string `json:"path"`

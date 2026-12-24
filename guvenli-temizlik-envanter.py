@@ -209,6 +209,23 @@ def dir_anahtar(home, yol, seviye):
     return os.sep.join(parca[:seviye])
 
 
+# Kullanıcının her gün baktığı seviye 1 klasörleri: boyuta göre limit dışı
+# kalsalar bile rapordan düşmez (İndirilenler küçük dosyalarla dolu olsa bile
+# özet görünür kalır). XDG user-dirs adları ile yaygın yerel adlar birlikte.
+SABIT_KULLANICI_DIZINLERI = frozenset({
+    "İndirilenler", "Downloads", "downloads", "download", "Download",
+    "Belgeler", "Documents", "docs",
+    "Masaüstü", "Desktop", "Masaustu",
+    "Müzik", "Music",
+    "Görüntüler", "Pictures", "Resimler",
+    "Videolar", "Videos",
+    "Genel", "Public", "Ortak",
+    "Şablonlar", "Templates",
+    ".cache", ".config", ".local", ".var",
+    ".npm", ".cargo", ".rustup", ".gradle", ".m2",
+})
+
+
 def _sifir_dizinagg():
     return {"gorulen": 0, "sayi": 0, "disk": 0, "gorunur": 0,
             "kucuk_sayi": 0, "kucuk_disk": 0, "atlanan_isim": 0}
@@ -690,7 +707,18 @@ def rapor_veri(home, satirlar, ist, eski, eski_home, limit, esik, simdi,
                                      if onceki_gruplar and ist["tamam"] else None,
             })
         liste.sort(key=lambda x: x["disk_bytes"], reverse=True)
-        return liste[:max(limit, 10)] if seviye == 2 else liste[:limit]
+        if seviye != 1:
+            return liste[:max(limit, 10)]
+        # Seviye 1: boyuta göre ilk `limit` satır + limit dışı kalan tanınan
+        # kullanıcı dizinleri (İndirilenler vb.) yine de raporda kalsın.
+        ust = liste[:max(limit, 1)]
+        eklenen = {k["path"] for k in ust}
+        for kayit in liste[max(limit, 1):]:
+            if kayit["path"] in SABIT_KULLANICI_DIZINLERI and \
+                    kayit["path"] not in eklenen:
+                ust.append(kayit)
+                eklenen.add(kayit["path"])
+        return ust
 
 
     # Geçmiş eğilimi: arşiv noktaları + bugünkü görüntü. Aynı saniyede art
