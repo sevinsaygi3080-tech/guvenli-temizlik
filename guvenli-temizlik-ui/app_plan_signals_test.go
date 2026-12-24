@@ -71,9 +71,9 @@ func TestCandidateSignalsClasses(t *testing.T) {
 		t.Errorf("aynı klasör yok: %s", got)
 	}
 
-	// Ev dışı sistem yolu
+	// Ev dışı sistem yolu: sınıf yalnızca yol önekine bakar; CI'da /var/log'a
+	// yazılamadığı için dosya oluşturmuyoruz (stat yoksa yaş sinyali de olmaz).
 	sysPath := "/var/log/journal/system@000.log"
-	writeSignalFile(t, sysPath, 0)
 	if got := candidateSignals(sysPath, 0, "kopya", false); !strings.HasPrefix(got, "sistem") {
 		t.Errorf("sistem sınıfı yanlış: %s", got)
 	}
