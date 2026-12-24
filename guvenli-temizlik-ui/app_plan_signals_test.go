@@ -60,8 +60,9 @@ func TestCandidateSignalsClasses(t *testing.T) {
 	if !strings.HasPrefix(got, "ev") || strings.Contains(got, "kopya") {
 		t.Errorf("ev sınıfı yanlış: %s", got)
 	}
-	if !strings.Contains(got, "sistemle ilgisi olmayan") {
-		t.Errorf("sistemle ilgisi olmayan yok: %s", got)
+	// Ev içi satırlara ayrı "sistemle ilgisi olmayan" eki yok (sınıf yeterli).
+	if strings.Contains(got, "sistemle ilgisi olmayan") {
+		t.Errorf("gereksiz sistemle ilgisi olmayan eki: %s", got)
 	}
 
 	// Aynı klasör sinyali
@@ -93,7 +94,8 @@ func TestCandidateRecommendation(t *testing.T) {
 		{"indirme · kullanıcı yükleme · yeniden indirilebilir olabilir", "silinebilir"},
 		{"ev · aynı klasör · 2 kopya", "aynı klasör"},
 		{"sistem", "önerilmez"},
-		{"sistemle-ilgisiz · sistemle ilgisi olmayan", "yer kaplayan"},
+		{"sistem · yaş 3g", "önerilmez"},
+		{"sistemle-ilgisiz", "yer kaplayan"},
 	}
 	for _, c := range cases {
 		got := candidateRecommendation(c.sig)

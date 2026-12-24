@@ -4,7 +4,6 @@ import {
   filterEntries,
   normalizeQuery,
   pathMatches,
-  shortRecommendation,
 } from './plan-filter.mjs';
 
 const ENTRIES = [
@@ -61,7 +60,7 @@ test('matches same-folder, user-upload and system-unrelated signals', () => {
     {
       stepId: 'big',
       path: '/home/u/tmp/y.bin',
-      signals: 'sistemle-ilgisiz · sistemle ilgisi olmayan',
+      signals: 'sistemle-ilgisiz',
       rec: 'sistemle etkileşimi olmayan — yer kaplayan silinebilir',
     },
     {stepId: 'big', path: '/var/log/z.log', signals: 'sistem'},
@@ -70,26 +69,11 @@ test('matches same-folder, user-upload and system-unrelated signals', () => {
   assert.deepEqual(sf.map((e) => e.path), ['/home/u/a.bin']);
   const up = filterEntries(entries, 'kullanıcı yükleme');
   assert.deepEqual(up.map((e) => e.path), ['/home/u/Downloads/x.iso']);
-  const un = filterEntries(entries, 'sistemle ilgisi olmayan');
+  const un = filterEntries(entries, 'sistemle-ilgisiz');
   assert.deepEqual(un.map((e) => e.path), ['/home/u/tmp/y.bin']);
   const rec = filterEntries(entries, 'yer kaplayan');
   assert.deepEqual(rec.map((e) => e.path), ['/home/u/tmp/y.bin']);
   // Hizalanmış dizin indeksleri korunur
   assert.equal(sf[0].index, 0);
   assert.equal(up[0].index, 1);
-});
-
-test('shortRecommendation mirrors shell candidate_recommendation', () => {
-  assert.match(
-    shortRecommendation('indirme · kullanıcı yükleme · yeniden indirilebilir olabilir'),
-    /silinebilir/
-  );
-  assert.match(shortRecommendation('ev · aynı klasör · 2 kopya'), /aynı klasör/);
-  assert.match(shortRecommendation('sistem'), /önerilmez/);
-  assert.match(
-    shortRecommendation('sistemle-ilgisiz · sistemle ilgisi olmayan'),
-    /yer kaplayan/
-  );
-  assert.match(shortRecommendation('proje · proje dosyası'), /proje/);
-  assert.equal(shortRecommendation(''), '');
 });

@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.75"
+SCRIPT_VERSION="1.0.76"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
 # keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN) ve işlem günlüğü
@@ -308,7 +308,7 @@ category_wanted() {
 # 4. argüman: aynı klasörde kopya varsa "1" (aynı klasör sinyali).
 candidate_signals() {
     local yol=$1 kopya=${2:-} etiket=${3:-kopya} ayni_klasor=${4:-0}
-    local sinyaller="" sinif="" paket=0 simdi sistem_yolu=0
+    local sinyaller="" sinif="" paket=0 simdi
     local _d _st _m _a _h gun
     simdi=$(date +%s)
     local _rel=$yol
@@ -324,12 +324,9 @@ candidate_signals() {
             /etc/* | /var/* | /opt/* | /boot/* | /snap/* | /srv/* | \
             /proc/* | /sys/* | /dev/* | /run/* | /media/* | /mnt/* | \
             /usr | /var | /etc | /opt | /boot | /snap | /srv | /run)
-                sinif="sistem"
-                sistem_yolu=1
-                ;;
+                sinif="sistem" ;;
             *)
-                sinif="sistemle-ilgisiz"
-                ;;
+                sinif="sistemle-ilgisiz" ;;
         esac
     else
         case $_rel in
@@ -394,9 +391,6 @@ candidate_signals() {
     if [[ $sinif == "önbellek" ]] || (( paket == 1 )); then
         sinyaller+=" · yeniden indirilebilir olabilir"
     fi
-    if (( sistem_yolu == 0 )) && [[ $sinif != "sistem" ]]; then
-        sinyaller+=" · sistemle ilgisi olmayan"
-    fi
     printf '%s' "$sinyaller"
 }
 
@@ -404,7 +398,8 @@ candidate_signals() {
 # Nötr bağlamdır; silme emri değildir.
 candidate_recommendation() {
     local sinyaller=$1
-    if [[ $sinyaller == *"sistem"* && $sinyaller != *"sistemle ilgisi olmayan"* && $sinyaller != *"sistemle-ilgisiz"* ]]; then
+    # Sınıf belirteci başta: "sistem" / "sistem · …"
+    if [[ $sinyaller == "sistem" || $sinyaller == sistem\ ·* ]]; then
         printf '%s' "sistem yolu — temizleme önerilmez"
         return
     fi
@@ -416,7 +411,7 @@ candidate_recommendation() {
         printf '%s' "kullanıcı yüklemesi / yeniden indirilebilir — silinebilir"
         return
     fi
-    if [[ $sinyaller == *"sistemle ilgisi olmayan"* || $sinyaller == *"sistemle-ilgisiz"* || $sinyaller == *"dış"* ]]; then
+    if [[ $sinyaller == sistemle-ilgisiz* || $sinyaller == "dış" || $sinyaller == dış\ ·* ]]; then
         printf '%s' "sistemle etkileşimi olmayan — yer kaplayan silinebilir"
         return
     fi
@@ -2965,9 +2960,9 @@ dup_prune() {
         all_list=("$keep" "${rest_list[@]}")
         all_snapshots=("" "${rest_snapshots[@]}")
 
-        # Aynı klasörde ikiden fazla kopya varsa "aynı klasör" sinyali.
+        # Aynı klasörde ≥2 kopya → "aynı klasör" sinyali.
         local -A _klasor_say=()
-        local _kl _kl_dir
+        local _kl _kl_dir _ayni _sig
         for _kl in "${all_list[@]}"; do
             _kl_dir=${_kl%/*}
             _klasor_say["$_kl_dir"]=$(( ${_klasor_say["$_kl_dir"]:-0} + 1 ))
@@ -2977,19 +2972,15 @@ dup_prune() {
         printf '  Aynı içerik: %s, %s kopya [%s]\n' "$(human_bytes "$size")" "$(( ${#rest_list[@]} + 1 ))" "$(category_label "$(file_category "$keep")")"
         for i in "${!all_list[@]}"; do
             _kl_dir=${all_list[i]%/*}
-            local _ayni=0
-            if (( ${_klasor_say["$_kl_dir"]:-0} >= 2 )); then
-                _ayni=1
-            fi
+            _ayni=0
+            (( ${_klasor_say["$_kl_dir"]:-0} >= 2 )) && _ayni=1
+            _sig=$(candidate_signals "${all_list[i]}" "${#all_list[@]}" "kopya" "$_ayni")
             if (( i == 0 )); then
-                printf '  %2d) %s (en eski) (sinyaller: %s)\n' "$((i + 1))" "${all_list[i]}" \
-                    "$(candidate_signals "${all_list[i]}" "${#all_list[@]}" "kopya" "$_ayni")"
-                printf '      Öneri: %s\n' "$(candidate_recommendation "$(candidate_signals "${all_list[i]}" "${#all_list[@]}" "kopya" "$_ayni")")"
+                printf '  %2d) %s (en eski) (sinyaller: %s)\n' "$((i + 1))" "${all_list[i]}" "$_sig"
             else
-                printf '  %2d) %s (sinyaller: %s)\n' "$((i + 1))" "${all_list[i]}" \
-                    "$(candidate_signals "${all_list[i]}" "${#all_list[@]}" "kopya" "$_ayni")"
-                printf '      Öneri: %s\n' "$(candidate_recommendation "$(candidate_signals "${all_list[i]}" "${#all_list[@]}" "kopya" "$_ayni")")"
+                printf '  %2d) %s (sinyaller: %s)\n' "$((i + 1))" "${all_list[i]}" "$_sig"
             fi
+            printf '      Öneri: %s\n' "$(candidate_recommendation "$_sig")"
         done
 
         if [[ $DRY_RUN -eq 1 ]]; then

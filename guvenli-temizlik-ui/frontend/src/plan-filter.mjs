@@ -3,8 +3,8 @@
 // Pure helpers so the matching rules are unit-testable without a DOM:
 // matching is case-insensitive, substring-based, and an empty/whitespace
 // query matches everything. Yol, sinyal (aynı klasör, kullanıcı yükleme,
-// sistemle ilgisi olmayan) ve öneri metni üzerinden aranır; dizin hizası
-// korunur.
+// sistemle-ilgisiz) ve öneri metni üzerinden aranır; dizin hizası korunur.
+// Öneri metni backend'den gelir (plan.recs); burada yeniden üretilmez.
 
 function fold(value) {
   return String(value ?? '').toLowerCase().replace(/\u0069\u0307/g, 'i');
@@ -36,36 +36,4 @@ export function filterEntries(entries, query) {
     if (hay.includes(q)) out.push({ ...entry, index });
   });
   return out;
-}
-
-// shortRecommendation, sinyal metninden kısa öneri üretir
-// (candidate_recommendation / candidateRecommendation ile aynı kurallar).
-export function shortRecommendation(signals) {
-  const s = fold(signals ?? '');
-  if (!s) return '';
-  if (s.startsWith('sistem ·') || s === 'sistem') {
-    return 'sistem yolu — temizleme önerilmez';
-  }
-  if (s.includes('aynı klasör')) {
-    return 'aynı klasörde çokluk — kopya temizliği önerilir';
-  }
-  if (
-    s.includes('yeniden indirilebilir') ||
-    s.includes('kullanıcı yükleme') ||
-    s.includes('önbellek') ||
-    s.includes('indirme')
-  ) {
-    return 'kullanıcı yüklemesi / yeniden indirilebilir — silinebilir';
-  }
-  if (
-    s.includes('sistemle ilgisi olmayan') ||
-    s.includes('sistemle-ilgisiz') ||
-    s.startsWith('dış')
-  ) {
-    return 'sistemle etkileşimi olmayan — yer kaplayan silinebilir';
-  }
-  if (s.includes('proje')) {
-    return 'proje dosyası — yedeklemeden silme';
-  }
-  return 'incele — öneri belirsiz';
 }

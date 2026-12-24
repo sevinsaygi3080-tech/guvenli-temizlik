@@ -33,6 +33,7 @@ var projectMarkers = []string{
 }
 
 // systemPathPrefixes: betikteki sistem kökü ön ekleri (HOME dışı sistem yolu).
+// Kök kendisi de eşleşir: "/usr" → "/usr/".
 var systemPathPrefixes = []string{
 	"/bin/", "/sbin/", "/usr/", "/lib/", "/lib64/", "/lib32/",
 	"/etc/", "/var/", "/opt/", "/boot/", "/snap/", "/srv/",
@@ -55,16 +56,14 @@ func hasSegmentRun(segs []string, run ...string) bool {
 	return false
 }
 
-// isSystemPath: HOME dışı sistem kökü altındaki yollar (sistem dosyası).
+// isSystemPath: HOME dışı sistem kökü altındaki yollar.
 func isSystemPath(path string) bool {
-	switch path {
-	case "/bin", "/sbin", "/usr", "/lib", "/lib64", "/lib32",
-		"/etc", "/var", "/opt", "/boot", "/snap", "/srv", "/run",
-		"/proc", "/sys", "/dev", "/media", "/mnt":
-		return true
+	p := path
+	if !strings.HasSuffix(p, "/") {
+		p += "/"
 	}
-	for _, p := range systemPathPrefixes {
-		if strings.HasPrefix(path, p) {
+	for _, pref := range systemPathPrefixes {
+		if strings.HasPrefix(p, pref) {
 			return true
 		}
 	}
@@ -92,13 +91,11 @@ func candidateSignals(path string, copies int, copyLabel string, sameDir bool) s
 		hasSegmentRun(segs, ".local", "share", "pnpm", "store")
 
 	var sinif string
-	sistemYolu := false
 	switch {
 	case !filepath.IsAbs(home) || !strings.HasPrefix(path, home+string(filepath.Separator)):
 		// Ev dışı: sistem kökü → "sistem"; diğer → "sistemle-ilgisiz".
 		if isSystemPath(path) {
 			sinif = "sistem"
-			sistemYolu = true
 		} else {
 			sinif = "sistemle-ilgisiz"
 		}
@@ -140,7 +137,6 @@ func candidateSignals(path string, copies int, copyLabel string, sameDir bool) s
 		}
 	}
 	parts = append(parts, sinif)
-	// İndirme/yükleme sınıfları kullanıcının yüklediği içerik olabilir.
 	if sinif == "indirme" {
 		parts = append(parts, "kullanıcı yükleme")
 	}
@@ -176,9 +172,6 @@ func candidateSignals(path string, copies int, copyLabel string, sameDir bool) s
 	if sinif == "önbellek" || paket {
 		parts = append(parts, "yeniden indirilebilir olabilir")
 	}
-	if !sistemYolu && sinif != "sistem" {
-		parts = append(parts, "sistemle ilgisi olmayan")
-	}
 	return strings.Join(parts, " · ")
 }
 
@@ -188,18 +181,8 @@ func candidateRecommendation(signals string) string {
 	if signals == "" {
 		return ""
 	}
-	if strings.Contains(signals, "sistem yolu") ||
-		(strings.Contains(signals, "sistem") &&
-			!strings.Contains(signals, "sistemle ilgisi olmayan") &&
-			!strings.Contains(signals, "sistemle-ilgisiz") &&
-			(strings.HasPrefix(signals, "sistem ·") || strings.HasPrefix(signals, "sistem"))) {
-		// "sistem" sınıfı (ev dışı sistem yolu) — temizleme önerilmez.
-		if strings.HasPrefix(signals, "sistem ·") || signals == "sistem" ||
-			strings.HasPrefix(signals, "sistem ·") {
-			return "sistem yolu — temizleme önerilmez"
-		}
-	}
-	if strings.HasPrefix(signals, "sistem ·") || signals == "sistem" {
+	// Sınıf belirteci başta: "sistem" / "sistem · …"
+	if signals == "sistem" || strings.HasPrefix(signals, "sistem ·") {
 		return "sistem yolu — temizleme önerilmez"
 	}
 	if strings.Contains(signals, "aynı klasör") {
@@ -211,9 +194,8 @@ func candidateRecommendation(signals string) string {
 		strings.Contains(signals, "indirme") {
 		return "kullanıcı yüklemesi / yeniden indirilebilir — silinebilir"
 	}
-	if strings.Contains(signals, "sistemle ilgisi olmayan") ||
-		strings.Contains(signals, "sistemle-ilgisiz") ||
-		strings.HasPrefix(signals, "dış") {
+	if strings.HasPrefix(signals, "sistemle-ilgisiz") ||
+		signals == "dış" || strings.HasPrefix(signals, "dış ·") {
 		return "sistemle etkileşimi olmayan — yer kaplayan silinebilir"
 	}
 	if strings.Contains(signals, "proje") {
