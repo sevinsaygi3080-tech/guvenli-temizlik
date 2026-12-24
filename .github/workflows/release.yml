@@ -268,3 +268,13 @@ jobs:
             release-signing.pub \
             --title "Güvenli Temizlik ${GITHUB_REF_NAME}" \
             --notes-file release-notes.md
+
+  verify:
+    needs: release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install verify deps
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-0 binutils
+      - name: Verify published release
+        run: scripts/verify-release.sh "${GITHUB_REF_NAME}" /tmp/release-verify

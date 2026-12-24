@@ -36,11 +36,18 @@ done < SHA256SUMS
 sha256sum -c SHA256SUMS --quiet
 echo "PASS: tüm varlıkların SHA-256 özetleri tutarlı"
 
-for img in Guvenli_Temizlik-*-x86_64.AppImage; do
+host_arch=$(uname -m)
+for img in Guvenli_Temizlik-*.AppImage; do
     [[ -f $img ]] || continue
     chmod +x "$img"
     bash "$root/scripts/check-isa-level.sh" "$img" baseline
+    if [[ $img != *-"$host_arch".AppImage ]]; then
+        echo "SKIP: $img (yabancı mimari; yalnızca SHA-256 doğrulandı)"
+        continue
+    fi
     "./$img" --appimage-extract >/dev/null
+    test -x squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik-ui
+    test -f squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik.sh
     bash "$root/scripts/check-isa-level.sh" \
         squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik-ui baseline
     script_path=$(./squashfs-root/AppRun --betik-yolu)
@@ -49,6 +56,7 @@ for img in Guvenli_Temizlik-*-x86_64.AppImage; do
         echo "FAIL: AppImage içindeki temizlik betiği bulunamadı" >&2
         exit 1
     }
+    echo "PASS: AppImage $img"
     rm -rf squashfs-root
 done
 
