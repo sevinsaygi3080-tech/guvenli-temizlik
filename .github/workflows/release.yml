@@ -20,15 +20,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # amd64 24.04'e sabit: ubuntu-latest (26.04) glibc/Scrt1.o
+          # x86-64-v3 ISA notu basabilir → eski CPU'da açılmaz.
           - arch: amd64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install deps
-        run: sudo apt-get update && sudo apt-get install -y python3 libwebkit2gtk-4.1-dev libgtk-3-dev pkg-config xvfb
+        run: sudo apt-get update && sudo apt-get install -y python3 libwebkit2gtk-4.1-dev libgtk-3-dev pkg-config xvfb binutils
       - name: Build frontend (for Go embed)
         working-directory: guvenli-temizlik-ui/frontend
         run: |
@@ -37,11 +39,16 @@ jobs:
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.3
       - name: Wails build (UI)
+        env:
+          GOAMD64: v1
         run: |
           cd guvenli-temizlik-ui
           export PATH=$PATH:$(go env GOPATH)/bin
           wails build -tags webkit2_41
           cp build/bin/guvenli-temizlik-ui "../guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}"
+      - name: ISA denetimi (eski CPU uyumluluğu)
+        if: matrix.arch == 'amd64'
+        run: bash scripts/check-isa-level.sh "guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}" baseline
       - name: UI smoke (headless launch)
         run: |
           BIN="guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}"
@@ -66,7 +73,7 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             appimage_arch: x86_64
           - arch: arm64
             runner: ubuntu-24.04-arm
@@ -88,12 +95,19 @@ jobs:
           ls -la Güvenli_Temizlik-*.AppImage
       - name: AppImage smoke (extract + headless launch)
         run: |
-          sudo apt-get update && sudo apt-get install -y xvfb libwebkit2gtk-4.1-0
+          sudo apt-get update && sudo apt-get install -y xvfb libwebkit2gtk-4.1-0 binutils
           IMG="Güvenli_Temizlik-${GITHUB_REF_NAME#v}-${{ matrix.appimage_arch }}.AppImage"
           test -x "$IMG"
+          # Dış kabuk (runtime) + paketlenmiş arayüz ikilisi baseline ISA'da olmalı.
+          if [ "${{ matrix.appimage_arch }}" = "x86_64" ]; then
+            bash scripts/check-isa-level.sh "$IMG" baseline
+          fi
           "./$IMG" --appimage-extract >/dev/null
           test -x squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik-ui
           test -f squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik.sh
+          if [ "${{ matrix.appimage_arch }}" = "x86_64" ]; then
+            bash scripts/check-isa-level.sh squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik-ui baseline
+          fi
           set +e
           WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 timeout 25 xvfb-run -a ./squashfs-root/AppRun > /tmp/appimage-smoke.log 2>&1
           rc=$?
@@ -114,7 +128,7 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
@@ -142,7 +156,7 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             platform: linux/amd64
             rpm_arch: x86_64
           - arch: arm64

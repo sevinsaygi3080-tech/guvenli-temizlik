@@ -57,17 +57,73 @@ Categories=Utility;System;
 X-AppImage-Version=$version
 EOF
 
+# Sabit sürümler: continuous yerine etiketli yayın + SHA-256.
+# continuous runtime ISA notu (x86-64-v2/v3) taşıyabildiği için eski
+# CPU'larda "CPU ISA level is lower than required" hatası veriyordu.
+# Yükseltme: appimagetool 1.9.1 / type2-runtime 20251108 release notlarını
+# ve asset digest'lerini kontrol edip bu değerleri güncelleyin.
+APPIMAGETOOL_VERSION=${APPIMAGETOOL_VERSION:-1.9.1}
+RUNTIME_VERSION=${APPIMAGE_RUNTIME_VERSION:-20251108}
+
+case "$arch" in
+    x86_64)
+        tool_sha=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+        runtime_sha=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+        runtime_asset=runtime-x86_64
+        ;;
+    aarch64)
+        tool_sha=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
+        runtime_sha=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
+        runtime_asset=runtime-aarch64
+        ;;
+esac
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    else
+        shasum -a 256 "$1" | awk '{print $1}'
+    fi
+}
+
+fetch_verified() {
+    local url=$1 dest=$2 expect=$3
+    if [[ -f $dest ]]; then
+        [[ $(sha256_of "$dest") == "$expect" ]] && return 0
+        rm -f "$dest"
+    fi
+    mkdir -p "$(dirname "$dest")"
+    curl -fsSL --retry 3 --retry-delay 2 -o "$dest.part" "$url"
+    local got
+    got=$(sha256_of "$dest.part")
+    if [[ $got != "$expect" ]]; then
+        echo "SHA-256 uyuşmazlığı: $url" >&2
+        echo "  beklenen $expect" >&2
+        echo "  alınan  $got" >&2
+        rm -f "$dest.part"
+        exit 1
+    fi
+    chmod +x "$dest.part" 2>/dev/null || true
+    mv -f "$dest.part" "$dest"
+}
+
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/guvenli-temizlik"
 tool=${APPIMAGETOOL:-}
 if [[ -z $tool ]]; then
-    cache="${XDG_CACHE_HOME:-$HOME/.cache}/guvenli-temizlik"
-    tool="$cache/appimagetool-$arch.AppImage"
-    if [[ ! -x $tool ]]; then
-        mkdir -p "$cache"
-        curl -fsSL -o "$tool.part" \
-            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$arch.AppImage"
-        chmod +x "$tool.part"
-        mv -f "$tool.part" "$tool"
-    fi
+    tool="$cache/appimagetool-$APPIMAGETOOL_VERSION-$arch.AppImage"
+    fetch_verified \
+        "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-$arch.AppImage" \
+        "$tool" "$tool_sha"
+    chmod +x "$tool"
+fi
+
+runtime_file=${APPIMAGE_RUNTIME_FILE:-}
+if [[ -z $runtime_file ]]; then
+    runtime_file="$cache/type2-runtime-$RUNTIME_VERSION-$runtime_asset"
+    fetch_verified \
+        "https://github.com/AppImage/type2-runtime/releases/download/${RUNTIME_VERSION}/$runtime_asset" \
+        "$runtime_file" "$runtime_sha"
+    chmod +x "$runtime_file"
 fi
 
 # --appimage-extract-and-run FUSE gerektirmez; geçici dizinde çalıştır ki
@@ -75,6 +131,7 @@ fi
 (
     cd "$stage"
     ARCH="$arch" "$tool" --appimage-extract-and-run --no-appstream \
+        --runtime-file "$runtime_file" \
         "$appdir" "$out"
 )
 echo "Oluşturuldu: $out"
