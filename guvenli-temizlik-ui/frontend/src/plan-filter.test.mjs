@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {filterEntries, normalizeQuery, pathMatches} from './plan-filter.mjs';
+import {
+  filterEntries,
+  normalizeQuery,
+  pathMatches,
+} from './plan-filter.mjs';
 
 const ENTRIES = [
   {stepId: 'big', path: '/home/x/Videolar/film.mkv'},
@@ -37,4 +41,39 @@ test('original indexes are preserved for signal alignment', () => {
 test('no match yields an empty array; query is trimmed', () => {
   assert.deepEqual(filterEntries(ENTRIES, '  yok-boyle  '), []);
   assert.equal(normalizeQuery('  Film '), 'film');
+});
+
+test('matches same-folder, user-upload and system-unrelated signals', () => {
+  const entries = [
+    {
+      stepId: 'dup',
+      path: '/home/u/a.bin',
+      signals: 'ev · aynı klasör · 2 kopya',
+      rec: 'aynı klasörde çokluk — kopya temizliği önerilir',
+    },
+    {
+      stepId: 'big',
+      path: '/home/u/Downloads/x.iso',
+      signals: 'indirme · kullanıcı yükleme',
+      rec: 'kullanıcı yüklemesi / yeniden indirilebilir — silinebilir',
+    },
+    {
+      stepId: 'big',
+      path: '/home/u/tmp/y.bin',
+      signals: 'sistemle-ilgisiz',
+      rec: 'sistemle etkileşimi olmayan — yer kaplayan silinebilir',
+    },
+    {stepId: 'big', path: '/var/log/z.log', signals: 'sistem'},
+  ];
+  const sf = filterEntries(entries, 'aynı klasör');
+  assert.deepEqual(sf.map((e) => e.path), ['/home/u/a.bin']);
+  const up = filterEntries(entries, 'kullanıcı yükleme');
+  assert.deepEqual(up.map((e) => e.path), ['/home/u/Downloads/x.iso']);
+  const un = filterEntries(entries, 'sistemle-ilgisiz');
+  assert.deepEqual(un.map((e) => e.path), ['/home/u/tmp/y.bin']);
+  const rec = filterEntries(entries, 'yer kaplayan');
+  assert.deepEqual(rec.map((e) => e.path), ['/home/u/tmp/y.bin']);
+  // Hizalanmış dizin indeksleri korunur
+  assert.equal(sf[0].index, 0);
+  assert.equal(up[0].index, 1);
 });

@@ -27,3 +27,4 @@ body {
 
 .path-filter{width:100%;margin:6px 0;padding:6px 8px;border:1px solid #444;border-radius:6px;background:#111;color:#eee;}
 .path-signals{color:var(--subtle,#9aa);font-size:.82em;white-space:nowrap;}
+.path-rec{color:#8fd18f;font-size:.78em;white-space:nowrap;margin-left:.35em;opacity:.9;}

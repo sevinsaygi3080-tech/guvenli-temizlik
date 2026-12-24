@@ -811,7 +811,11 @@ function renderPlan(plan) {
     const more = s.count > shown.length
       ? `<div class="more-note plan-more-note">+${s.count - shown.length} dosya daha — onay penceresinde listelenir</div>` : '';
     const list = shown.length > 0
-      ? shown.map((p, idx) => `<div class="file-row" data-step="${escapeHTML(s.id)}" data-path="${escapeHTML(p)}"><span class="p" title="${escapeHTML(p)}">${escapeHTML(p)}</span>${(s.signals || [])[idx] ? ` <span class="path-signals">${escapeHTML(s.signals[idx])}</span>` : ''}</div>`).join('') + more
+      ? shown.map((p, idx) => {
+          const sig = (s.signals || [])[idx] || '';
+          const rec = (s.recs || [])[idx] || '';
+          return `<div class="file-row" data-step="${escapeHTML(s.id)}" data-path="${escapeHTML(p)}" data-signals="${escapeHTML(sig)}" data-rec="${escapeHTML(rec)}"><span class="p" title="${escapeHTML(p)}">${escapeHTML(p)}</span>${sig ? ` <span class="path-signals">${escapeHTML(sig)}</span>` : ''}${rec ? ` <span class="path-rec" title="Öneri">${escapeHTML(rec)}</span>` : ''}</div>`;
+        }).join('') + more
       : '<div class="more-note plan-more-note">Dosya yolları özet için sınırlı; onay penceresinde görünür.</div>';
     return {label: `${s.id} · ${s.count} dosya`, html: list};
   });
@@ -877,7 +881,16 @@ function wirePlanFilter() {
     const query = input.value;
     const filtering = normalizeQuery(query) !== '';
     const rows = [...card.querySelectorAll('.file-row[data-path]')];
-    const keep = new Set(filterEntries(rows.map((r) => ({path: r.dataset.path})), query).map((e) => e.index));
+    const keep = new Set(
+      filterEntries(
+        rows.map((r) => ({
+          path: r.dataset.path,
+          signals: r.dataset.signals || '',
+          rec: r.dataset.rec || '',
+        })),
+        query
+      ).map((e) => e.index)
+    );
     rows.forEach((row, i) => { row.hidden = !keep.has(i); });
     card.querySelectorAll('.plan-more-note').forEach((n) => { n.hidden = filtering; });
     const activeSub = card.querySelector('.subtab.active')?.dataset.sub;
@@ -905,7 +918,7 @@ function renderConfirmStep(step) {
       </div>
       <input class="path-filter" data-step="${escapeHTML(step.id)}" placeholder="Yolda ara..." />
       <ul class="modal-paths" id="paths-${escapeHTML(step.id)}">
-        ${paths.map((path, idx) => `<li data-path="${escapeHTML(path.toLowerCase())}"><label><input type="checkbox" class="path-cb" value="${escapeHTML(path)}" ${excludedPaths.has(path) ? '' : 'checked'}> <code>${escapeHTML(path)}</code>${(step.signals || [])[idx] ? ` <span class="path-signals">${escapeHTML(step.signals[idx])}</span>` : ''}</label></li>`).join("")}
+        ${paths.map((path, idx) => `<li data-path="${escapeHTML(path.toLowerCase())}"><label><input type="checkbox" class="path-cb" value="${escapeHTML(path)}" ${excludedPaths.has(path) ? '' : 'checked'}> <code>${escapeHTML(path)}</code>${(step.signals || [])[idx] ? ` <span class="path-signals">${escapeHTML(step.signals[idx])}</span>` : ''}${(step.recs || [])[idx] ? ` <span class="path-rec" title="Öneri">${escapeHTML(step.recs[idx])}</span>` : ''}</label></li>`).join("")}
         ${remaining > 0 ? `<li class="modal-more">+${remaining} dosya daha…</li>` : ""}
       </ul>
     </li>

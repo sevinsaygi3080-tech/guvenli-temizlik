@@ -334,8 +334,12 @@ type PlanPart struct {
 	Count int      `json:"count"`
 	Bytes int64    `json:"bytes"`
 	Paths []string `json:"paths"`
+	// Sizes, Paths ile hizalı dosya boyutları (bayt); aynı klasör/big grupları için.
+	Sizes []int64 `json:"sizes"`
 	// Signals, Paths ile hizalı nötr karar bağlamı (sınıf/yaş/kopya/paket izi).
 	Signals []string `json:"signals"`
+	// Recs, Paths ile hizalı kısa öneri cümleleri (sil/incele bağlamı).
+	Recs []string `json:"recs"`
 }
 
 // PlanInfo describes a prepared plan. Applying it deletes exactly these files
@@ -1777,6 +1781,7 @@ func readPlan(path string) (PlanInfo, error) {
 		}
 		if len(info.Steps[i].Paths) < planPathLimit {
 			info.Steps[i].Paths = append(info.Steps[i].Paths, fields[2])
+			info.Steps[i].Sizes = append(info.Steps[i].Sizes, size)
 			listedKeepers[i] = append(listedKeepers[i], fields[1])
 		}
 		info.Steps[i].Count++
@@ -1788,12 +1793,97 @@ func readPlan(path string) (PlanInfo, error) {
 		return info, fmt.Errorf("plan dosyası okunamadı: %v", err)
 	}
 	for i := range info.Steps {
-		for j, pth := range info.Steps[i].Paths {
-			copies, label := 0, "kopya"
-			if info.Steps[i].ID == "dup" && j < len(listedKeepers[i]) {
-				copies = dupKeepers[listedKeepers[i][j]] + 1 // tutulan kopya dahil grup büyüklüğü
+		step := &info.Steps[i]
+		// big: aynı boyut × dizin sayımı (aynı klasör + kopya etiketi).
+		sizeCount := map[int64]int{}
+		dirBySize := map[int64]map[string]int{}
+		// dup: keeper başına (grup boyutu, aynı dizindeki kopya sayısı).
+		// Kopya sayısı plan satırlarından: dupKeepers[keeper]+1 (tutulan dahil).
+		type dupMeta struct {
+			copies  int
+			sameDir bool
+		}
+		dupInfo := map[string]dupMeta{}
+		if step.ID == "dup" {
+			// Aynı keeper + aynı dizin → sameDir (keeper veya eş kopya).
+			dirCount := map[string]map[string]int{} // keeper → dir → count
+			for j, pth := range step.Paths {
+				k := ""
+				if j < len(listedKeepers[i]) {
+					k = listedKeepers[i][j]
+				}
+				d := filepath.Dir(pth)
+				if dirCount[k] == nil {
+					dirCount[k] = map[string]int{}
+				}
+				dirCount[k][d]++
 			}
-			info.Steps[i].Signals = append(info.Steps[i].Signals, candidateSignals(pth, copies, label))
+			for k, dirs := range dirCount {
+				same := false
+				for _, n := range dirs {
+					if n >= 2 {
+						same = true
+						break
+					}
+				}
+				dupInfo[k] = dupMeta{copies: dupKeepers[k] + 1, sameDir: same}
+			}
+			// Keeper ile kopya aynı dizindeyse (kopya tek başına o dizinde
+			// görünmese bile) sameDir: keeper dizinini kopya dizinine ekle.
+			for j, pth := range step.Paths {
+				k := ""
+				if j < len(listedKeepers[i]) {
+					k = listedKeepers[i][j]
+				}
+				if k == "" {
+					continue
+				}
+				m := dupInfo[k]
+				if filepath.Dir(k) == filepath.Dir(pth) {
+					m.sameDir = true
+					dupInfo[k] = m
+				}
+			}
+		} else if step.ID == "big" {
+			for j := range step.Paths {
+				size := int64(-1)
+				if j < len(step.Sizes) {
+					size = step.Sizes[j]
+				}
+				sizeCount[size]++
+				if dirBySize[size] == nil {
+					dirBySize[size] = map[string]int{}
+				}
+				dirBySize[size][filepath.Dir(step.Paths[j])]++
+			}
+		}
+
+		for j, pth := range step.Paths {
+			copies, label, sameDir := 1, "kopya", false
+			switch step.ID {
+			case "dup":
+				k := ""
+				if j < len(listedKeepers[i]) {
+					k = listedKeepers[i][j]
+				}
+				if m, ok := dupInfo[k]; ok {
+					copies, sameDir = m.copies, m.sameDir
+				}
+			case "big":
+				size := int64(-1)
+				if j < len(step.Sizes) {
+					size = step.Sizes[j]
+				}
+				copies = sizeCount[size]
+				label = "aynı boyutta aday"
+				sameDir = dirBySize[size][filepath.Dir(pth)] >= 2
+			}
+			if copies < 1 {
+				copies = 1
+			}
+			sig := candidateSignals(pth, copies, label, sameDir)
+			step.Signals = append(step.Signals, sig)
+			step.Recs = append(step.Recs, candidateRecommendation(sig))
 		}
 	}
 	jp := path + ".islem.tsv"
