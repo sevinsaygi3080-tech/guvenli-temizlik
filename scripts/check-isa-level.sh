@@ -12,12 +12,14 @@ case $limit in baseline|v2|v3|v4) ;; *) echo "FAIL: geçersiz sınır: $limit" >
 rank() { case $1 in baseline) echo 0 ;; v2) echo 1 ;; v3) echo 2 ;; v4) echo 3 ;; esac; }
 
 readelf=$(command -v readelf) || { echo "FAIL: readelf yok (binutils kurun)" >&2; exit 1; }
-if ! "$readelf" -h "$bin" | grep -q 'Machine:.*X86-64'; then
+hdr=$("$readelf" -h "$bin" 2>/dev/null) || hdr=""
+if ! printf '%s\n' "$hdr" | grep -q 'Machine:.*X86-64'; then
     echo "ok (x86-64 değil): $bin"; exit 0
 fi
 
 # Örnek: Properties: x86 ISA needed: x86-64-baseline, x86-64-v2, x86-64-v3
-needed=$("$readelf" --notes --wide "$bin" | sed -n 's/.*x86 ISA needed: *//p' | head -n 1)
+notes=$("$readelf" --notes --wide "$bin" 2>/dev/null) || notes=""
+needed=$(printf '%s\n' "$notes" | sed -n 's/.*x86 ISA needed: *//p' | head -n 1 || true)
 [[ -n $needed ]] || { echo "ok (ISA notu yok): $bin"; exit 0; }
 
 highest=baseline

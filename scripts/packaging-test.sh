@@ -7,16 +7,24 @@ set -Eeuo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() {
+    echo "FAIL: $*" >&2
+    # CI log indirilemediğinde hatayı annotation API'den görebilmek için:
+    echo "::error title=packaging-test::$*"
+    exit 1
+}
+section() { echo "::notice title=packaging-section::$*"; }
 has() { grep -Fq -- "$2" "$1" || fail "$1 içinde bulunamadı: $2"; }
 
 # --- Sözdizimi ---------------------------------------------------------------
+section "syntax"
 bash -n scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh
 bash -n scripts/build-appimage.sh scripts/check-isa-level.sh scripts/verify-release.sh scripts/check-appimage-tools.sh
 bash -n packaging/aur/PKGBUILD
 [[ -x packaging/ppa/debian/rules ]] || fail "packaging/ppa/debian/rules çalıştırılabilir değil"
 
 # --- AppImage -----------------------------------------------------------------
+section "appimage"
 APPIMAGE=scripts/build-appimage.sh
 for needle in \
     'APPIMAGETOOL_VERSION=${APPIMAGETOOL_VERSION:-1.9.1}' \
@@ -32,8 +40,11 @@ bash scripts/check-isa-level.sh /bin/true baseline >/dev/null \
 if command -v gcc >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
     isa_tmp=$(mktemp -d)
     printf 'int main(void){return 0;}\n' > "$isa_tmp/t.c"
-    if gcc -Wl,-z,x86-64-v3 -o "$isa_tmp/v3" "$isa_tmp/t.c" 2>/dev/null && \
-       readelf --notes "$isa_tmp/v3" 2>/dev/null | grep -q 'x86-64-v3'; then
+    isa_notes=""
+    if gcc -Wl,-z,x86-64-v3 -o "$isa_tmp/v3" "$isa_tmp/t.c" 2>/dev/null; then
+        isa_notes=$(readelf --notes "$isa_tmp/v3" 2>/dev/null || true)
+    fi
+    if [[ -n $isa_notes ]] && printf '%s\n' "$isa_notes" | grep -q 'x86-64-v3'; then
         if bash scripts/check-isa-level.sh "$isa_tmp/v3" baseline >/dev/null 2>&1; then
             rm -rf "$isa_tmp"
             fail "check-isa-level.sh v3 ikiliyi reddetmedi"
@@ -45,6 +56,7 @@ fi
 echo "PASS: AppImage sabitleri ve ISA denetimi"
 
 # --- Sürüm tutarlılığı (tek sürüm her yerde) ---------------------------------
+section "version"
 # Betik, AUR pkgver, spec değişiklik kaydı başı ve paketleme örnekleri aynı
 # sürümü taşımalı; elle senkron kaybolursa sessiz uyumsuz paketler çıkar.
 script_version=$(sed -n 's/^SCRIPT_VERSION="\([^"]*\)".*/\1/p' guvenli-temizlik.sh | head -n 1)
@@ -59,6 +71,7 @@ fi
 echo "PASS: sürüm tutarlılığı ($script_version)"
 
 # --- Fedora spec --------------------------------------------------------------
+section "spec"
 SPEC=packaging/fedora/guvenli-temizlik.spec
 for needle in \
     'Name:' 'Version:' 'License:' 'Source0:' \
@@ -70,6 +83,7 @@ for needle in \
 done
 
 # --- AUR PKGBUILD --------------------------------------------------------------
+section "pkgbuild"
 PKG=packaging/aur/PKGBUILD
 for needle in \
     'pkgname=guvenli-temizlik' 'pkgver=' 'arch=(' \
@@ -79,6 +93,7 @@ for needle in \
 done
 
 # --- PPA şablonu ----------------------------------------------------------------
+section "ppa-template"
 CTL=packaging/ppa/debian/control
 for needle in 'Source: guvenli-temizlik' 'Build-Depends:' 'Architecture: any' \
     '${shlibs:Depends}' '__GT_MAINTAINER__'; do
@@ -88,6 +103,7 @@ has packaging/ppa/debian/rules 'guvenli-temizlik-ui-$$(dpkg-architecture -qDEB_H
 has packaging/ppa/debian/source/format '3.0 (native)'
 
 # --- RPM derlemesi (rpmbuild varsa; yoksa SKIP) ---------------------------------
+section "rpm"
 if command -v rpmbuild >/dev/null 2>&1; then
     tmp="$(mktemp -d "${TMPDIR:-/tmp}/gt-pkg-rpm.XXXXXX")"
     trap 'rm -rf -- "$tmp"' EXIT
@@ -118,6 +134,7 @@ else
 fi
 
 # --- PPA kaynak derlemesi (dh varsa; yoksa SKIP) --------------------------------
+section "ppa-build"
 if command -v dh >/dev/null 2>&1 && command -v dpkg-buildpackage >/dev/null 2>&1; then
     tmp2="$(mktemp -d "${TMPDIR:-/tmp}/gt-pkg-ppa.XXXXXX")"
     out2="$tmp2/out"
@@ -135,6 +152,7 @@ else
 fi
 
 # --- AUR/PPA otomasyonu (Madde 11) --------------------------------------------
+section "aur-ppa-automation"
 aur_out="$(mktemp -d "${TMPDIR:-/tmp}/gt-pkg-aur.XXXXXX")"
 bash scripts/aur-yayin.sh hazirla --cikti "$aur_out" >/dev/null \
     || fail "AUR hazirla başarısız"
@@ -162,6 +180,7 @@ fi
 echo "PASS: PPA otomasyonu kapıları (hazirla/imzala doğrulamaları)"
 
 # --- Lisans senkronu (Madde 13) ----------------------------------------------
+section "license"
 [[ -s LICENSE ]] || fail "LICENSE dosyası yok/boş"
 grep -Fq "GNU AFFERO GENERAL PUBLIC LICENSE" LICENSE || fail "LICENSE AGPL metni değil"
 grep -Fxq "license=('AGPL-3.0-or-later')" packaging/aur/PKGBUILD || fail "PKGBUILD lisansı AGPL değil"
