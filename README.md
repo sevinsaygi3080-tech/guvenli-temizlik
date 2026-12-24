@@ -642,6 +642,11 @@ ikilisini derleyip GitHub Release yayımlar:
   gelir. İndirip `chmod +x` sonrası doğrudan çalıştırın; ayrıca betik
   aramaya gerek yoktur. x86_64 imajı x86-64 baseline CPU'larda çalışacak
   şekilde denetlenir.
+  **Sınırlar:** AppImage tek dosyalıktır; systemd kullanıcı zamanlayıcıları,
+  sudoers profilleri ve man sayfası içermez. Zamanlanmış görevler ve
+  parolasız/otorize sistem adımları için `.deb` veya RPM paketini kurun;
+  aksi hâlde zamanlayıcı kartı "kurulu değil" gösterir ve sudo isteyen
+  adımlar yönetici parolası sorar.
 - `guvenli-temizlik-ui-vX.Y.Z-linux-amd64` ve
   `guvenli-temizlik-ui-vX.Y.Z-linux-arm64` — yalnızca derlenmiş **ham
   arayüz ikilileri** (her biri 25 sn duman testinden geçmiş). Tek başına

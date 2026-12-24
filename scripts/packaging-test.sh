@@ -12,7 +12,7 @@ has() { grep -Fq -- "$2" "$1" || fail "$1 içinde bulunamadı: $2"; }
 
 # --- Sözdizimi ---------------------------------------------------------------
 bash -n scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh
-bash -n scripts/build-appimage.sh scripts/check-isa-level.sh scripts/verify-release.sh
+bash -n scripts/build-appimage.sh scripts/check-isa-level.sh scripts/verify-release.sh scripts/check-appimage-tools.sh
 bash -n packaging/aur/PKGBUILD
 [[ -x packaging/ppa/debian/rules ]] || fail "packaging/ppa/debian/rules çalıştırılabilir değil"
 

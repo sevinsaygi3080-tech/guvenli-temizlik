@@ -41,7 +41,10 @@ güncelleyin.
 yoldan çözdüğünü yazdırır; release duman testi bununla AppImage içi betik
 çözümünü doğrular. Yayımlanmış bir sürümü baştan sona indirip denetlemek
 için: `scripts/verify-release.sh vX.Y.Z` (imza, SHA-256 özetleri, ISA
-notu, AppImage betik yolu).
+notu, AppImage betik yolu). Sabit araç sürümleri haftalık
+`.github/workflows/appimage-tools.yml` işiyle `scripts/check-appimage-tools.sh`
+üzerinden denetlenir; yeni sürüm çıkarsa iş kırmızıya döner ve sürüm
+sabitleri/SHA-256 güncellenir.
 
 ## Fedora RPM
 
@@ -56,8 +59,9 @@ sudo dnf install -y ./guvenli-temizlik-1.0.72-1.fc42.x86_64.rpm
 
 Hızlı deneme için önceden derlenmiş arayüz verilebilir:
 `GT_RPM_UI_BIN=/yol/guvenli-temizlik-ui scripts/build-rpm.sh ...`
-spec'in kaynak derleme adımını atlar. Release işi her mimaride
-Fedora konteynerinde **kaynağından** derler ve kur/kaldır turundan geçirir.
+spec'in kaynak derleme adımını atlar. Release işi arayüzü `ui` işinden alıp
+Fedora konteynerinde **önceden derlenmiş** ikiliyle paketler ve kur/kaldır
+turundan geçirir; kaynak derleme yolu yerel kullanım için korunur.
 
 Fedora/Arch düzeninde haftalık temizlik biriminden `apt` adımı çıkarılır
 (`apt` bu dağıtımlarda yoktur; journal/tmpfiles/pip/pycache aynen sürer).
