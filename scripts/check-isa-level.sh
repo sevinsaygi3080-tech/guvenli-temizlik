@@ -23,10 +23,14 @@ needed=$(printf '%s\n' "$notes" | sed -n 's/.*x86 ISA needed: *//p' | head -n 1 
 [[ -n $needed ]] || { echo "ok (ISA notu yok): $bin"; exit 0; }
 
 highest=baseline
+# set -e altında (( )) false && atama döngü sonucunu 1 yapıp betiği erken
+# öldürebiliyor; karşılaştırmayı if ile sar.
 for level in ${needed//,/ }; do
     level=${level#x86-64-}
     case $level in baseline|v2|v3|v4) ;; *) continue ;; esac
-    (( $(rank "$level") > $(rank "$highest") )) && highest=$level
+    if (( $(rank "$level") > $(rank "$highest") )); then
+        highest=$level
+    fi
 done
 
 if (( $(rank "$highest") > $(rank "$limit") )); then

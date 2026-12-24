@@ -35,8 +35,10 @@ done
 if grep -q 'releases/download/continuous' "$APPIMAGE"; then
     fail "AppImage araçları continuous kanaldan çekilmemeli (sabit sürüm + SHA-256)"
 fi
-bash scripts/check-isa-level.sh /bin/true baseline >/dev/null \
-    || fail "check-isa-level.sh temel ikilide başarısız oldu"
+isa_out=""
+if ! isa_out=$(bash scripts/check-isa-level.sh /bin/true baseline 2>&1); then
+    fail "check-isa-level.sh temel ikilide başarısız oldu: ${isa_out//$'\n'/ | }"
+fi
 if command -v gcc >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
     isa_tmp=$(mktemp -d)
     printf 'int main(void){return 0;}\n' > "$isa_tmp/t.c"
