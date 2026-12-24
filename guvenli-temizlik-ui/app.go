@@ -63,15 +63,17 @@ func (a *App) startup(ctx context.Context) {
 	a.pruneStateBudget()
 	a.restorePlan()
 
-	// Script is expected one level above the UI project (parent of guvenli-temizlik-ui)
+	a.scriptPath = resolveScriptPath()
+}
+
+// resolveScriptPath finds the cleanup script next to the binary or in the
+// expected development/distribution locations: relative to the working dir,
+// beside the executable, one level up, and three levels up (build/bin).
+func resolveScriptPath() string {
 	exe, err := os.Executable()
 	if err != nil {
-		a.scriptPath = ""
-		return
+		return ""
 	}
-	// Development: relative to working dir; production: relative to the binary.
-	// A build places the binary in build/bin, so climb three levels to the
-	// project root's parent.
 	candidates := []string{
 		filepath.Join("..", "guvenli-temizlik.sh"),
 		filepath.Join(filepath.Dir(exe), "guvenli-temizlik.sh"),
@@ -81,12 +83,11 @@ func (a *App) startup(ctx context.Context) {
 	for _, c := range candidates {
 		if abs, err := filepath.Abs(c); err == nil {
 			if _, err := os.Stat(abs); err == nil {
-				a.scriptPath = abs
-				return
+				return abs
 			}
 		}
 	}
-	a.scriptPath = ""
+	return ""
 }
 
 // shutdown keeps the pending plan so applying can resume after the app is

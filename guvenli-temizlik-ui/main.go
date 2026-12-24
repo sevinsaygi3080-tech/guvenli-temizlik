@@ -2,6 +2,8 @@ package main
 
 import (
 	"embed"
+	"fmt"
+	"os"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -12,6 +14,16 @@ import (
 var assets embed.FS
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--betik-yolu" {
+		path := resolveScriptPath()
+		if path == "" {
+			fmt.Fprintln(os.Stderr, errScriptMissing)
+			os.Exit(1)
+		}
+		fmt.Println(path)
+		return
+	}
+
 	// Create an instance of the app structure
 	app := NewApp()
 

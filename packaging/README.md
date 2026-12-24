@@ -3,6 +3,7 @@
 | Biçim | Durum | Nerede tanımlı |
 |---|---|---|
 | `.deb` | Release'te yayımlanır; CI kur/kaldır turu var | `scripts/build-deb.sh` |
+| AppImage (x86_64/aarch64) | Release'te yayımlanır; CI içerik/ISA/betik dumanı var | `scripts/build-appimage.sh` |
 | Fedora RPM (`.rpm`) | Release'te yayımlanır; Fedora konteynerinde kur/kaldır turu var | `packaging/fedora/guvenli-temizlik.spec`, `scripts/build-rpm.sh`, `scripts/ci-rpm-roundtrip.sh` |
 | AUR (Arch) | `PKGBUILD` hazır; **yayın sürdürücünün AUR hesabını gerektirir** | `packaging/aur/PKGBUILD` |
 | Launchpad PPA (Ubuntu) | Kaynak paketi hazırlayıcı hazır; **imza+yükleme sürdürücünün Launchpad/GPG kimliğini gerektirir** | `packaging/ppa/debian/`, `scripts/build-ppa-source.sh` |
@@ -19,6 +20,29 @@ man sayfası; sudoers örnekleri ve kaldırma/duman betikleri
 dosyası kökte). Paket tanımları (spec, PKGBUILD, PPA `copyright`) bu
 lisansı beyan eder; Nunito yazı tipi ayrıca OFL-1.1 altındadır.
 
+## AppImage
+
+```bash
+scripts/build-appimage.sh guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui \
+  x86_64 v1.0.72 ./Guvenli_Temizlik-1.0.72-x86_64.AppImage
+```
+
+Önce arayüz ikilisi derlenmelidir (`wails build -tags webkit2_41`; CI ile
+aynı CLI sürümü: `go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.3`).
+Betik AppDir'e arayüz ikilisini, `guvenli-temizlik.sh` ve Python
+yardımcılarını `usr/lib/guvenli-temizlik` altına koyar; simge, masaüstü
+dosyası ve `AppRun` bağlantısını ekler. appimagetool 1.9.1 ve
+type2-runtime 20251108 sabit sürümleri SHA-256 doğrulamasıyla indirilir ve
+`~/.cache/guvenli-temizlik` altında önbelleğe alınır. Araç sürümü
+yükseltirken sürüm sabitlerini, SHA-256 değerlerini ve ISA denetimini
+güncelleyin.
+
+`--betik-yolu` bayrağı, ikilinin/AppImage'ın temizlik betiğini hangi
+yoldan çözdüğünü yazdırır; release duman testi bununla AppImage içi betik
+çözümünü doğrular. Yayımlanmış bir sürümü baştan sona indirip denetlemek
+için: `scripts/verify-release.sh vX.Y.Z` (imza, SHA-256 özetleri, ISA
+notu, AppImage betik yolu).
+
 ## Fedora RPM
 
 ```bash
@@ -26,8 +50,8 @@ lisansı beyan eder; Nunito yazı tipi ayrıca OFL-1.1 altındadır.
 sudo dnf install -y rpm-build golang nodejs npm gcc glibc-devel \
   pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel \
   systemd-rpm-macros desktop-file-utils
-scripts/build-rpm.sh 1.0.71 ./guvenli-temizlik-1.0.71-1.fc42.x86_64.rpm
-sudo dnf install -y ./guvenli-temizlik-1.0.71-1.fc42.x86_64.rpm
+scripts/build-rpm.sh 1.0.72 ./guvenli-temizlik-1.0.72-1.fc42.x86_64.rpm
+sudo dnf install -y ./guvenli-temizlik-1.0.72-1.fc42.x86_64.rpm
 ```
 
 Hızlı deneme için önceden derlenmiş arayüz verilebilir:
@@ -51,7 +75,7 @@ scripts/aur-yayin.sh hazirla --cikti ~/aur/guvenli-temizlik
 # Hazırlanan PKGBUILD/.SRCINFO'yu AUR deposuna kopyalayın:
 git clone ssh://aur@aur.archlinux.org/guvenli-temizlik.git ~/aur-repo
 cp ~/aur/guvenli-temizlik/PKGBUILD ~/aur/guvenli-temizlik/.SRCINFO ~/aur-repo/
-git -C ~/aur-repo commit -m "guvenli-temizlik 1.0.71-1" && git -C ~/aur-repo push
+git -C ~/aur-repo commit -m "guvenli-temizlik 1.0.72-1" && git -C ~/aur-repo push
 ```
 
 Ya da doğrudan: `scripts/aur-yayin.sh yayinla --repo ~/aur-repo` kopyalar
@@ -74,7 +98,7 @@ GT_PPA_UI_BIN_ARM64=/yol/guvenli-temizlik-ui-arm64 \
 # (GT_PPA_UI_BIN_* yoksa depodaki yerel derleme ana mimari için kullanılır;
 #  alt katmanda build-ppa-source.sh çağrılır.)
 
-scripts/ppa-yayin.sh imzala --changes ./ppa-cikti/guvenli-temizlik_1.0.71~ppa1_source.changes --ppa <launchpad-kimligi>
+scripts/ppa-yayin.sh imzala --changes ./ppa-cikti/guvenli-temizlik_1.0.72~ppa1_source.changes --ppa <launchpad-kimligi>
 ```
 
 İmzala adımı sürüm senkronunu doğrular, `debsign` + `dput` koşar.

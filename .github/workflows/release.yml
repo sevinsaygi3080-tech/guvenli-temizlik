@@ -88,12 +88,12 @@ jobs:
             "bin/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}" \
             "${{ matrix.appimage_arch }}" \
             "${GITHUB_REF_NAME}" \
-            "Güvenli_Temizlik-${GITHUB_REF_NAME#v}-${{ matrix.appimage_arch }}.AppImage"
-          ls -la Güvenli_Temizlik-*.AppImage
+            "Guvenli_Temizlik-${GITHUB_REF_NAME#v}-${{ matrix.appimage_arch }}.AppImage"
+          ls -la Guvenli_Temizlik-*.AppImage
       - name: AppImage smoke (extract + headless launch)
         run: |
           sudo apt-get update && sudo apt-get install -y xvfb libwebkit2gtk-4.1-0 binutils
-          IMG="Güvenli_Temizlik-${GITHUB_REF_NAME#v}-${{ matrix.appimage_arch }}.AppImage"
+          IMG="Guvenli_Temizlik-${GITHUB_REF_NAME#v}-${{ matrix.appimage_arch }}.AppImage"
           test -x "$IMG"
           # Dış kabuk (runtime) + paketlenmiş arayüz ikilisi baseline ISA'da olmalı.
           bash scripts/check-isa-level.sh "$IMG" baseline
@@ -101,6 +101,11 @@ jobs:
           test -x squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik-ui
           test -f squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik.sh
           bash scripts/check-isa-level.sh squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik-ui baseline
+          # Uygulama AppImage içindeyken temizlik betiğini çözebiliyor mu?
+          "./$IMG" --appimage-extract-and-run --betik-yolu > /tmp/appimage-script-path.txt
+          SCRIPT_PATH=$(cat /tmp/appimage-script-path.txt)
+          echo "AppImage betik yolu: $SCRIPT_PATH"
+          test -f "$SCRIPT_PATH"
           set +e
           WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 timeout 25 xvfb-run -a ./squashfs-root/AppRun > /tmp/appimage-smoke.log 2>&1
           rc=$?
@@ -111,7 +116,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guvenli-temizlik-appimage-${{ github.ref_name }}-${{ matrix.arch }}
-          path: Güvenli_Temizlik-*.AppImage
+          path: Guvenli_Temizlik-*.AppImage
           if-no-files-found: error
 
   deb:
@@ -203,7 +208,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 "Güvenli_Temizlik-${GITHUB_REF_NAME#v}-x86_64.AppImage" "Güvenli_Temizlik-${GITHUB_REF_NAME#v}-aarch64.AppImage" guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json > SHA256SUMS
+          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 "Guvenli_Temizlik-${GITHUB_REF_NAME#v}-x86_64.AppImage" "Guvenli_Temizlik-${GITHUB_REF_NAME#v}-aarch64.AppImage" guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json > SHA256SUMS
           cat SHA256SUMS
       - name: Sign checksums (kalıcı anahtar varsa kalıcı, yoksa uçucu)
         env:
@@ -230,8 +235,8 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64" \
             "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64" \
-            "dist/Güvenli_Temizlik-${GITHUB_REF_NAME#v}-x86_64.AppImage" \
-            "dist/Güvenli_Temizlik-${GITHUB_REF_NAME#v}-aarch64.AppImage" \
+            "dist/Guvenli_Temizlik-${GITHUB_REF_NAME#v}-x86_64.AppImage" \
+            "dist/Guvenli_Temizlik-${GITHUB_REF_NAME#v}-aarch64.AppImage" \
             "dist/guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" \
             "dist/guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json" \
             "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb" \
