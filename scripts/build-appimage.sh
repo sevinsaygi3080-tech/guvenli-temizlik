@@ -78,24 +78,15 @@ case "$arch" in
         ;;
 esac
 
-sha256_of() {
-    if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum "$1" | awk '{print $1}'
-    else
-        shasum -a 256 "$1" | awk '{print $1}'
-    fi
-}
-
 fetch_verified() {
     local url=$1 dest=$2 expect=$3
-    if [[ -f $dest ]]; then
-        [[ $(sha256_of "$dest") == "$expect" ]] && return 0
-        rm -f "$dest"
+    if [[ -f $dest && $(sha256sum "$dest" | awk '{print $1}') == "$expect" ]]; then
+        return 0
     fi
     mkdir -p "$(dirname "$dest")"
     curl -fsSL --retry 3 --retry-delay 2 -o "$dest.part" "$url"
     local got
-    got=$(sha256_of "$dest.part")
+    got=$(sha256sum "$dest.part" | awk '{print $1}')
     if [[ $got != "$expect" ]]; then
         echo "SHA-256 uyuşmazlığı: $url" >&2
         echo "  beklenen $expect" >&2
@@ -103,7 +94,7 @@ fetch_verified() {
         rm -f "$dest.part"
         exit 1
     fi
-    chmod +x "$dest.part" 2>/dev/null || true
+    chmod +x "$dest.part"
     mv -f "$dest.part" "$dest"
 }
 
@@ -114,7 +105,6 @@ if [[ -z $tool ]]; then
     fetch_verified \
         "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-$arch.AppImage" \
         "$tool" "$tool_sha"
-    chmod +x "$tool"
 fi
 
 runtime_file=${APPIMAGE_RUNTIME_FILE:-}
@@ -123,7 +113,6 @@ if [[ -z $runtime_file ]]; then
     fetch_verified \
         "https://github.com/AppImage/type2-runtime/releases/download/${RUNTIME_VERSION}/$runtime_asset" \
         "$runtime_file" "$runtime_sha"
-    chmod +x "$runtime_file"
 fi
 
 # --appimage-extract-and-run FUSE gerektirmez; geçici dizinde çalıştır ki
