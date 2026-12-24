@@ -132,7 +132,7 @@ document.querySelector('#app').innerHTML = `
         <section class="section-compact">
           <div class="step-title">
             <h2>Klasör gezgini</h2>
-            <span class="note">ev altı klasörleri salt okunur incelenir — İndirilenler dahil hiçbir dosya silinmez</span>
+            <span class="note">ev altı klasörleri incelenir; seçtikleriniz önce plana alınır, silme yalnızca onaydan sonra yapılır</span>
           </div>
           <div id="folder-browser-card" class="folder-browser">
             <div class="folder-shortcuts" id="folder-shortcuts" aria-label="Hızlı klasörler"></div>
@@ -147,6 +147,7 @@ document.querySelector('#app').innerHTML = `
                   <option value="size">Boyut (büyükten)</option>
                 </select>
                 <button type="button" id="folder-up" class="btn secondary tiny">Üst klasör</button>
+                <button type="button" id="folder-plan" class="btn secondary tiny" disabled>Seçilenleri plana al</button>
                 <button type="button" id="folder-open-os" class="btn secondary tiny">Sistemde aç</button>
               </div>
             </div>
@@ -317,10 +318,11 @@ GetAvailableSteps()
     return PendingPlan();
   })
   .then((plan) => {
-    if (plan && plan.fileCount > 0) {
+    if (plan && planHasWork(plan)) {
       renderPlan(plan);
+      const detail = plan.fileCount > 0 ? `${plan.fileCount} dosya` : `${plan.dirCount} dizin`;
       showStatus(
-        `Yarım kalan plan geri yüklendi: ${plan.fileCount} dosya. “Uygula” kaldığı yerden devam eder; silinmiş dosyalar atlanır.`,
+        `Yarım kalan plan geri yüklendi: ${detail}. “Uygula” kaldığı yerden devam eder; silinmiş dosyalar atlanır.`,
         "success"
       );
     }
@@ -560,8 +562,12 @@ btnCopy.onclick = async () => {
   }
 };
 
+function planHasWork(plan) {
+  return !!plan && ((plan.fileCount || 0) > 0 || (plan.dirCount || 0) > 0);
+}
+
 function syncApply() {
-  const ready = !busy && currentPlan !== null && currentPlan.fileCount > 0;
+  const ready = !busy && currentPlan !== null && planHasWork(currentPlan);
   btnApply.disabled = !ready;
   btnApply.classList.toggle('ready', ready);
   applyNoteEl.textContent = ready
@@ -818,6 +824,8 @@ function renderPlan(plan) {
     ? `<span class="stat">önceki plana göre +${plan.diffAdded} yeni · -${plan.diffRemoved} çıkan · ${plan.diffChanged} değişen</span>` : '';
   const missingChip = plan.missing > 0
     ? `<span class="stat warn">${plan.missing} dosya artık yok (atlandı)</span>` : '';
+  const dirChip = plan.dirCount > 0
+    ? `<span class="stat"><b>${plan.dirCount}</b> dizin (boşalınca kaldırılır)</span>` : '';
   const lifecycleChip = plan.status
     ? `<span class="stat">durum: ${escapeHTML(plan.status)} · ${plan.runs}. koşu (${escapeHTML(plan.lastRun || '?')}) · silinen ${plan.deleted} · eski ${plan.stale} · atlanan ${plan.skipped}${plan.failed ? ` · hatalı ${plan.failed}` : ''}</span>` : '';
   const journal = (plan.journalText && (plan.journalStatus === 'suruyor' || plan.status === 'yarim' || plan.journalStatus === 'yarim'))
@@ -829,6 +837,7 @@ function renderPlan(plan) {
       <div class="stat-chips">
         <span class="stat"><b>${plan.fileCount}</b> dosya</span>
         <span class="stat"><b>${formatBytes(plan.totalBytes)}</b></span>
+        ${dirChip}
         ${missingChip}
         ${diffChip}
         ${lifecycleChip}
@@ -847,6 +856,7 @@ function renderPlan(plan) {
 
 function planSummaryText(plan) {
   let text = `Plan hazır: ${plan.fileCount} dosya, ${formatBytes(plan.totalBytes)}.`;
+  if (plan.dirCount > 0) text += ` ${plan.dirCount} seçili dizin dosyalar silinince boşsa kaldırılır.`;
   if (plan.missing > 0) text += ` ${plan.missing} dosya artık yok ve atlandı.`;
   if (plan.diffPrevCreated) {
     text += ` Önceki plana göre ${plan.diffAdded} yeni, ${plan.diffRemoved} çıkan, ${plan.diffChanged} boyutu değişen dosya.`;
@@ -902,11 +912,27 @@ function renderConfirmStep(step) {
   `;
 }
 
+function renderConfirmDirs() {
+  const dirs = currentPlan.directories || [];
+  if (dirs.length === 0) return "";
+  return `
+    <li class="modal-group">
+      <div class="modal-group-head">
+        <span>Seçili dizinler — dosyalar silinince boşsa kaldırılır</span>
+        <span>${currentPlan.dirCount} dizin</span>
+      </div>
+      <ul class="modal-paths">
+        ${dirs.map((dir) => `<li><code>${escapeHTML(dir)}</code></li>`).join("")}
+        ${currentPlan.dirCount > dirs.length ? `<li class="modal-more">+${currentPlan.dirCount - dirs.length} dizin daha…</li>` : ""}
+      </ul>
+    </li>`;
+}
+
 function openConfirm() {
   if (currentPlan === null) {
     return;
   }
-  modalListEl.innerHTML = (currentPlan.steps || []).map(renderConfirmStep).join("");
+  modalListEl.innerHTML = (currentPlan.steps || []).map(renderConfirmStep).join("") + renderConfirmDirs();
   modalListEl.querySelectorAll('.path-cb').forEach((cb) => {
     cb.addEventListener('change', () => {
       if (cb.checked) excludedPaths.delete(cb.value); else excludedPaths.add(cb.value);
@@ -2031,9 +2057,10 @@ function renderInventory(inv) {
 
 // —— Klasör gezgini (Envanter → Klasörler) ——
 // Tek gezgin: envanter satırındaki “İçeriği gör” buraya yönlenir.
-// Salt okunur: BrowseInventoryDirectory yalnızca ev altını listeler.
+// Tarama salt okunur: BrowseInventoryDirectory yalnızca ev altını listeler.
+// Seçilen öğeler plana eklenir; silme ancak ayrı bir onayla uygulanır.
 // info null ise henüz yüklenmedi (loaded ayrı alan tutulmaz).
-let folderState = { path: '.', info: null, shortcuts: null, query: '', sort: 'name' };
+let folderState = { path: '.', info: null, shortcuts: null, query: '', sort: 'name', selected: new Set() };
 
 const folderEntriesEl = document.getElementById('folder-entries');
 const folderCrumbsEl = document.getElementById('folder-crumbs');
@@ -2043,6 +2070,7 @@ const folderFilterEl = document.getElementById('folder-filter');
 const folderSortEl = document.getElementById('folder-sort');
 const folderUpBtn = document.getElementById('folder-up');
 const folderOpenOsBtn = document.getElementById('folder-open-os');
+const folderPlanBtn = document.getElementById('folder-plan');
 
 function renderFolderCrumbs(relPath) {
   folderCrumbsEl.innerHTML = breadcrumbParts(relPath).map((p, i, arr) => {
@@ -2070,6 +2098,7 @@ function renderFolderEntries() {
   if (sum.warnings) bits.push(`<span class="warn">${sum.warnings} uyarı</span>`);
   folderMetaEl.innerHTML = bits.join(' · ');
 
+  const selected = folderState.selected || new Set();
   const rows = visible.map((entry) => {
     const size = entry.sizeComplete
       ? formatBytes(entry.sizeBytes)
@@ -2079,8 +2108,12 @@ function renderFolderEntries() {
       ? `<button type="button" class="btn secondary tiny folder-go" data-path="${escapeHTML(entry.path)}">Aç</button>`
       : '';
     const sys = `<button type="button" class="btn secondary tiny folder-sys" data-path="${escapeHTML(entry.path)}" title="Sistem dosya yöneticisinde aç">↗</button>`;
+    const pick = entry.isSymlink
+      ? '<span class="folder-pick-gap" aria-hidden="true"></span>'
+      : `<input type="checkbox" class="folder-pick" data-path="${escapeHTML(entry.path)}" aria-label="${escapeHTML(entry.name)} seç" ${selected.has(entry.path) ? 'checked' : ''}>`;
     return `
       <div class="inv-browser-entry folder-row" data-name="${escapeHTML(entry.name)}">
+        ${pick}
         <span class="folder-name">${entry.isDir ? '📁' : '📄'} ${escapeHTML(entry.name)}</span>
         <span class="folder-type">${type}</span>
         <span class="folder-size">${size}</span>
@@ -2090,11 +2123,21 @@ function renderFolderEntries() {
 
   folderEntriesEl.innerHTML = rows ||
     `<div class="result-empty">${q ? 'Süzmeye uyan girdi yok.' : 'Klasör boş.'}</div>`;
+  syncFolderPlanButton();
+}
+
+function syncFolderPlanButton() {
+  if (!folderPlanBtn) return;
+  const n = folderState.selected?.size || 0;
+  folderPlanBtn.disabled = busy || n === 0;
+  folderPlanBtn.textContent = n > 0 ? `Seçilen ${n} öğeyi plana al` : 'Seçilenleri plana al';
 }
 
 async function loadFolderBrowser(relPath) {
   const path = relPath || '.';
   folderState.path = path;
+  folderState.selected = new Set();
+  syncFolderPlanButton();
   renderFolderCrumbs(path);
   renderFolderShortcuts();
   folderEntriesEl.innerHTML = '<div class="result-empty">Yükleniyor…</div>';
@@ -2164,6 +2207,45 @@ folderEntriesEl?.addEventListener('click', async (e) => {
     } catch (err) {
       showStatus(`Açılamadı: ${err}`, 'error');
     }
+  }
+});
+
+folderEntriesEl?.addEventListener('change', (e) => {
+  const cb = e.target.closest('.folder-pick');
+  if (!cb) return;
+  const path = cb.dataset.path || '';
+  if (!path) return;
+  if (cb.checked) folderState.selected.add(path);
+  else folderState.selected.delete(path);
+  syncFolderPlanButton();
+});
+
+folderPlanBtn?.addEventListener('click', async () => {
+  if (busy) { showBusyStatus(); return; }
+  const paths = [...(folderState.selected || [])];
+  if (paths.length === 0) return;
+  rememberRetry(() => document.getElementById('folder-plan')?.click());
+  setBusy(true);
+  syncFolderPlanButton();
+  currentPlan = null;
+  removeCard('planCard');
+  syncApply();
+  showStatus('Plan hazırlanıyor... hiçbir dosya silinmez', 'running');
+  try {
+    const plan = await CreatePlanFromPaths(paths);
+    if (plan.fileCount === 0 && plan.dirCount === 0) {
+      showStatus('Planda öğe yok; seçilenler artık bulunamadı.', 'error');
+    } else {
+      renderPlan(plan);
+      activateTab('temizlik');
+      showStatus('Uygulamak için “Uygula”ya basın.', 'success');
+    }
+  } catch (err) {
+    setOutput(String(err), 'plan oluşturulamadı');
+    showRunFailure(err, 'Plan oluşturulamadı: ' + String(err));
+  } finally {
+    setBusy(false);
+    syncFolderPlanButton();
   }
 });
 

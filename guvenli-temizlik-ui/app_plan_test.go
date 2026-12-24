@@ -362,6 +362,82 @@ func TestCreatePlanFromPaths(t *testing.T) {
 	}
 }
 
+func TestCreatePlanFromDirectory(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	dir := filepath.Join(home, "eski_klasor")
+	sub := filepath.Join(dir, "alt")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	topFile := writeVictim(t, dir, "bir.bin", 128)
+	subFile := writeVictim(t, sub, "iki.bin", 64)
+	outsideDir := t.TempDir()
+	outsideFile := writeVictim(t, outsideDir, "disarida.bin", 16)
+	if err := os.Symlink(outsideFile, filepath.Join(dir, "dosya_bagi")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideDir, filepath.Join(dir, "dizin_bagi")); err != nil {
+		t.Fatal(err)
+	}
+
+	script, err := filepath.Abs(filepath.Join("..", "guvenli-temizlik.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{scriptPath: script}
+
+	info, err := app.CreatePlanFromPaths([]string{"eski_klasor"})
+	if err != nil {
+		t.Fatalf("dizin planlanamadı: %v", err)
+	}
+	if info.FileCount != 2 || info.TotalBytes != 192 || info.DirCount != 2 {
+		t.Errorf("dizin plan özeti yanlış: %+v", info)
+	}
+	data, err := os.ReadFile(app.planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"big\t-\t" + topFile + "\t",
+		"big\t-\t" + subFile + "\t",
+		"# rmdir\t" + sub,
+		"# rmdir\t" + dir,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("planda beklenen satır yok: %q\n%s", want, text)
+		}
+	}
+	if strings.Index(text, "# rmdir\t"+sub) > strings.Index(text, "# rmdir\t"+dir) {
+		t.Errorf("alt dizin üst dizinden önce gelmeli:\n%s", text)
+	}
+	for _, unwanted := range []string{"dosya_bagi", "dizin_bagi", outsideDir} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("sembolik bağlantı ya da dış yol plana girmemeli: %s", unwanted)
+		}
+	}
+	if len(info.Directories) != 2 || info.Directories[0] != sub || info.Directories[1] != dir {
+		t.Errorf("plan dizin listesi yanlış: %v", info.Directories)
+	}
+
+	empty := filepath.Join(home, "bos_klasor")
+	if err := os.Mkdir(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	info, err = app.CreatePlanFromPaths([]string{empty})
+	if err != nil {
+		t.Fatalf("boş dizin planlanamadı: %v", err)
+	}
+	if info.FileCount != 0 || info.DirCount != 1 || len(info.Directories) != 1 ||
+		info.Directories[0] != empty {
+		t.Errorf("boş dizin planı yanlış: %+v", info)
+	}
+}
+
 func TestStepsAndCategoriesSanity(t *testing.T) {
 	app := &App{}
 	cats := app.GetCategories()
