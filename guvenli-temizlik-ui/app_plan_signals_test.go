@@ -30,7 +30,7 @@ func TestCandidateSignalsClasses(t *testing.T) {
 
 	cache := filepath.Join(home, ".cache", "pip", "x.bin")
 	writeSignalFile(t, cache, 10)
-	got := candidateSignals(cache, 0, "kopya")
+	got := candidateSignals(cache, 0, "kopya", false)
 	for _, want := range []string{"önbellek", "yaş 10g", "paket izi", "yeniden indirilebilir olabilir"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("önbellek sinyali %q içermiyor: %s", want, got)
@@ -39,27 +39,67 @@ func TestCandidateSignalsClasses(t *testing.T) {
 
 	download := filepath.Join(home, "Downloads", "kurulum.iso")
 	writeSignalFile(t, download, 0)
-	if got := candidateSignals(download, 0, "kopya"); !strings.Contains(got, "indirme") {
+	got = candidateSignals(download, 0, "kopya", false)
+	if !strings.Contains(got, "indirme") {
 		t.Errorf("indirme sınıfı yanlış: %s", got)
+	}
+	if !strings.Contains(got, "kullanıcı yükleme") {
+		t.Errorf("kullanıcı yükleme etiketi yok: %s", got)
 	}
 
 	project := filepath.Join(home, "proje", "video.mp4")
 	writeSignalFile(t, filepath.Join(home, "proje", "package.json"), 0)
 	writeSignalFile(t, project, 0)
-	if got := candidateSignals(project, 3, "kopya"); !strings.Contains(got, "proje") || !strings.Contains(got, "3 kopya") {
+	if got := candidateSignals(project, 3, "kopya", false); !strings.Contains(got, "proje") || !strings.Contains(got, "3 kopya") {
 		t.Errorf("proje/kopya sinyali yanlış: %s", got)
 	}
 
 	plain := filepath.Join(home, "ev.bin")
 	writeSignalFile(t, plain, 0)
-	if got := candidateSignals(plain, 1, "kopya"); !strings.HasPrefix(got, "ev") || strings.Contains(got, "kopya") {
+	got = candidateSignals(plain, 1, "kopya", false)
+	if !strings.HasPrefix(got, "ev") || strings.Contains(got, "kopya") {
 		t.Errorf("ev sınıfı yanlış: %s", got)
 	}
+	if !strings.Contains(got, "sistemle ilgisi olmayan") {
+		t.Errorf("sistemle ilgisi olmayan yok: %s", got)
+	}
 
+	// Aynı klasör sinyali
+	got = candidateSignals(plain, 2, "kopya", true)
+	if !strings.Contains(got, "aynı klasör") {
+		t.Errorf("aynı klasör yok: %s", got)
+	}
+
+	// Ev dışı sistem yolu
+	sysPath := "/var/log/journal/system@000.log"
+	writeSignalFile(t, sysPath, 0)
+	if got := candidateSignals(sysPath, 0, "kopya", false); !strings.HasPrefix(got, "sistem") {
+		t.Errorf("sistem sınıfı yanlış: %s", got)
+	}
+
+	// Ev dışı kullanıcı verisi (sistemle ilgisi olmayan)
 	outside := filepath.Join(t.TempDir(), "dis.bin")
 	writeSignalFile(t, outside, 0)
-	if got := candidateSignals(outside, 0, "kopya"); !strings.HasPrefix(got, "dış") {
-		t.Errorf("dış sınıfı yanlış: %s", got)
+	if got := candidateSignals(outside, 0, "kopya", false); !strings.HasPrefix(got, "sistemle-ilgisiz") {
+		t.Errorf("sistemle-ilgisiz sınıfı yanlış: %s", got)
+	}
+}
+
+func TestCandidateRecommendation(t *testing.T) {
+	cases := []struct {
+		sig  string
+		want string
+	}{
+		{"indirme · kullanıcı yükleme · yeniden indirilebilir olabilir", "silinebilir"},
+		{"ev · aynı klasör · 2 kopya", "aynı klasör"},
+		{"sistem", "önerilmez"},
+		{"sistemle-ilgisiz · sistemle ilgisi olmayan", "yer kaplayan"},
+	}
+	for _, c := range cases {
+		got := candidateRecommendation(c.sig)
+		if !strings.Contains(got, c.want) {
+			t.Errorf("candidateRecommendation(%q) = %q, want contain %q", c.sig, got, c.want)
+		}
 	}
 }
 
@@ -68,13 +108,16 @@ func TestReadPlanSignalsAlignedWithPaths(t *testing.T) {
 	t.Setenv("HOME", base)
 	keep := filepath.Join(base, "a.bin")
 	copy1 := filepath.Join(base, "b.bin")
+	// Aynı klasörde kopyalar (aynı klasör sinyali beklenir)
+	copySame := filepath.Join(base, "c.bin")
 	big := filepath.Join(base, "Downloads", "buyuk.iso")
-	for _, p := range []string{keep, copy1, big} {
+	for _, p := range []string{keep, copy1, copySame, big} {
 		writeSignalFile(t, p, 0)
 	}
 	planPath := filepath.Join(base, "plan.tsv")
 	content := "# guvenli-temizlik plan v1\n" +
 		planLine("dup", keep, copy1, 10) + "\n" +
+		planLine("dup", keep, copySame, 10) + "\n" +
 		planLine("big", "-", big, 20) + "\n"
 	if err := os.WriteFile(planPath, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -90,16 +133,34 @@ func TestReadPlanSignalsAlignedWithPaths(t *testing.T) {
 		if len(step.Signals) != len(step.Paths) {
 			t.Fatalf("%s sinyalleri yollarla hizalı değil: paths=%d signals=%d", step.ID, len(step.Paths), len(step.Signals))
 		}
+		if len(step.Recs) != len(step.Paths) {
+			t.Fatalf("%s önerileri yollarla hizalı değil: paths=%d recs=%d", step.ID, len(step.Paths), len(step.Recs))
+		}
 	}
-	// dup grubu: tutulan + 1 kopya = 2
-	if got := info.Steps[0].Signals[0]; !strings.Contains(got, "2 kopya") {
-		t.Errorf("dup sinyalinde grup büyüklüğü yok: %s", got)
+	// dup grubu: tutulan + 2 kopya = 3; aynı klasör sinyali
+	dupStep := info.Steps[0]
+	if dupStep.ID != "dup" {
+		t.Fatalf("ilk adım dup değil: %s", dupStep.ID)
 	}
-	// big adımında indirme sınıfı
+	for i, sig := range dupStep.Signals {
+		if !strings.Contains(sig, "3 kopya") {
+			t.Errorf("dup[%d] grup büyüklüğü yok: %s", i, sig)
+		}
+		if !strings.Contains(sig, "aynı klasör") {
+			t.Errorf("dup[%d] aynı klasör yok: %s", i, sig)
+		}
+		if !strings.Contains(dupStep.Recs[i], "aynı klasör") {
+			t.Errorf("dup[%d] öneri aynı klasör değil: %s", i, dupStep.Recs[i])
+		}
+	}
+	// big adımında indirme sınıfı + öneri
 	found := false
 	for _, step := range info.Steps {
 		if step.ID == "big" && strings.Contains(step.Signals[0], "indirme") {
 			found = true
+			if !strings.Contains(step.Recs[0], "silinebilir") {
+				t.Errorf("big önerisi silinebilir değil: %s", step.Recs[0])
+			}
 		}
 	}
 	if !found {

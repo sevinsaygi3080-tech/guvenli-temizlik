@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.71"
+SCRIPT_VERSION="1.0.75"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
 # keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN) ve işlem günlüğü
@@ -301,11 +301,14 @@ category_wanted() {
 }
 
 # big/dup aday satırına karar bağlamı (nötr sinyal): yol sınıfı, yaş/atime,
-# kopya sayısı, bilinen paket izi ve "yeniden indirilebilir olabilir" etiketi.
-# Silme kuralı değildir; yalnızca görüntülenen bağlamdır. Go tarafı
-# (app_plan_signals.go) aynı kuralları uygular.
+# kopya sayısı, aynı klasörde çokluk, bilinen paket izi, kullanıcı yükleme
+# izi ve "yeniden indirilebilir olabilir" etiketi. Silme kuralı değildir;
+# yalnızca görüntülenen bağlamdır. Go tarafı (app_plan_signals.go) aynı
+# kuralları uygular.
+# 4. argüman: aynı klasörde kopya varsa "1" (aynı klasör sinyali).
 candidate_signals() {
-    local yol=$1 kopya=${2:-} etiket=${3:-kopya} sinyaller="" sinif="" paket=0 simdi
+    local yol=$1 kopya=${2:-} etiket=${3:-kopya} ayni_klasor=${4:-0}
+    local sinyaller="" sinif="" paket=0 simdi sistem_yolu=0
     local _d _st _m _a _h gun
     simdi=$(date +%s)
     local _rel=$yol
@@ -314,12 +317,26 @@ candidate_signals() {
     fi
     _rel="/$_rel/"
     if [[ $yol != "$HOME"/* ]]; then
-        sinif="dış"
+        # Sistem kökü altındaki yollar "sistem"; ev dışı kullanıcı verisi
+        # "sistemle-ilgisiz" (sistemle etkileşimi olmayan, etkilemeyen).
+        case $yol in
+            /bin/* | /sbin/* | /usr/* | /lib/* | /lib64/* | /lib32/* | \
+            /etc/* | /var/* | /opt/* | /boot/* | /snap/* | /srv/* | \
+            /proc/* | /sys/* | /dev/* | /run/* | /media/* | /mnt/* | \
+            /usr | /var | /etc | /opt | /boot | /snap | /srv | /run)
+                sinif="sistem"
+                sistem_yolu=1
+                ;;
+            *)
+                sinif="sistemle-ilgisiz"
+                ;;
+        esac
     else
         case $_rel in
             */.cache/* | */.npm/* | */.cargo/* | */.rustup/* | */.gradle/* | */.m2/* | */go/pkg/mod/*)
                 sinif="önbellek" ;;
-            */İndirilenler/* | */Downloads/* | */downloads/* | */download/* | */Download/*)
+            */İndirilenler/* | */Downloads/* | */downloads/* | */download/* | */Download/* | \
+            */Yüklenenler/* | */Uploads/* | */uploads/* | */upload/* | */Upload/*)
                 sinif="indirme" ;;
             *)
                 sinif="ev"
@@ -345,6 +362,11 @@ candidate_signals() {
             paket=1 ;;
     esac
     sinyaller+=$sinif
+    # İndirme/yükleme sınıfları kullanıcının yüklediği, sistemle doğrudan
+    # ilgisi olmayan içerik olabilir — ayrı etiket.
+    if [[ $sinif == "indirme" ]]; then
+        sinyaller+=" · kullanıcı yükleme"
+    fi
     _st=$(stat -c '%Y %X %h' -- "$yol" 2>/dev/null) || _st=""
     if [[ -n $_st ]]; then
         read -r _m _a _h <<<"$_st"
@@ -363,13 +385,46 @@ candidate_signals() {
     if [[ $kopya =~ ^[0-9]+$ ]] && (( kopya > 1 )); then
         sinyaller+=" · $kopya $etiket"
     fi
+    if [[ $ayni_klasor == 1 ]]; then
+        sinyaller+=" · aynı klasör"
+    fi
     if (( paket == 1 )); then
         sinyaller+=" · paket izi"
     fi
     if [[ $sinif == "önbellek" ]] || (( paket == 1 )); then
         sinyaller+=" · yeniden indirilebilir olabilir"
     fi
+    if (( sistem_yolu == 0 )) && [[ $sinif != "sistem" ]]; then
+        sinyaller+=" · sistemle ilgisi olmayan"
+    fi
     printf '%s' "$sinyaller"
+}
+
+# Aday sinyallerinden kısa öneri cümlesi (analiz çıktısı için).
+# Nötr bağlamdır; silme emri değildir.
+candidate_recommendation() {
+    local sinyaller=$1
+    if [[ $sinyaller == *"sistem"* && $sinyaller != *"sistemle ilgisi olmayan"* && $sinyaller != *"sistemle-ilgisiz"* ]]; then
+        printf '%s' "sistem yolu — temizleme önerilmez"
+        return
+    fi
+    if [[ $sinyaller == *"aynı klasör"* ]]; then
+        printf '%s' "aynı klasörde çokluk — kopya temizliği önerilir"
+        return
+    fi
+    if [[ $sinyaller == *"yeniden indirilebilir"* || $sinyaller == *"kullanıcı yükleme"* || $sinyaller == *"önbellek"* || $sinyaller == *"indirme"* ]]; then
+        printf '%s' "kullanıcı yüklemesi / yeniden indirilebilir — silinebilir"
+        return
+    fi
+    if [[ $sinyaller == *"sistemle ilgisi olmayan"* || $sinyaller == *"sistemle-ilgisiz"* || $sinyaller == *"dış"* ]]; then
+        printf '%s' "sistemle etkileşimi olmayan — yer kaplayan silinebilir"
+        return
+    fi
+    if [[ $sinyaller == *"proje"* ]]; then
+        printf '%s' "proje dosyası — yedeklemeden silme"
+        return
+    fi
+    printf '%s' "incele — öneri belirsiz"
 }
 
 category_filter_note() {
@@ -2910,15 +2965,30 @@ dup_prune() {
         all_list=("$keep" "${rest_list[@]}")
         all_snapshots=("" "${rest_snapshots[@]}")
 
+        # Aynı klasörde ikiden fazla kopya varsa "aynı klasör" sinyali.
+        local -A _klasor_say=()
+        local _kl _kl_dir
+        for _kl in "${all_list[@]}"; do
+            _kl_dir=${_kl%/*}
+            _klasor_say["$_kl_dir"]=$(( ${_klasor_say["$_kl_dir"]:-0} + 1 ))
+        done
+
         echo
         printf '  Aynı içerik: %s, %s kopya [%s]\n' "$(human_bytes "$size")" "$(( ${#rest_list[@]} + 1 ))" "$(category_label "$(file_category "$keep")")"
         for i in "${!all_list[@]}"; do
+            _kl_dir=${all_list[i]%/*}
+            local _ayni=0
+            if (( ${_klasor_say["$_kl_dir"]:-0} >= 2 )); then
+                _ayni=1
+            fi
             if (( i == 0 )); then
                 printf '  %2d) %s (en eski) (sinyaller: %s)\n' "$((i + 1))" "${all_list[i]}" \
-                    "$(candidate_signals "${all_list[i]}" "${#all_list[@]}")"
+                    "$(candidate_signals "${all_list[i]}" "${#all_list[@]}" "kopya" "$_ayni")"
+                printf '      Öneri: %s\n' "$(candidate_recommendation "$(candidate_signals "${all_list[i]}" "${#all_list[@]}" "kopya" "$_ayni")")"
             else
                 printf '  %2d) %s (sinyaller: %s)\n' "$((i + 1))" "${all_list[i]}" \
-                    "$(candidate_signals "${all_list[i]}" "${#all_list[@]}")"
+                    "$(candidate_signals "${all_list[i]}" "${#all_list[@]}" "kopya" "$_ayni")"
+                printf '      Öneri: %s\n' "$(candidate_recommendation "$(candidate_signals "${all_list[i]}" "${#all_list[@]}" "kopya" "$_ayni")")"
             fi
         done
 
@@ -3211,10 +3281,22 @@ report_big_files() {
     for i in "${!paths[@]}"; do
         _boyut_say["${sizes[i]}"]=$(( ${_boyut_say["${sizes[i]}"]:-0} + 1 ))
     done
+    # Aynı boyutta birden fazla aday varsa aynı klasör kontrolü (aynı klasör sinyali).
+    local -A _boyut_klasor=()
+    for i in "${!paths[@]}"; do
+        _boyut_klasor["${paths[i]%/*}|${sizes[i]}"]=$(( ${_boyut_klasor["${paths[i]%/*}|${sizes[i]}"]:-0} + 1 ))
+    done
     for i in "${!paths[@]}"; do
         total=$((total + sizes[i]))
+        local _ayni_big=0
+        if (( ${_boyut_klasor["${paths[i]%/*}|${sizes[i]}"]:-0} >= 2 )); then
+            _ayni_big=1
+        fi
+        local _big_sig
+        _big_sig=$(candidate_signals "${paths[i]}" "${_boyut_say["${sizes[i]}"]}" "aynı boyutta aday" "$_ayni_big")
         printf '  %2d) %10s  [%s] %s (sinyaller: %s)\n' "$((i + 1))" "$(human_bytes "${sizes[i]}")" "$(category_label "$(file_category "${paths[i]}")")" "${paths[i]}" \
-            "$(candidate_signals "${paths[i]}" "${_boyut_say["${sizes[i]}"]}" "aynı boyutta aday")"
+            "$_big_sig"
+        printf '      Öneri: %s\n' "$(candidate_recommendation "$_big_sig")"
     done
 
     # Plan modu: listedeki adaylar plana yazılır. dup adımında ele alınan yollar
