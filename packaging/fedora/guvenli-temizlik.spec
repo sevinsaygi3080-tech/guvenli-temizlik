@@ -1,7 +1,7 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.70" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.71" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
@@ -136,6 +136,12 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc release-signing.pub
 
 %changelog
+* Thu Dec 24 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.71-1
+- AppImage CPU ISA uyumluluğu: eski x86-64 (v3 öncesi) makinelerde
+  “CPU ISA level is lower than required” hatası giderildi. appimagetool
+  1.9.1 ve type2-runtime 20251108 sürüm + SHA-256 ile sabitlendi;
+  amd64 koşucular ubuntu-24.04'e alındı; GOAMD64=v1; CI'da
+  scripts/check-isa-level.sh ile baseline üstü ISA reddediliyor.
 * Thu Dec 24 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.70-1
 - İndirilenler ve kullanıcı klasörleri: envanter özetinde limit dışı kalsa
   bile görünür; Envanter → Klasörler sekmesinde salt okunur klasör gezgini
