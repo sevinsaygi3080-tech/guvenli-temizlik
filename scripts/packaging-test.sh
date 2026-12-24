@@ -29,6 +29,19 @@ if grep -q 'releases/download/continuous' "$APPIMAGE"; then
 fi
 bash scripts/check-isa-level.sh /bin/true baseline >/dev/null \
     || fail "check-isa-level.sh temel ikilide başarısız oldu"
+if command -v gcc >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
+    isa_tmp=$(mktemp -d)
+    printf 'int main(void){return 0;}\n' > "$isa_tmp/t.c"
+    if gcc -Wl,-z,x86-64-v3 -o "$isa_tmp/v3" "$isa_tmp/t.c" 2>/dev/null && \
+       readelf --notes "$isa_tmp/v3" 2>/dev/null | grep -q 'x86-64-v3'; then
+        if bash scripts/check-isa-level.sh "$isa_tmp/v3" baseline >/dev/null 2>&1; then
+            rm -rf "$isa_tmp"
+            fail "check-isa-level.sh v3 ikiliyi reddetmedi"
+        fi
+        echo "PASS: ISA v3 reddi"
+    fi
+    rm -rf "$isa_tmp"
+fi
 echo "PASS: AppImage sabitleri ve ISA denetimi"
 
 # --- Sürüm tutarlılığı (tek sürüm her yerde) ---------------------------------

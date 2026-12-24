@@ -17,8 +17,10 @@ build() {
     npm run build
 
     cd "$srcdir/$pkgname/guvenli-temizlik-ui"
-    wails build -tags webkit2_41
-    mv guvenli-temizlik-ui/guvenli-temizlik-ui .
+    export GOTOOLCHAIN=auto
+    go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.3
+    PATH="$PATH:$(go env GOPATH)/bin" wails build -tags webkit2_41
+    install -m0755 build/bin/guvenli-temizlik-ui "$srcdir/guvenli-temizlik-ui-bin"
 }
 
 package() {
@@ -29,7 +31,7 @@ package() {
     install -Dm0755 install.sh "$libdir/install.sh"
     install -Dm0644 guvenli-temizlik-safe-delete.py "$libdir/"
     install -Dm0644 guvenli-temizlik-envanter.py "$libdir/"
-    install -Dm0755 guvenli-temizlik-ui/guvenli-temizlik-ui "$libdir/guvenli-temizlik-ui"
+    install -Dm0755 "$srcdir/guvenli-temizlik-ui-bin" "$libdir/guvenli-temizlik-ui"
 
     install -dm0755 "$pkgdir/usr/lib/systemd/user"
     install -m0644 systemd/guvenli-temizlik-*.service \

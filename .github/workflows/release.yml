@@ -231,6 +231,22 @@ jobs:
           openssl pkeyutl -verify -pubin -inkey SHA256SUMS.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
           rm -f /tmp/gt-release-key.pem
           ls -la
+      - name: Prepare release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            printf '%s\n' \
+              '## Hangi dosyayı indirmeliyim?' \
+              '' \
+              '- **Masaüstü (önerilen):** `Guvenli_Temizlik-X.Y.Z-x86_64.AppImage` (veya `aarch64`) — indirip `chmod +x` sonrası doğrudan çalıştırın; betik ve Python yardımcıları dahildir.' \
+              '- `guvenli-temizlik-ui-vX.Y.Z-linux-*`: yalnızca ham arayüz ikilisidir; tek başına çalıştırılmaz (yanında `guvenli-temizlik.sh` arar). Paketler ve kaynak kurulumu içindir.' \
+              '- Debian/Ubuntu: `.deb` · Fedora: `.rpm`' \
+              '- Doğrulama: `scripts/verify-release.sh X.Y.Z`' \
+              ''
+            gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="${GITHUB_REF_NAME}" --jq .body
+          } > release-notes.md
       - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -251,4 +267,4 @@ jobs:
             dist/SHA256SUMS.sig \
             release-signing.pub \
             --title "Güvenli Temizlik ${GITHUB_REF_NAME}" \
-            --generate-notes
+            --notes-file release-notes.md
