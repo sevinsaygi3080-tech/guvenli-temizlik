@@ -39,15 +39,12 @@ jobs:
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.3
       - name: Wails build (UI)
-        env:
-          GOAMD64: v1
         run: |
           cd guvenli-temizlik-ui
           export PATH=$PATH:$(go env GOPATH)/bin
           wails build -tags webkit2_41
           cp build/bin/guvenli-temizlik-ui "../guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}"
       - name: ISA denetimi (eski CPU uyumluluğu)
-        if: matrix.arch == 'amd64'
         run: bash scripts/check-isa-level.sh "guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}" baseline
       - name: UI smoke (headless launch)
         run: |
@@ -99,15 +96,11 @@ jobs:
           IMG="Güvenli_Temizlik-${GITHUB_REF_NAME#v}-${{ matrix.appimage_arch }}.AppImage"
           test -x "$IMG"
           # Dış kabuk (runtime) + paketlenmiş arayüz ikilisi baseline ISA'da olmalı.
-          if [ "${{ matrix.appimage_arch }}" = "x86_64" ]; then
-            bash scripts/check-isa-level.sh "$IMG" baseline
-          fi
+          bash scripts/check-isa-level.sh "$IMG" baseline
           "./$IMG" --appimage-extract >/dev/null
           test -x squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik-ui
           test -f squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik.sh
-          if [ "${{ matrix.appimage_arch }}" = "x86_64" ]; then
-            bash scripts/check-isa-level.sh squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik-ui baseline
-          fi
+          bash scripts/check-isa-level.sh squashfs-root/usr/lib/guvenli-temizlik/guvenli-temizlik-ui baseline
           set +e
           WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 timeout 25 xvfb-run -a ./squashfs-root/AppRun > /tmp/appimage-smoke.log 2>&1
           rc=$?
