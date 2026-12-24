@@ -24,7 +24,6 @@ bash -n packaging/aur/PKGBUILD
 [[ -x packaging/ppa/debian/rules ]] || fail "packaging/ppa/debian/rules çalıştırılabilir değil"
 
 # --- AppImage -----------------------------------------------------------------
-section "appimage"
 APPIMAGE=scripts/build-appimage.sh
 for needle in \
     'APPIMAGETOOL_VERSION=${APPIMAGETOOL_VERSION:-1.9.1}' \
@@ -35,13 +34,18 @@ done
 if grep -q 'releases/download/continuous' "$APPIMAGE"; then
     fail "AppImage araçları continuous kanaldan çekilmemeli (sabit sürüm + SHA-256)"
 fi
-isa_out=""
-if ! isa_out=$(bash scripts/check-isa-level.sh /bin/true baseline 2>&1); then
-    fail "check-isa-level.sh temel ikilide başarısız oldu: ${isa_out//$'\n'/ | }"
-fi
+# ISA denetimi: runner'ın /bin/true'su v3 notu taşıyabildiği için ona baseline
+# demiyoruz; betik kendi derlediğimiz baseline ve v3 ikililerini kullanıyor.
 if command -v gcc >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
     isa_tmp=$(mktemp -d)
     printf 'int main(void){return 0;}\n' > "$isa_tmp/t.c"
+    if gcc -march=x86-64 -o "$isa_tmp/base" "$isa_tmp/t.c" 2>/dev/null; then
+        if ! bash scripts/check-isa-level.sh "$isa_tmp/base" baseline >/dev/null 2>&1; then
+            rm -rf "$isa_tmp"
+            fail "check-isa-level.sh baseline ikiliyi reddetti"
+        fi
+        echo "PASS: ISA baseline kabul"
+    fi
     isa_notes=""
     if gcc -Wl,-z,x86-64-v3 -o "$isa_tmp/v3" "$isa_tmp/t.c" 2>/dev/null; then
         isa_notes=$(readelf --notes "$isa_tmp/v3" 2>/dev/null || true)
@@ -54,6 +58,8 @@ if command -v gcc >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
         echo "PASS: ISA v3 reddi"
     fi
     rm -rf "$isa_tmp"
+else
+    echo "SKIP: ISA denetimi için gcc/readelf yok"
 fi
 echo "PASS: AppImage sabitleri ve ISA denetimi"
 
