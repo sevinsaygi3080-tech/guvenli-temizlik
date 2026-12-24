@@ -549,9 +549,12 @@ touch -d '10 days ago' "$SIG_HOME/Downloads/buyuk.iso"
 env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$SIG_HOME" TMPDIR="$SIG_HOME" \
     MIN_FILE_BYTES=4096 bash "$SRC" --dry-run --sadece big >"$SIG_OUT" 2>&1 </dev/null || {
     echo "FAIL: sinyal big kuru koşusu başarısız oldu" >&2; exit 1; }
-require_text "$SIG_OUT" "indirme · yaş 10g" || exit 1
+require_text "$SIG_OUT" "indirme · kullanıcı yükleme · yaş 10g" || exit 1
 require_text "$SIG_OUT" "proje · yaş 0g" || exit 1
 require_text "$SIG_OUT" "3 aynı boyutta aday" || exit 1
+require_text "$SIG_OUT" "aynı klasör" || exit 1
+require_text "$SIG_OUT" "kullanıcı yüklemesi / yeniden indirilebilir — silinebilir" || exit 1
+require_text "$SIG_OUT" "aynı klasörde çokluk — kopya temizliği önerilir" || exit 1
 env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$SIG_HOME" TMPDIR="$SIG_HOME" \
     MIN_FILE_BYTES=4096 bash "$SRC" --dry-run --sadece dup >"$SIG_DUP_OUT" 2>&1 </dev/null || {
     echo "FAIL: sinyal dup kuru koşusu başarısız oldu" >&2; exit 1; }
