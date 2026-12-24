@@ -23,6 +23,7 @@ bash -n scripts/build-appimage.sh scripts/check-isa-level.sh scripts/verify-rele
 bash -n packaging/aur/PKGBUILD
 [[ -x packaging/ppa/debian/rules ]] || fail "packaging/ppa/debian/rules çalıştırılabilir değil"
 
+section "appimage"
 # --- AppImage -----------------------------------------------------------------
 APPIMAGE=scripts/build-appimage.sh
 for needle in \
@@ -34,17 +35,23 @@ done
 if grep -q 'releases/download/continuous' "$APPIMAGE"; then
     fail "AppImage araçları continuous kanaldan çekilmemeli (sabit sürüm + SHA-256)"
 fi
-# ISA denetimi: runner'ın /bin/true'su v3 notu taşıyabildiği için ona baseline
-# demiyoruz; betik kendi derlediğimiz baseline ve v3 ikililerini kullanıyor.
+# ISA denetimi: runner ortamında /bin/true ve hatta -march=x86-64 ile derlenmiş
+# ikililer v3 notu taşıyabildiği için kabul/red yalnızca notların kendisine bakılarak
+# doğrulanır; ortam notu yüksekse kabul testi atlanır, v3 reddi asıl zorunlu test.
 if command -v gcc >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
     isa_tmp=$(mktemp -d)
     printf 'int main(void){return 0;}\n' > "$isa_tmp/t.c"
-    if gcc -march=x86-64 -o "$isa_tmp/base" "$isa_tmp/t.c" 2>/dev/null; then
-        if ! bash scripts/check-isa-level.sh "$isa_tmp/base" baseline >/dev/null 2>&1; then
+    if gcc -march=x86-64 -mtune=generic -o "$isa_tmp/base" "$isa_tmp/t.c" 2>/dev/null; then
+        base_notes=$(readelf --notes "$isa_tmp/base" 2>/dev/null || true)
+        if printf '%s\n' "$base_notes" | grep -qE 'x86-64-v[234]'; then
+            echo "SKIP: ISA baseline kabul (ortam derlemesi v3 notu üretti)"
+        elif bash scripts/check-isa-level.sh "$isa_tmp/base" baseline >/dev/null 2>&1; then
+            echo "PASS: ISA baseline kabul"
+        else
+            base_one=$(printf '%s' "$base_notes" | tr '\n' '|' | cut -c1-400)
             rm -rf "$isa_tmp"
-            fail "check-isa-level.sh baseline ikiliyi reddetti"
+            fail "check-isa-level.sh baseline ikiliyi reddetti: ${base_one}"
         fi
-        echo "PASS: ISA baseline kabul"
     fi
     isa_notes=""
     if gcc -Wl,-z,x86-64-v3 -o "$isa_tmp/v3" "$isa_tmp/t.c" 2>/dev/null; then
@@ -52,16 +59,20 @@ if command -v gcc >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
     fi
     if [[ -n $isa_notes ]] && printf '%s\n' "$isa_notes" | grep -q 'x86-64-v3'; then
         if bash scripts/check-isa-level.sh "$isa_tmp/v3" baseline >/dev/null 2>&1; then
+            v3_one=$(printf '%s' "$isa_notes" | tr '\n' '|' | cut -c1-400)
             rm -rf "$isa_tmp"
-            fail "check-isa-level.sh v3 ikiliyi reddetmedi"
+            fail "check-isa-level.sh v3 ikiliyi reddetmedi: ${v3_one}"
         fi
         echo "PASS: ISA v3 reddi"
+    else
+        echo "SKIP: ISA v3 reddi (v3 notu üretilemedi)"
     fi
     rm -rf "$isa_tmp"
 else
     echo "SKIP: ISA denetimi için gcc/readelf yok"
 fi
 echo "PASS: AppImage sabitleri ve ISA denetimi"
+
 
 # --- Sürüm tutarlılığı (tek sürüm her yerde) ---------------------------------
 section "version"
