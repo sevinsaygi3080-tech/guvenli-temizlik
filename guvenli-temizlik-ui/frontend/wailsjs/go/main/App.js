@@ -74,6 +74,10 @@ export function KesifAyarlariKaydet(arg1, arg2) {
   return window['go']['main']['App']['KesifAyarlariKaydet'](arg1, arg2);
 }
 
+export function InventoryShortcuts() {
+  return window['go']['main']['App']['InventoryShortcuts']();
+}
+
 export function LastInventory() {
   return window['go']['main']['App']['LastInventory']();
 }

@@ -2,7 +2,7 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus, BrowseInventoryDirectory} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {barPercent, escapeHTML, formatBytes, growingSpots, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
@@ -13,7 +13,8 @@ import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
 import {createAnnouncer} from './announce.mjs';
 import {filterEntries, normalizeQuery} from './plan-filter.mjs';
-import {TAB_NAMES, isTabName, nextTabName, tabForCard} from './tabs.mjs';
+import {TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, isTabName, isSubtab, nextTabName, nextSubtab, tabForCard, tabLabel, subtabLabel} from './tabs.mjs';
+import {breadcrumbParts, parentRelPath, filterBrowseEntries, sortBrowseEntries, mergeShortcuts, browseSummary} from './folder-browser.mjs';
 
 // Only these steps can be written to a plan; the others clean system caches.
 const PLAN_STEPS = ['dup', 'big'];
@@ -84,10 +85,11 @@ document.querySelector('#app').innerHTML = `
         <div id="inv-remembered"><div class="result-empty">Hatırlanan envanter yükleniyor…</div></div>
       </section>
 
-      <nav class="subtabbar" id="inv-subtabs" aria-label="Envanter alt bölümleri">
-        <button class="inv-subtab active" data-subtab="ozet" type="button">Özet</button>
-        <button class="inv-subtab" data-subtab="buyuyen" type="button">Büyüyenler</button>
-        <button class="inv-subtab" data-subtab="dosyalar" type="button">Dosyalar</button>
+      <nav class="subtabbar" id="inv-subtabs" role="tablist" aria-label="Envanter alt bölümleri">
+        <button class="inv-subtab active" data-subtab="ozet" type="button" role="tab" aria-selected="true">Özet</button>
+        <button class="inv-subtab" data-subtab="buyuyen" type="button" role="tab" aria-selected="false">Büyüyenler</button>
+        <button class="inv-subtab" data-subtab="dosyalar" type="button" role="tab" aria-selected="false">Dosyalar</button>
+        <button class="inv-subtab" data-subtab="klasorler" type="button" role="tab" aria-selected="false">Klasörler</button>
       </nav>
 
       <div class="subpanel" id="inv-subpanel-ozet">
@@ -122,6 +124,36 @@ document.querySelector('#app').innerHTML = `
           </div>
           <div id="results-envanter-dosyalar">
             <div class="result-empty">Henüz envanter ölçümü yok.</div>
+          </div>
+        </section>
+      </div>
+
+      <div class="subpanel" id="inv-subpanel-klasorler" hidden>
+        <section class="section-compact">
+          <div class="step-title">
+            <h2>Klasör gezgini</h2>
+            <span class="note">ev altı klasörleri salt okunur incelenir — İndirilenler dahil hiçbir dosya silinmez</span>
+          </div>
+          <div id="folder-browser-card" class="folder-browser">
+            <div class="folder-shortcuts" id="folder-shortcuts" aria-label="Hızlı klasörler"></div>
+            <div class="folder-toolbar">
+              <nav class="folder-crumbs" id="folder-crumbs" aria-label="Yol"></nav>
+              <div class="folder-tools">
+                <label class="sr-only" for="folder-filter">Klasörde ara</label>
+                <input id="folder-filter" type="search" placeholder="Bu klasörde ara…" autocomplete="off">
+                <label class="sr-only" for="folder-sort">Sırala</label>
+                <select id="folder-sort">
+                  <option value="name">Ad (klasör önce)</option>
+                  <option value="size">Boyut (büyükten)</option>
+                </select>
+                <button type="button" id="folder-up" class="btn secondary tiny">Üst klasör</button>
+                <button type="button" id="folder-open-os" class="btn secondary tiny">Sistemde aç</button>
+              </div>
+            </div>
+            <div class="folder-meta" id="folder-meta"></div>
+            <div id="folder-entries" class="folder-entries">
+              <div class="result-empty">Klasör yükleniyor…</div>
+            </div>
           </div>
         </section>
       </div>
@@ -613,9 +645,17 @@ function activateTab(name) {
   }
 }
 
-const TARAMA_SUBTABS = ['kesif', 'uygulamalar', 'sistem', 'ayarlar'];
+// Ana sekme rozetleri: sonuç sayısını başlıkta göster (0 → düz metin).
+function updateTabBadges(counts = {}) {
+  const labels = {temizlik: 'Temizlik', envanter: 'Envanter', tarama: 'Tarama'};
+  for (const name of TAB_NAMES) {
+    const btn = document.querySelector(`.tab[data-tab="${name}"]`);
+    if (btn) btn.textContent = tabLabel(labels[name], counts[name]);
+  }
+}
+
 function activateTaramaSubtab(name) {
-  const target = TARAMA_SUBTABS.includes(name) ? name : 'kesif';
+  const target = isSubtab(TARAMA_SUBTABS, name) ? name : 'kesif';
   document.querySelectorAll('.tarama-subtab').forEach((btn) => {
     const on = btn.dataset.subtab === target;
     btn.classList.toggle('active', on);
@@ -634,29 +674,27 @@ document.getElementById('tarama-subtabs')?.addEventListener('click', (e) => {
 document.getElementById('tarama-subtabs')?.addEventListener('keydown', (e) => {
   const btn = e.target.closest('.tarama-subtab');
   if (!btn) return;
-  const keys = {ArrowRight: 1, ArrowLeft: -1};
-  if (!(e.key in keys)) return;
+  const next = nextSubtab(TARAMA_SUBTABS, btn.dataset.subtab, e.key);
+  if (!next) return;
   e.preventDefault();
-  const idx = TARAMA_SUBTABS.indexOf(btn.dataset.subtab);
-  const next = TARAMA_SUBTABS[(idx + keys[e.key] + TARAMA_SUBTABS.length) % TARAMA_SUBTABS.length];
   activateTaramaSubtab(next);
   document.querySelector(`.tarama-subtab[data-subtab="${next}"]`)?.focus();
 });
 activateTaramaSubtab('kesif');
 
-const INVENTAR_SUBTABS = ['ozet', 'buyuyen', 'dosyalar'];
 function activateInventorySubtab(name) {
-  const target = INVENTAR_SUBTABS.includes(name) ? name : 'ozet';
+  const target = isSubtab(INV_SUBTABS, name) ? name : 'ozet';
   document.querySelectorAll('.inv-subtab').forEach((btn) => {
     const on = btn.dataset.subtab === target;
     btn.classList.toggle('active', on);
     btn.setAttribute('aria-selected', on ? 'true' : 'false');
     btn.tabIndex = on ? 0 : -1;
   });
-  for (const n of INVENTAR_SUBTABS) {
+  for (const n of INV_SUBTABS) {
     const p = document.getElementById('inv-subpanel-' + n);
     if (p) p.hidden = n !== target;
   }
+  if (target === 'klasorler') ensureFolderBrowser();
 }
 document.getElementById('inv-subtabs')?.addEventListener('click', (e) => {
   const btn = e.target.closest('.inv-subtab');
@@ -665,11 +703,9 @@ document.getElementById('inv-subtabs')?.addEventListener('click', (e) => {
 document.getElementById('inv-subtabs')?.addEventListener('keydown', (e) => {
   const btn = e.target.closest('.inv-subtab');
   if (!btn) return;
-  const keys = {ArrowRight: 1, ArrowLeft: -1};
-  if (!(e.key in keys)) return;
+  const next = nextSubtab(INV_SUBTABS, btn.dataset.subtab, e.key);
+  if (!next) return;
   e.preventDefault();
-  const idx = INVENTAR_SUBTABS.indexOf(btn.dataset.subtab);
-  const next = INVENTAR_SUBTABS[(idx + keys[e.key] + INVENTAR_SUBTABS.length) % INVENTAR_SUBTABS.length];
   activateInventorySubtab(next);
   document.querySelector(`.inv-subtab[data-subtab="${next}"]`)?.focus();
 });
@@ -743,15 +779,6 @@ function subTabsHtml(sections) {
 }
 
 document.addEventListener('click', async (e) => {
-
-const browseBtn = e.target.closest(".inv-browse-btn");
-
-if (browseBtn) {
-  e.stopPropagation();
-  await loadInventoryBrowse(browseBtn);
-  return;
-}
-
   const tab = e.target.closest('.subtab');
   if (!tab) return;
   const host = tab.closest('.subtabs-host');
@@ -1734,6 +1761,7 @@ btnScan.onclick = async () => {
     const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
     setOutput(scan.output, 'sistem taraması');
     renderScan(scan);
+    updateTabBadges({tarama: scan.spots?.length || 0});
     showStatus(
       `Tarama tamamlandı (${elapsed} sn): ${scan.spots.length} konum, ölçülen toplam ${formatBytes(scan.totalBytes)}. Hiçbir dosya silinmedi.`,
       "success"
@@ -1788,9 +1816,9 @@ function renderInventory(inv) {
     invResultsEl.innerHTML = '<div class="result-empty">Henüz envanter ölçümü yok. Aşağıdan Envanter düğmesiyle ölçüm yapın.</div>';
     invGrowEl.innerHTML = '<div class="result-empty">Henüz envanter ölçümü yok.</div>';
     invFilesEl.innerHTML = '<div class="result-empty">Henüz envanter ölçümü yok.</div>';
-    for (const [name, label] of [['ozet','Özet'],['buyuyen','Büyüyenler'],['dosyalar','Dosyalar']]) {
+    for (const name of INV_SUBTABS) {
       const b = document.querySelector(`.inv-subtab[data-subtab="${name}"]`);
-      if (b) b.textContent = label;
+      if (b) b.textContent = subtabLabel(name, 0);
     }
     refreshResultsEmpty();
     return;
@@ -1826,6 +1854,7 @@ function renderInventory(inv) {
       <div class="bar-track"><i style="width:${barPercent(d.diskBytes, maxDir)}%"></i></div>
       <span class="v">${formatBytes(d.diskBytes)} <span class="d ${sd.kind}">${deltaText}</span></span>
       <span class="scan-actions">
+        <button type="button" class="btn secondary tiny inv-browse-btn" data-path="${escapeHTML(d.path)}">İçeriği gör</button>
         <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(d.path)}">Yolu kopyala</button>
         <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(d.path)}">Klasörü aç</button>
       </span>
@@ -1834,12 +1863,13 @@ function renderInventory(inv) {
           <div><b>Yol</b><div class="mono" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</div></div>
           <div><b>Diskte</b><div>${formatBytes(d.diskBytes)}</div></div>
           <div><b>Öncekiye göre</b><div class="${sd.kind}">${deltaText}</div></div>
+          <div><b>İçerik</b><div>“İçeriği gör” Klasörler sekmesinde bu klasörü açar (salt okunur).</div></div>
         </div>
       </div>
     </div>`;
   }).join('');
   const moreDirs = dirs.length > 8
-    ? `<div class="more-note">+${dirs.length - 8} dizin daha — tamamı çıktı günlüğünde</div>` : '';
+    ? `<div class="more-note">+${dirs.length - 8} dizin daha — Klasörler sekmesinden tamamına bakılabilir</div>` : '';
 
   let trend = '';
   const history = inv.history || [];
@@ -1875,8 +1905,9 @@ function renderInventory(inv) {
         <div class="stat-chips">${chips.join('')}</div>
       </div>
       ${trend}${histBlock}
-      ${dirRows ? `<div class="mini-title" style="margin-top:10px">Dizinler <span class="mini-note">${dirs.length} kayıt · en büyük üstte</span></div>${dirRows}${moreDirs}` : '<div class="result-empty">Dizin verisi yok.</div>'}
+      ${dirRows ? `<div class="mini-title" style="margin-top:10px">Dizinler <span class="mini-note">${dirs.length} kayıt · en büyük üstte · “İçeriği gör” ile gezinin</span></div>${dirRows}${moreDirs}` : '<div class="result-empty">Dizin verisi yok.</div>'}
     </div>`;
+  updateTabBadges({envanter: dirs.length + growing.length + files.length});
 
   // Büyüyenler paneli
   let growBlock = '';
@@ -1985,109 +2016,188 @@ function renderInventory(inv) {
       ${openBlock}
     </div>`;
 
-  for (const [name, label, count] of [['ozet','Özet', dirs.length], ['buyuyen','Büyüyenler', growing.length], ['dosyalar','Dosyalar', files.length + openDeleted.length]]) {
+  const invCounts = {
+    ozet: dirs.length,
+    buyuyen: growing.length,
+    dosyalar: files.length + openDeleted.length,
+    klasorler: dirs.length,
+  };
+  for (const name of INV_SUBTABS) {
     const b = document.querySelector(`.inv-subtab[data-subtab="${name}"]`);
-    if (b) b.textContent = count > 0 ? `${label} (${count})` : label;
+    if (b) b.textContent = subtabLabel(name, invCounts[name] ?? 0);
   }
   refreshResultsEmpty();
 }
 
+// —— Klasör gezgini (Envanter → Klasörler) ——
+// Tek gezgin: envanter satırındaki “İçeriği gör” buraya yönlenir.
+// Salt okunur: BrowseInventoryDirectory yalnızca ev altını listeler.
+// info null ise henüz yüklenmedi (loaded ayrı alan tutulmaz).
+let folderState = { path: '.', info: null, shortcuts: null, query: '', sort: 'name' };
 
-function inventoryBrowseRows(info) {
-  const parts = (info.path || ".").split("/").filter(Boolean);
-  const parentPath = parts.length > 1
-    ? parts.slice(0, -1).join("/")
-    : ".";
+const folderEntriesEl = document.getElementById('folder-entries');
+const folderCrumbsEl = document.getElementById('folder-crumbs');
+const folderShortcutsEl = document.getElementById('folder-shortcuts');
+const folderMetaEl = document.getElementById('folder-meta');
+const folderFilterEl = document.getElementById('folder-filter');
+const folderSortEl = document.getElementById('folder-sort');
+const folderUpBtn = document.getElementById('folder-up');
+const folderOpenOsBtn = document.getElementById('folder-open-os');
 
-  const parentButton = info.path && info.path != "."
-    ? `<button class="btn secondary tiny inv-browse-btn"
-        data-path="${escapeHTML(parentPath)}">Üst klasör</button>`
-    : "";
+function renderFolderCrumbs(relPath) {
+  folderCrumbsEl.innerHTML = breadcrumbParts(relPath).map((p, i, arr) => {
+    const sep = i > 0 ? '<span class="crumb-sep" aria-hidden="true">/</span>' : '';
+    const last = i === arr.length - 1;
+    return `${sep}<button type="button" class="crumb${last ? ' current' : ''}" data-path="${escapeHTML(p.path)}"${last ? ' aria-current="page" disabled' : ''}>${escapeHTML(p.label)}</button>`;
+  }).join('');
+}
 
-  const rows = (info.entries || []).map((entry) => {
+function renderFolderShortcuts() {
+  const active = folderState.path;
+  folderShortcutsEl.innerHTML = (folderState.shortcuts || []).map((s) => `
+    <button type="button" class="folder-chip${active === s.path ? ' active' : ''}" data-path="${escapeHTML(s.path)}" title="${escapeHTML(s.path)}">${escapeHTML(s.label)}</button>
+  `).join('');
+}
+
+function renderFolderEntries() {
+  const info = folderState.info;
+  const q = folderState.query;
+  const visible = sortBrowseEntries(filterBrowseEntries(info?.entries, q), folderState.sort);
+  const sum = browseSummary(info);
+  const bits = [`<b>${sum.dirs}</b> klasör`, `<b>${sum.files}</b> dosya`];
+  if (q) bits.push(`süzme: “${escapeHTML(q)}” → ${visible.length}`);
+  if (sum.truncated) bits.push('<span class="warn">ilk 500 girdi gösteriliyor</span>');
+  if (sum.warnings) bits.push(`<span class="warn">${sum.warnings} uyarı</span>`);
+  folderMetaEl.innerHTML = bits.join(' · ');
+
+  const rows = visible.map((entry) => {
     const size = entry.sizeComplete
       ? formatBytes(entry.sizeBytes)
-      : `>= ${formatBytes(entry.sizeBytes)}`;
-
-    const type = entry.isSymlink
-      ? "sembolik bağlantı"
-      : entry.isDir ? "klasör" : "dosya";
-
-    const browse = entry.isDir && !entry.isSymlink
-      ? `<button class="btn secondary tiny inv-browse-btn"
-          data-path="${escapeHTML(entry.path)}">Aç</button>`
-      : "";
-
+      : `≥ ${formatBytes(entry.sizeBytes)}`;
+    const type = entry.isSymlink ? 'sembolik bağlantı' : entry.isDir ? 'klasör' : 'dosya';
+    const open = entry.isDir && !entry.isSymlink
+      ? `<button type="button" class="btn secondary tiny folder-go" data-path="${escapeHTML(entry.path)}">Aç</button>`
+      : '';
+    const sys = `<button type="button" class="btn secondary tiny folder-sys" data-path="${escapeHTML(entry.path)}" title="Sistem dosya yöneticisinde aç">↗</button>`;
     return `
-      <div class="inv-browser-entry">
-        <span>${entry.isDir ? "📁" : "📄"} ${escapeHTML(entry.name)}</span>
-        <span>${type}</span>
-        <span>${size}</span>
-        ${browse}
-      </div>
-    `;
-  }).join("");
+      <div class="inv-browser-entry folder-row" data-name="${escapeHTML(entry.name)}">
+        <span class="folder-name">${entry.isDir ? '📁' : '📄'} ${escapeHTML(entry.name)}</span>
+        <span class="folder-type">${type}</span>
+        <span class="folder-size">${size}</span>
+        <span class="folder-acts">${open}${sys}</span>
+      </div>`;
+  }).join('');
 
-  return `
-    <div class="inv-browser-head">
-      <b>${escapeHTML(info.path || ".")}</b>
-      ${parentButton}
-    </div>
-
-    ${rows || '<div class="result-empty">Klasör boş.</div>'}
-
-    ${(info.warnings || []).map((w) =>
-      `<div class="inv-browser-warning">${escapeHTML(w)}</div>`
-    ).join("")}
-
-    <div class="inv-browser-note">
-      Boyutlar mantıksal dosya boyutlarıdır.
-      Bu işlem dosyaları değiştirmez veya silmez.
-    </div>
-  `;
+  folderEntriesEl.innerHTML = rows ||
+    `<div class="result-empty">${q ? 'Süzmeye uyan girdi yok.' : 'Klasör boş.'}</div>`;
 }
-async function loadInventoryBrowse(button) {
-  const row = button.closest(".inv-row");
-  const detail = row?.querySelector(".scan-detail");
 
-  if (!row || !detail) return;
-
-  let panel = detail.querySelector(".inv-browser-panel");
-
-  if (!panel) {
-    panel = document.createElement("div");
-    panel.className = "inv-browser-panel";
-    detail.append(panel);
+async function loadFolderBrowser(relPath) {
+  const path = relPath || '.';
+  folderState.path = path;
+  renderFolderCrumbs(path);
+  renderFolderShortcuts();
+  folderEntriesEl.innerHTML = '<div class="result-empty">Yükleniyor…</div>';
+  try {
+    folderState.info = await BrowseInventoryDirectory(path);
+    renderFolderEntries();
+    folderOpenOsBtn.disabled = false;
+  } catch (err) {
+    folderState.info = null;
+    folderEntriesEl.innerHTML = `<div class="inv-browser-warning">${escapeHTML(String(err))}</div>`;
+    folderMetaEl.textContent = '';
+    folderOpenOsBtn.disabled = true;
   }
+}
 
-  const requestedPath = button.dataset.path || ".";
+// Navigasyon: süzgeci sıfırla ve hedef klasörü yükle.
+function navigateFolder(relPath) {
+  folderState.query = '';
+  if (folderFilterEl) folderFilterEl.value = '';
+  return loadFolderBrowser(relPath);
+}
 
-  if (
-    panel.dataset.loaded === "true" &&
-    panel.dataset.path === requestedPath
-  ) {
-    panel.hidden = !panel.hidden;
+async function ensureFolderBrowser() {
+  if (!folderState.shortcuts) {
+    try {
+      folderState.shortcuts = mergeShortcuts(await InventoryShortcuts());
+    } catch {
+      folderState.shortcuts = mergeShortcuts(null);
+    }
+  }
+  // Aynı yol zaten yüklüyse yeniden çekme.
+  if (folderState.info) {
+    renderFolderShortcuts();
+    renderFolderEntries();
     return;
   }
-
-  panel.hidden = false;
-  panel.dataset.path = requestedPath;
-  panel.dataset.loaded = "false";
-  panel.innerHTML = "<div>Yükleniyor…</div>";
-
-  button.disabled = true;
-
-  try {
-    const result = await BrowseInventoryDirectory(requestedPath);
-    panel.innerHTML = inventoryBrowseRows(result);
-    panel.dataset.loaded = "true";
-  } catch (err) {
-    panel.innerHTML =
-      `<div class="inv-browser-warning">${escapeHTML(String(err))}</div>`;
-  } finally {
-    button.disabled = false;
-  }
+  await loadFolderBrowser(folderState.path);
 }
+
+// “İçeriği gör”: Klasörler sekmesini aç ve o klasörü göster.
+async function openInFolderBrowser(relPath) {
+  activateInventorySubtab('klasorler');
+  await navigateFolder(relPath);
+}
+
+folderShortcutsEl?.addEventListener('click', (e) => {
+  const chip = e.target.closest('.folder-chip');
+  if (chip) navigateFolder(chip.dataset.path || '.');
+});
+
+folderCrumbsEl?.addEventListener('click', (e) => {
+  const crumb = e.target.closest('.crumb');
+  if (crumb && !crumb.disabled) navigateFolder(crumb.dataset.path || '.');
+});
+
+folderEntriesEl?.addEventListener('click', async (e) => {
+  const go = e.target.closest('.folder-go');
+  if (go) {
+    await navigateFolder(go.dataset.path || '.');
+    return;
+  }
+  const sys = e.target.closest('.folder-sys');
+  if (sys) {
+    try {
+      await OpenFolder(sys.dataset.path || '.');
+      showStatus('Sistem dosya yöneticisinde açıldı.', 'success');
+    } catch (err) {
+      showStatus(`Açılamadı: ${err}`, 'error');
+    }
+  }
+});
+
+folderFilterEl?.addEventListener('input', () => {
+  folderState.query = folderFilterEl.value || '';
+  if (folderState.info) renderFolderEntries();
+});
+
+folderSortEl?.addEventListener('change', () => {
+  folderState.sort = folderSortEl.value === 'size' ? 'size' : 'name';
+  if (folderState.info) renderFolderEntries();
+});
+
+folderUpBtn?.addEventListener('click', () => {
+  const parent = parentRelPath(folderState.path);
+  if (parent != null) navigateFolder(parent);
+});
+
+folderOpenOsBtn?.addEventListener('click', async () => {
+  try {
+    await OpenFolder(folderState.path);
+    showStatus('Klasör sistem dosya yöneticisinde açıldı.', 'success');
+  } catch (err) {
+    showStatus(`Klasör açılamadı: ${err}`, 'error');
+  }
+});
+
+// Envanter dizin satırı → “İçeriği gör” (tek gezgin: Klasörler sekmesi).
+document.addEventListener('click', (e) => {
+  const browseBtn = e.target.closest('.inv-browse-btn');
+  if (!browseBtn) return;
+  e.stopPropagation();
+  openInFolderBrowser(browseBtn.dataset.path || '.');
+});
 
 // Inventory row detail toggle + actions (scan-row style).
 document.addEventListener('click', async (e) => {

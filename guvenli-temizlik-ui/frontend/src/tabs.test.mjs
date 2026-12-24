@@ -1,10 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TAB_NAMES, isTabName, nextTabName, tabForCard } from './tabs.mjs';
+import {
+  TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, SUBTAB_LABELS,
+  isTabName, isSubtab, nextTabName, nextSubtab, tabForCard,
+  tabLabel, subtabLabel,
+} from './tabs.mjs';
 
 test('sekme adları ve kart eşlemesi', () => {
   assert.deepEqual(TAB_NAMES, ['temizlik', 'envanter', 'tarama']);
   assert.equal(tabForCard('invCard'), 'envanter');
+  assert.equal(tabForCard('invGrowCard'), 'envanter');
+  assert.equal(tabForCard('invFilesCard'), 'envanter');
   assert.equal(tabForCard('scanCard'), 'tarama');
   assert.equal(tabForCard('planCard'), 'temizlik');
   assert.equal(tabForCard('yokBoyleKart'), 'temizlik');
@@ -25,4 +31,33 @@ test('isTabName yalnızca bilinen sekmeleri kabul eder', () => {
   for (const n of TAB_NAMES) assert.equal(isTabName(n), true);
   assert.equal(isTabName('gunluk'), false);
   assert.equal(isTabName(undefined), false);
+});
+
+test('alt sekme listeleri HTML ile aynı sırayı taşır', () => {
+  assert.deepEqual(INV_SUBTABS, ['ozet', 'buyuyen', 'dosyalar', 'klasorler']);
+  assert.deepEqual(TARAMA_SUBTABS, ['kesif', 'uygulamalar', 'sistem', 'ayarlar']);
+  for (const n of INV_SUBTABS) assert.equal(isSubtab(INV_SUBTABS, n), true);
+  assert.equal(isSubtab(INV_SUBTABS, 'kesif'), false);
+  assert.equal(isSubtab(null, 'ozet'), false);
+});
+
+test('nextSubtab klasörler sekmesine de ulaşır', () => {
+  assert.equal(nextSubtab(INV_SUBTABS, 'dosyalar', 'ArrowRight'), 'klasorler');
+  assert.equal(nextSubtab(INV_SUBTABS, 'klasorler', 'ArrowRight'), 'ozet');
+  assert.equal(nextSubtab(INV_SUBTABS, 'ozet', 'ArrowLeft'), 'klasorler');
+  assert.equal(nextSubtab(INV_SUBTABS, 'buyuyen', 'End'), 'klasorler');
+  assert.equal(nextSubtab(TARAMA_SUBTABS, 'ayarlar', 'ArrowRight'), 'kesif');
+  assert.equal(nextSubtab(INV_SUBTABS, 'yok', 'ArrowRight'), null);
+  assert.equal(nextSubtab([], 'ozet', 'ArrowRight'), null);
+  assert.equal(nextSubtab(null, 'ozet', 'ArrowRight'), null);
+});
+
+test('tabLabel / subtabLabel rozeti yalnızca sıfırdan büyük sayıda', () => {
+  assert.equal(tabLabel('Envanter', 0), 'Envanter');
+  assert.equal(tabLabel('Envanter', 3), 'Envanter (3)');
+  assert.equal(tabLabel('Envanter', undefined), 'Envanter');
+  assert.equal(subtabLabel('klasorler', 0), 'Klasörler');
+  assert.equal(subtabLabel('klasorler', 12), 'Klasörler (12)');
+  assert.equal(subtabLabel('bilinmeyen', 2), 'bilinmeyen (2)');
+  assert.equal(SUBTAB_LABELS.ozet, 'Özet');
 });

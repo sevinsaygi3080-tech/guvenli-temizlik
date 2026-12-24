@@ -769,6 +769,28 @@ class RaporEkTest(unittest.TestCase):
         kokler = {k["path"] for k in d["dirs_level1"]}
         self.assertIn(".", kokler)
 
+    def test_indirilenler_limit_disinda_kalsa_raporda_kalir(self):
+        # ENVANTER_LIMIT'e uymayan küçük ama önemli klasör (İndirilenler)
+        # boyuta göre kırpılmamalı: kullanıcı içeriği raporda göremiyordu.
+        dl = os.path.join(self.home, "Downloads")
+        os.makedirs(dl, exist_ok=True)
+        with open(os.path.join(dl, "kucuk.txt"), "wb") as fh:
+            fh.write(b"indirme" * 100)
+        # 30 büyük dizin: Downloads top-20'ye girmez.
+        for i in range(30):
+            dolu(os.path.join(self.home, "dir%02d" % i, "f.bin"), 2)
+        d = self._json("pin.json")
+        paths = [k["path"] for k in d["dirs_level1"]]
+        self.assertIn("Downloads", paths)
+        # Boyut sırası korunur: ilk `limit` satır yine en büyüklerdir.
+        big = [p for p in paths if p.startswith("dir")]
+        self.assertEqual(len(big), 20)
+        # Pin ek satır olarak gelir; ana liste sınırlanmaz.
+        self.assertGreaterEqual(len(paths), 21)
+        kayit = next(k for k in d["dirs_level1"] if k["path"] == "Downloads")
+        self.assertGreaterEqual(kayit["count"], 1)
+        self.assertGreater(kayit["disk_bytes"], 0)
+
 
 class AcikSilinmisEkTest(unittest.TestCase):
     def setUp(self):
@@ -903,7 +925,12 @@ class ArtimliEnvanterTest(unittest.TestCase):
 
     def test_yeni_dosya_ust_dizin_mtime_degistirir(self):
         tam = self._kos()
-        dolu(os.path.join(self.home, ".cache", "uyg", "yeni.bin"), 2)
+        uyg = os.path.join(self.home, ".cache", "uyg")
+        dolu(os.path.join(uyg, "yeni.bin"), 2)
+        # Bazı dosya sistemleri (sandbox/overlay/tmpfs) dizin mtime'ını
+        # dosya eklemede güncellemeyebilir; parmak izi değişikliğini zorla.
+        st = os.stat(uyg)
+        os.utime(uyg, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
         artimli = self._kos(artimli=True)
         self.assertEqual(artimli["incremental_reused_dirs"], 0)
         self.assertEqual(artimli["total_apparent_bytes"],

@@ -94,16 +94,32 @@ export namespace main {
 	        this.sizeComplete = source["sizeComplete"];
 	    }
 	}
+	export class InventoryShortcut {
+	    id: string;
+	    label: string;
+	    path: string;
+
+	    static createFrom(source: any = {}) {
+	        return new InventoryShortcut(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.path = source["path"];
+	    }
+	}
 	export class InventoryBrowseInfo {
 	    path: string;
 	    entries: InventoryBrowseEntry[];
 	    truncated: boolean;
 	    warnings: string[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new InventoryBrowseInfo(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.path = source["path"];
