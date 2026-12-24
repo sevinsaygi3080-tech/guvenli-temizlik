@@ -33,7 +33,7 @@ func isPlanStep(step string) bool {
 
 // errScriptMissing is returned when the UI could not locate the cleanup script,
 // which every command needs.
-var errScriptMissing = errors.New("guvenli-temizlik.sh bulunamadı. Lütfen betiği UI projesinin bir üst dizinine koyun.")
+var errScriptMissing = errors.New("guvenli-temizlik.sh bulunamadı. Masaüstü için AppImage'ı çalıştırın ya da .deb/RPM paketini kurun; kaynaktan çalışıyorsanız betiği arayüz ikilisinin yanına koyun.")
 
 // App struct
 type App struct {

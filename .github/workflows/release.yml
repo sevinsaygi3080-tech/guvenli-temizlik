@@ -239,10 +239,10 @@ jobs:
             printf '%s\n' \
               '## Hangi dosyayı indirmeliyim?' \
               '' \
-              '- **Masaüstü (önerilen):** `Guvenli_Temizlik-X.Y.Z-x86_64.AppImage` (veya `aarch64`) — indirip `chmod +x` sonrası doğrudan çalıştırın; betik ve Python yardımcıları dahildir.' \
-              '- `guvenli-temizlik-ui-vX.Y.Z-linux-*`: yalnızca ham arayüz ikilisidir; tek başına çalıştırılmaz (yanında `guvenli-temizlik.sh` arar). Paketler ve kaynak kurulumu içindir.' \
-              '- Debian/Ubuntu: `.deb` · Fedora: `.rpm`' \
-              '- Doğrulama: `scripts/verify-release.sh X.Y.Z`' \
+              "- **Masaüstü (önerilen):** `Guvenli_Temizlik-${GITHUB_REF_NAME#v}-x86_64.AppImage` (veya `aarch64`) — indirip `chmod +x` sonrası doğrudan çalıştırın; betik ve Python yardımcıları dahildir." \
+              "- `guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64` / `...-arm64`: yalnızca ham arayüz ikilisidir; tek başına çalıştırılmaz (yanında `guvenli-temizlik.sh` arar). Paketler ve kaynak kurulumu içindir." \
+              "- Debian/Ubuntu: `guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb` · Fedora: `guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm` (arm64/aarch64 karşılıkları da var)" \
+              "- Doğrulama: `scripts/verify-release.sh ${GITHUB_REF_NAME}`" \
               ''
             gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
               -f tag_name="${GITHUB_REF_NAME}" --jq .body
