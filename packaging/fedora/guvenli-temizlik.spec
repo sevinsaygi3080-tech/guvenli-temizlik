@@ -137,9 +137,11 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 
 %changelog
 * Thu Dec 24 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.71-1
-- AppImage/arayüz derlemesi Ubuntu 24.04'e sabitlendi ve baseline x86-64 ISA
-  denetimi eklendi: eski CPU'larda 'CPU ISA level is lower than required'
-  hatası giderildi.
+- AppImage CPU ISA uyumluluğu: eski x86-64 (v3 öncesi) makinelerde
+  “CPU ISA level is lower than required” hatası giderildi. appimagetool
+  1.9.1 ve type2-runtime 20251108 sürüm + SHA-256 ile sabitlendi;
+  amd64 koşucular ubuntu-24.04'e alındı; GOAMD64=v1; CI'da
+  scripts/check-isa-level.sh ile baseline üstü ISA reddediliyor.
 * Thu Dec 24 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.70-1
 - İndirilenler ve kullanıcı klasörleri: envanter özetinde limit dışı kalsa
   bile görünür; Envanter → Klasörler sekmesinde salt okunur klasör gezgini
