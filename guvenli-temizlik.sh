@@ -4790,6 +4790,36 @@ apply_plan() {
         fi
     done < "$file"
 
+    # Seçili dizinler dosyalar silindikten sonra yalnızca rmdir ile kaldırılır:
+    # boş değilse ya da sembolik bağlantıysa dokunulmaz. En derin dizin önce
+    # denenir; böylece iç içe klasörler de boşalınca kaldırılabilir.
+    local rmdir_removed=0 rmdir_kept=0 rdir rdir_real home_real
+    home_real=$(realpath -e -- "$HOME" 2>/dev/null || printf '%s' "$HOME")
+    while IFS= read -r rdir; do
+        [[ -n $rdir ]] || continue
+        rdir_real=""
+        if [[ -L $rdir ]]; then
+            rmdir_kept=$((rmdir_kept + 1))
+            continue
+        fi
+        rdir_real=$(realpath -e -- "$rdir" 2>/dev/null) || rdir_real=""
+        if [[ -z $rdir_real || $rdir_real != "$home_real"/* || ! -d $rdir_real ]]; then
+            rmdir_kept=$((rmdir_kept + 1))
+            continue
+        fi
+        rdir=$rdir_real
+        if rmdir -- "$rdir" 2>/dev/null; then
+            rmdir_removed=$((rmdir_removed + 1))
+            printf '  Boş dizin kaldırıldı: %s\n' "$rdir"
+            log_line "plan: boş dizin kaldırıldı: $rdir"
+            islem_gunlugu_olay "$islem_gunlugu" "bitti" "rmdir" "$rdir" "dizin_kaldirildi"
+        else
+            rmdir_kept=$((rmdir_kept + 1))
+            printf '  Dizin boş değil, kaldırılmadı: %s\n' "$rdir"
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "rmdir" "$rdir" "dizin_bos_degil"
+        fi
+    done < <(LC_ALL=C awk -F'\t' '$1 == "# rmdir" && $2 != "" { print length($0) "\t" $2 }' "$file" | LC_ALL=C sort -rn | cut -f2-)
+
     # Silme makbuzu: yardımcı her yolu unlink öncesi doğruladı; burada yolun
     # gerçekten yok olduğu ikinci kez denetlenir. Yol yeniden oluşmuşsa
     # (başka süreç yazmış olabilir) doğrulanamayan sayılır, silme başarısız sayılmaz.
@@ -4813,8 +4843,11 @@ apply_plan() {
         echo "  Silinen dosya yok."
     fi
     printf '  Plandaki satır: %s, atlanan: %s, başarısız: %s\n' "$planned" "$skipped" "$failed"
+    if (( rmdir_removed + rmdir_kept > 0 )); then
+        printf '  Dizin: %s kaldırıldı, %s atlandı (boş değil ya da değişmiş)\n' "$rmdir_removed" "$rmdir_kept"
+    fi
     echo "  Not: plandan sonra değişmiş ya da doğrulanamayan yollar silinmez."
-    log_line "=== Plan özeti: silinen $deleted, atlanan $skipped, başarısız $failed ==="
+    log_line "=== Plan özeti: silinen $deleted, atlanan $skipped, başarısız $failed, kaldırılan dizin $rmdir_removed ==="
     # Yaşam döngüsü özeti: kesin durum ve sayımlar plana kalıcı yazılır
     # (bekleyen/yarım plan arayüzde ve --devam ile aynı kanıtı gösterir).
     local plan_durum

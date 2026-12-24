@@ -149,6 +149,20 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
   cümleleri (silinebilir / aynı klasör / sistem yolu) gösterilir. Plan
   filtresi yol, sinyal ve öneri metninde arar; Go ve betik sinyal kuralları
   hizalı tutulur.
+* Thu Dec 24 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.74-1
+- Klasör gezgininde dosya/klasör seçip plana alma eklendi; seçilen klasörün
+  içeriği plana eklenir ve boşalan dizinler yalnızca rmdir ile kaldırılır.
+* Thu Dec 24 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.73-1
+- Eksik betik iletisi AppImage/.deb/RPM kullanımına yönlendiriyor; release
+  notlarına indirme rehberi eklendi.
+- RPM release derlemesi ui işinin ikilisini kullanıyor; AUR wails çıktı yolu
+  ve CLI kurulumu düzeltildi.
+* Thu Dec 24 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.72-1
+- AppImage adları ASCII'ye standartlaştırıldı; SHA256SUMS ile indirilen
+  dosya adları eşleşiyor.
+- Arayüze --betik-yolu denetim bayrağı eklendi; release dumanı AppImage
+  içindeki betiğin çözüldüğünü doğruluyor.
+- verify-release.sh ve AppImage indirme/doğrulama belgeleri eklendi.
 * Thu Dec 24 2026 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.71-1
 - AppImage CPU ISA uyumluluğu: eski x86-64 (v3 öncesi) makinelerde
   “CPU ISA level is lower than required” hatası giderildi. appimagetool

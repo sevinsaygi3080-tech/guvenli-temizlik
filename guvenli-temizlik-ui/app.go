@@ -33,7 +33,7 @@ func isPlanStep(step string) bool {
 
 // errScriptMissing is returned when the UI could not locate the cleanup script,
 // which every command needs.
-var errScriptMissing = errors.New("guvenli-temizlik.sh bulunamadı. Lütfen betiği UI projesinin bir üst dizinine koyun.")
+var errScriptMissing = errors.New("guvenli-temizlik.sh bulunamadı. Masaüstü için AppImage'ı çalıştırın ya da .deb/RPM paketini kurun; kaynaktan çalışıyorsanız betiği arayüz ikilisinin yanına koyun.")
 
 // App struct
 type App struct {
@@ -63,15 +63,17 @@ func (a *App) startup(ctx context.Context) {
 	a.pruneStateBudget()
 	a.restorePlan()
 
-	// Script is expected one level above the UI project (parent of guvenli-temizlik-ui)
+	a.scriptPath = resolveScriptPath()
+}
+
+// resolveScriptPath finds the cleanup script next to the binary or in the
+// expected development/distribution locations: relative to the working dir,
+// beside the executable, one level up, and three levels up (build/bin).
+func resolveScriptPath() string {
 	exe, err := os.Executable()
 	if err != nil {
-		a.scriptPath = ""
-		return
+		return ""
 	}
-	// Development: relative to working dir; production: relative to the binary.
-	// A build places the binary in build/bin, so climb three levels to the
-	// project root's parent.
 	candidates := []string{
 		filepath.Join("..", "guvenli-temizlik.sh"),
 		filepath.Join(filepath.Dir(exe), "guvenli-temizlik.sh"),
@@ -81,12 +83,11 @@ func (a *App) startup(ctx context.Context) {
 	for _, c := range candidates {
 		if abs, err := filepath.Abs(c); err == nil {
 			if _, err := os.Stat(abs); err == nil {
-				a.scriptPath = abs
-				return
+				return abs
 			}
 		}
 	}
-	a.scriptPath = ""
+	return ""
 }
 
 // shutdown keeps the pending plan so applying can resume after the app is
@@ -346,6 +347,10 @@ type PlanPart struct {
 type PlanInfo struct {
 	FileCount  int   `json:"fileCount"`
 	TotalBytes int64 `json:"totalBytes"`
+	// DirCount, uygulamada dosyalar silindikten sonra boş kalırsa kaldırılacak
+	// seçili dizinlerin sayısıdır (plan dosyasındaki "# rmdir" satırları).
+	DirCount    int      `json:"dirCount"`
+	Directories []string `json:"directories"`
 	// Missing counts planned files that are already gone, for example after an
 	// interrupted apply. They are skipped, not deleted.
 	Missing int        `json:"missing"`
@@ -563,11 +568,14 @@ func (a *App) CreatePlanFiltered(steps []string, categories []string) (PlanInfo,
 	return info, nil
 }
 
-// CreatePlanFromPaths writes a plan (as the "big" step) for specific files,
-// e.g. inventory growers picked in the UI. Snapshots come from the same
-// safe-delete helper the script uses, so --apply re-verifies each file
-// exactly as for script-generated plans. Nothing is deleted here; paths the
-// helper refuses (outside HOME, directories, symlinks) are skipped.
+// CreatePlanFromPaths writes a plan (as the "big" step) for specific files or
+// directories, e.g. inventory growers or folder-browser picks in the UI. A
+// directory is expanded recursively: regular files become snapshot rows and the
+// directory itself is recorded as a "# rmdir" comment, so apply removes it with
+// rmdir only after it is empty. Symlinks are never followed or planned.
+// Snapshots come from the same safe-delete helper the script uses, so --apply
+// re-verifies each file exactly as for script-generated plans. Nothing is
+// deleted here; paths outside HOME and unsupported entries are skipped.
 func (a *App) CreatePlanFromPaths(paths []string) (PlanInfo, error) {
 	if a.scriptPath == "" {
 		return PlanInfo{}, errScriptMissing
@@ -580,26 +588,85 @@ func (a *App) CreatePlanFromPaths(paths []string) (PlanInfo, error) {
 	helper := filepath.Join(filepath.Dir(a.scriptPath), "guvenli-temizlik-safe-delete.py")
 
 	seen := make(map[string]bool)
-	var rows []string
-	for _, p := range paths {
-		p = strings.TrimSpace(p)
-		if p == "" || seen[p] || strings.ContainsAny(p, "\t\n") {
-			continue
+	fileSeen := make(map[string]bool)
+	dirSeen := make(map[string]bool)
+	var rows, dirs []string
+	snapshotRow := func(p string) {
+		if fileSeen[p] {
+			return
 		}
-		seen[p] = true
+		fileSeen[p] = true
 		out, err := exec.Command("python3", helper, "snapshot", home, p).Output()
 		if err != nil {
-			continue
+			return
 		}
 		snapshot := strings.TrimSpace(string(out))
 		if len(strings.Split(snapshot, "\t")) != 8 {
-			continue
+			return
 		}
 		rows = append(rows, "big\t-\t"+p+"\t"+snapshot)
 	}
-	if len(rows) == 0 {
-		return PlanInfo{}, fmt.Errorf("Plana alınacak geçerli dosya yok; büyüyen düzenli dosyalar seçin.")
+	addDir := func(p string) {
+		if !dirSeen[p] {
+			dirSeen[p] = true
+			dirs = append(dirs, p)
+		}
 	}
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" || strings.ContainsAny(p, "\t\n") {
+			continue
+		}
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(home, p)
+		}
+		p = filepath.Clean(p)
+		rel, rerr := filepath.Rel(home, p)
+		if rerr != nil || rel == "." || rel == ".." ||
+			strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		info, err := os.Lstat(p)
+		if err != nil {
+			continue
+		}
+		switch {
+		case info.IsDir():
+			_ = filepath.WalkDir(p, func(path string, d os.DirEntry, werr error) error {
+				if werr != nil {
+					return nil
+				}
+				if d.Type()&os.ModeSymlink != 0 {
+					return nil
+				}
+				if d.IsDir() {
+					addDir(path)
+					return nil
+				}
+				if d.Type().IsRegular() {
+					snapshotRow(path)
+				}
+				return nil
+			})
+		case info.Mode().IsRegular():
+			snapshotRow(p)
+		}
+	}
+	if len(rows) == 0 && len(dirs) == 0 {
+		return PlanInfo{}, fmt.Errorf("Plana alınacak geçerli dosya ya da klasör yok.")
+	}
+	slices.SortFunc(dirs, func(x, y string) int {
+		dx := strings.Count(x, string(filepath.Separator))
+		dy := strings.Count(y, string(filepath.Separator))
+		if dx != dy {
+			return dy - dx
+		}
+		return strings.Compare(y, x)
+	})
 
 	dir, err := planDir()
 	if err != nil {
@@ -619,6 +686,9 @@ func (a *App) CreatePlanFromPaths(paths []string) (PlanInfo, error) {
 	b.WriteString("created\t" + time.Now().Format("2006-01-02 15:04:05") + "\n")
 	for _, r := range rows {
 		b.WriteString(r + "\n")
+	}
+	for _, d := range dirs {
+		b.WriteString("# rmdir\t" + d + "\n")
 	}
 	if err := os.WriteFile(tempPath, []byte(b.String()), 0o600); err != nil {
 		return PlanInfo{}, fmt.Errorf("plan yazılamadı: %v", err)
@@ -733,12 +803,14 @@ func (a *App) PendingPlan() (PlanInfo, error) {
 		a.discardPlan()
 		return PlanInfo{}, err
 	}
-	if info.FileCount == 0 {
+	if info.FileCount == 0 && info.DirCount == 0 {
 		a.discardPlan()
 		return PlanInfo{}, nil
 	}
 	if info.Status != "" {
 		info.Output = fmt.Sprintf("Plan durumu: %s (son koşu %s, %d. koşu: %d silinen, %d eski, %d atlanan, %d hatalı). Bekleyen: %d dosya; “Uygula” kaldığı yerden devam eder, silinmiş/değişmiş dosyalar atlanır.", info.Status, info.LastRun, info.Runs, info.Deleted, info.Stale, info.Skipped, info.Failed, info.FileCount)
+	} else if info.FileCount == 0 {
+		info.Output = fmt.Sprintf("Yarım kalan plan: %d dizin. Uygulama kaldığı yerden devam eder; boşalmayan dizinler atlanır.", info.DirCount)
 	} else {
 		info.Output = fmt.Sprintf("Yarım kalan plan: %d dosya. Uygulama kaldığı yerden devam eder; silinmiş dosyalar atlanır.", info.FileCount)
 	}
@@ -956,11 +1028,11 @@ func kesifTrend(history []kesifCacheEntry, current BloatSpot) []int64 {
 }
 
 func loadKesifHistory() []kesifCacheEntry {
-// JSON format (kesif-son.json) is the single source of truth for the UI's
-// 12-scan trend history. The timer's TSV (kesif-son.tsv) is the timer's own
-// format; it is merged into the JSON history via mergeKesifTimerSnapshot() so
-// that a scan performed by either the UI or the CLI is visible to both sides.
-dir, err := planDir()
+	// JSON format (kesif-son.json) is the single source of truth for the UI's
+	// 12-scan trend history. The timer's TSV (kesif-son.tsv) is the timer's own
+	// format; it is merged into the JSON history via mergeKesifTimerSnapshot() so
+	// that a scan performed by either the UI or the CLI is visible to both sides.
+	dir, err := planDir()
 	if err != nil {
 		return mergeKesifTimerSnapshot(nil)
 	}
@@ -1665,6 +1737,15 @@ func readPlan(path string) (PlanInfo, error) {
 					info.Failed = n
 				case "zaman":
 					info.LastRun = v
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "# rmdir\t") {
+			if d := strings.TrimSpace(strings.TrimPrefix(line, "# rmdir\t")); d != "" {
+				info.DirCount++
+				if len(info.Directories) < planPathLimit {
+					info.Directories = append(info.Directories, d)
 				}
 			}
 			continue

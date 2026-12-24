@@ -636,11 +636,25 @@ atlanır.
 `v*` etiketi itildiğinde `.github/workflows/release.yml` hazır arayüz
 ikilisini derleyip GitHub Release yayımlar:
 
+- `Guvenli_Temizlik-X.Y.Z-x86_64.AppImage` ve
+  `Guvenli_Temizlik-X.Y.Z-aarch64.AppImage` — masaüstü için tek dosyalık
+  paket: arayüz, `guvenli-temizlik.sh` ve Python yardımcıları birlikte
+  gelir. İndirip `chmod +x` sonrası doğrudan çalıştırın; ayrıca betik
+  aramaya gerek yoktur. x86_64 imajı x86-64 baseline CPU'larda çalışacak
+  şekilde denetlenir.
+  **Sınırlar:** AppImage tek dosyalıktır; systemd kullanıcı zamanlayıcıları,
+  sudoers profilleri ve man sayfası içermez. Zamanlanmış görevler ve
+  parolasız/otorize sistem adımları için `.deb` veya RPM paketini kurun;
+  aksi hâlde zamanlayıcı kartı "kurulu değil" gösterir ve sudo isteyen
+  adımlar yönetici parolası sorar.
 - `guvenli-temizlik-ui-vX.Y.Z-linux-amd64` ve
-  `guvenli-temizlik-ui-vX.Y.Z-linux-arm64` — derlenmiş arayüz ikilileri
-  (her biri 25 sn duman testinden geçmiş); kaynak arşivindeki
-  `guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui` yoluna konursa
-  `./install.sh` onu da kurar, ya da `GUVENLI_TEMIZLIK_UI_BIN` ile gösterilir.
+  `guvenli-temizlik-ui-vX.Y.Z-linux-arm64` — yalnızca derlenmiş **ham
+  arayüz ikilileri** (her biri 25 sn duman testinden geçmiş). Tek başına
+  çalıştırılmaz: yanında veya üst dizininde `guvenli-temizlik.sh` arar;
+  eksikse "guvenli-temizlik.sh bulunamadı" hatası verir. Masaüstü kullanımı
+  için AppImage'ı seçin; bu ikililer paketler ve kaynak arşivindeki
+  `guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui` yolu ya da
+  `GUVENLI_TEMIZLIK_UI_BIN` ortam değişkeni içindir.
 - `guvenli-temizlik_X.Y.Z_amd64.deb` ve `guvenli-temizlik_X.Y.Z_arm64.deb`
   — Debian paketi: betik + yardımcılar `/usr/lib/guvenli-temizlik` altında,
   `guvenli-temizlik` ve `guvenli-temizlik-ui` komutları `/usr/bin` altında,
@@ -685,6 +699,9 @@ ikilisini derleyip GitHub Release yayımlar:
   openssl pkeyutl -verify -pubin -inkey release-signing.pub -rawin \
     -in SHA256SUMS -sigfile SHA256SUMS.sig
   ```
+
+  Tüm sürümün indirilip doğrulanması için: `scripts/verify-release.sh vX.Y.Z`
+  (imza, SHA-256 özetleri, AppImage ISA notu ve AppImage içindeki betik yolu).
 
 - Güncelleme: `guvenli-temizlik --guncelle` en yeni sürümü indirir, imza ve
   özeti doğrulamadan hiçbir şeyi değiştirmez; yerel kurulumda betik ve

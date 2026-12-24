@@ -1348,7 +1348,16 @@ textarea:focus-visible,
 }
 
 .folder-row {
-  grid-template-columns: minmax(140px, 1fr) auto auto auto;
+  grid-template-columns: auto minmax(140px, 1fr) auto auto auto;
+}
+
+.folder-pick {
+  align-self: center;
+  margin: 0;
+}
+
+.folder-pick-gap {
+  width: 13px;
 }
 
 .folder-name {
@@ -1365,7 +1374,7 @@ textarea:focus-visible,
 
 @media (max-width: 760px) {
   .folder-row {
-    grid-template-columns: minmax(100px, 1fr) auto;
+    grid-template-columns: auto minmax(100px, 1fr) auto;
   }
 
   .folder-type,

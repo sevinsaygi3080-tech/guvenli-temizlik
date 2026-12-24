@@ -12,8 +12,37 @@ has() { grep -Fq -- "$2" "$1" || fail "$1 içinde bulunamadı: $2"; }
 
 # --- Sözdizimi ---------------------------------------------------------------
 bash -n scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh
+bash -n scripts/build-appimage.sh scripts/check-isa-level.sh scripts/verify-release.sh scripts/check-appimage-tools.sh
 bash -n packaging/aur/PKGBUILD
 [[ -x packaging/ppa/debian/rules ]] || fail "packaging/ppa/debian/rules çalıştırılabilir değil"
+
+# --- AppImage -----------------------------------------------------------------
+APPIMAGE=scripts/build-appimage.sh
+for needle in \
+    'APPIMAGETOOL_VERSION=${APPIMAGETOOL_VERSION:-1.9.1}' \
+    'RUNTIME_VERSION=${APPIMAGE_RUNTIME_VERSION:-20251108}' \
+    '--runtime-file' 'sha256sum'; do
+    has "$APPIMAGE" "$needle"
+done
+if grep -q 'releases/download/continuous' "$APPIMAGE"; then
+    fail "AppImage araçları continuous kanaldan çekilmemeli (sabit sürüm + SHA-256)"
+fi
+bash scripts/check-isa-level.sh /bin/true baseline >/dev/null \
+    || fail "check-isa-level.sh temel ikilide başarısız oldu"
+if command -v gcc >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
+    isa_tmp=$(mktemp -d)
+    printf 'int main(void){return 0;}\n' > "$isa_tmp/t.c"
+    if gcc -Wl,-z,x86-64-v3 -o "$isa_tmp/v3" "$isa_tmp/t.c" 2>/dev/null && \
+       readelf --notes "$isa_tmp/v3" 2>/dev/null | grep -q 'x86-64-v3'; then
+        if bash scripts/check-isa-level.sh "$isa_tmp/v3" baseline >/dev/null 2>&1; then
+            rm -rf "$isa_tmp"
+            fail "check-isa-level.sh v3 ikiliyi reddetmedi"
+        fi
+        echo "PASS: ISA v3 reddi"
+    fi
+    rm -rf "$isa_tmp"
+fi
+echo "PASS: AppImage sabitleri ve ISA denetimi"
 
 # --- Sürüm tutarlılığı (tek sürüm her yerde) ---------------------------------
 # Betik, AUR pkgver, spec değişiklik kaydı başı ve paketleme örnekleri aynı

@@ -27,7 +27,7 @@ out="$out_dir/$(basename "$out")"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 chmod 0755 "$stage"
-appdir="$stage/Güvenli_Temizlik.AppDir"
+appdir="$stage/Guvenli_Temizlik.AppDir"
 lib="$appdir/usr/lib/guvenli-temizlik"
 install -dm0755 "$lib" "$appdir/usr/bin" \
     "$appdir/usr/share/icons/hicolor/256x256/apps"
