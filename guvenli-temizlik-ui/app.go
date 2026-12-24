@@ -45,10 +45,11 @@ type App struct {
 	scanCancel context.CancelFunc
 	invCancel  context.CancelFunc
 
-	// runMu serializes script executions: the script itself allows only
-	// one process at a time (flock), so a second spawn would only fail
-	// with the lock error; fail early with a clear message instead.
-	runMu sync.Mutex
+	// runGate serializes script executions: the script itself allows only
+	// one process at a time (flock). A queued call waits its turn instead
+	// of surfacing a concurrency error while a background check runs.
+	runOnce sync.Once
+	runGate chan struct{}
 }
 
 // NewApp creates a new App application struct
@@ -210,11 +211,28 @@ func (a *App) runScriptContext(ctx context.Context, args ...string) (string, err
 	return a.runScriptContextStream(ctx, nil, args...)
 }
 
-func (a *App) runScriptContextStream(ctx context.Context, onLine func(string), args ...string) (string, error) {
-	if !a.runMu.TryLock() {
-		return "", fmt.Errorf("başka bir betik işlemi sürüyor; bitince tekrar dene")
+func (a *App) lockScript(ctx context.Context) bool {
+	a.runOnce.Do(func() { a.runGate = make(chan struct{}, 1) })
+	select {
+	case a.runGate <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
 	}
-	defer a.runMu.Unlock()
+}
+
+func (a *App) unlockScript() {
+	<-a.runGate
+}
+
+func (a *App) runScriptContextStream(ctx context.Context, onLine func(string), args ...string) (string, error) {
+	if !a.lockScript(ctx) {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return "", fmt.Errorf("işlem iptal edildi")
+		}
+		return "", fmt.Errorf("betik zaman aşımına uğradı")
+	}
+	defer a.unlockScript()
 
 	cmd := exec.CommandContext(ctx, "bash", append([]string{a.scriptPath}, args...)...)
 	// Process group: on cancel/timeout, kill the whole group, not just
