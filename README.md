@@ -138,12 +138,66 @@ Her grupta kopyalar numarayla listelenir; önce tutulacak kopyanın numarası
 doğrulanır; seçim yapılmazsa hiçbir kopya silinmez. `--dry-run` yalnızca
 listeler, `--plan` ise en eski kopyayı tutacak biçimde planı yazar.
 
-`dup`/`big` aday satırları nötr karar bağlamı (`sinyaller:`) taşır: yol sınıfı
-(önbellek/indirme/proje/ev/dış), yaş ve son erişim, kopya ya da aynı boyutta
-aday sayısı, hardlink ve bilinen paket izi; önbellek/paket izi varsa "yeniden
-indirilebilir olabilir" etiketi. Sinyaller silme kuralı değildir — karar yine
-kullanıcınındır; arayüz onay penceresinde de aynı sinyaller yolların yanında
-görünür.
+`dup`/`big` aday satırları nötr karar bağlamı (`sinyaller:`) taşır. Sinyaller
+silme kuralı değildir — karar yine kullanıcınındır; arayüz onay penceresinde de
+aynı sinyaller yolların yanında görünür. Aynı kurallar betikte
+(`candidate_signals`) ve arayüzde (`candidateSignals`) uygulanır; parite testi
+iki ucun birebir aynı çıktıyı ürettiğini CI'da sabitler.
+
+### Sinyal ve öneri sözlüğü
+
+Sinyal dizisi ` · ` ile ayrılmış belirteçlerden oluşur ve soldan sağa sabit
+sıralıdır:
+
+1. **Sınıf belirteci** (her zaman başta, tam bir tane):
+   - `sistem` — ev dizini dışında, sistem kökü altında (`/bin`, `/usr`,
+     `/etc`, `/var`, `/opt`, `/boot`, `/snap`, `/srv`, `/proc`, `/sys`, `/dev`,
+     `/run`, `/media`, `/mnt` ve karşılıkları)
+   - `sistemle-ilgisiz` — ev dizini dışında, sistem kökü olmayan yol
+   - `önbellek` — ev göreceli yolunda `.cache`, `.npm`, `.cargo`, `.rustup`,
+     `.gradle`, `.m2` kırılımı ya da `go/pkg/mod` kesimi
+   - `indirme` — `İndirilenler`/`Downloads`/`download`/`Download` ya da
+     `Yüklenenler`/`Uploads`/`upload`/`Upload` kırılımı; bu sınıf ayrıca
+     `kullanıcı yükleme` belirtecini de taşır
+   - `proje` — üst dizinlerden birinde proje işareti: `.git`, `package.json`,
+     `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`,
+     `composer.json`
+   - `ev` — yukarıdakilerin hiçbiri (ev dizini içi düz yol)
+2. **Yaş/erişim** (dosya durumu okunabiliyorsa): `yaş Ng` (son değişiklik),
+   `erişim Ng` (son erişim; sıfırsa yazılmaz), `hardlink` (bağlantı sayısı
+   birden çoksa).
+3. **Çoğunluk**: `N kopya` (`dup`, tutulan dahil grup büyüklüğü) ya da
+   `N aynı boyutta aday` (`big`), yalnızca N > 1 iken. Aynı dizinde başka
+   kopya/aday varsa `aynı klasör`.
+4. **Paket izi**: ev göreceli bilinen paket önbelleği kırılımı varsa
+   `paket izi` (`.cache/pip`, `.npm/_cacache`, `.cargo/registry`,
+   `go/pkg/mod`, `.gradle/caches`, `.m2/repository`,
+   `.local/share/pnpm/store`). Sınıf `önbellek` ise ya da paket izi varsa son
+   belirteç `yeniden indirilebilir olabilir` olur.
+
+Örnekler:
+
+- `önbellek · yaş 10g · erişim 10g · paket izi · yeniden indirilebilir olabilir`
+- `indirme · kullanıcı yükleme · yaş 0g · erişim 0g`
+- `ev · yaş 0g · hardlink · 2 kopya · aynı klasör`
+- `sistem`
+- `sistemle-ilgisiz · yaş 3g · erişim 1g`
+
+`Öneri:` satırı sinyallerden kısa bir karşılık üretir (silme emri değildir;
+ilk eşleşen kural uygulanır):
+
+| Koşul (sinyal dizisine göre) | Öneri |
+|---|---|
+| `sistem` ile başlar | `sistem yolu — temizleme önerilmez` |
+| `aynı klasör` içerir | `aynı klasörde çokluk — kopya temizliği önerilir` |
+| `yeniden indirilebilir`, `kullanıcı yükleme`, `önbellek` ya da `indirme` içerir | `kullanıcı yüklemesi / yeniden indirilebilir — silinebilir` |
+| `sistemle-ilgisiz` ile başlar | `sistemle etkileşimi olmayan — yer kaplayan silinebilir` |
+| `proje` içerir | `proje dosyası — yedeklemeden silme` |
+| diğer | `incele — öneri belirsiz` |
+
+Sinyal ve öneri, `--plan` dosyasında her aday satırının 12. ve 13. alanları
+olarak da taşınır (öneri 13. alandadır); kuyruksuz eski planlar da
+okunabilir. `--apply` bu alanları silme kararına katmaz.
 
 ## Ayarlar
 
@@ -206,6 +260,8 @@ $EDITOR /tmp/temizlik.plani                         # planı gözden geçir
   `# fark_oncesi` satırındadır. UI aynı bilgiyi `diff*` alanlarıyla okur.
 - Plan biçimi sekmeyle ayrılmıştır ve elle düzenlemek için tasarlanmamıştır;
   değiştirilen satırların özeti eşleşmeyeceği için o yollar silinmez.
+- Aday satırının son iki alanı (12: sinyaller, 13: öneri) inceleme
+  bağlamıdır; bkz. "Sinyal ve öneri sözlüğü".
 
 ## Kesintiden devam (--devam)
 
