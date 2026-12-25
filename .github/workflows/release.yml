@@ -199,9 +199,12 @@ jobs:
     needs: [ui, deb, rpm, appimage]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Yazma yetkisi yalnızca sürüm oluşturan işte.
+    # Yazma yetkisi yalnızca sürüm oluşturan işte. id-token/attestations:
+    # SLSA provenance üretimi (OIDC) için, yalnızca bu işte.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -240,6 +243,15 @@ jobs:
           openssl pkeyutl -verify -pubin -inkey SHA256SUMS.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
           rm -f /tmp/gt-release-key.pem
           ls -la
+      # SLSA provenance: dist/* ve yayımlanacak release-signing.pub, bu
+      # koşunun etiket/kaynak bağlamına imzalı attestation ile bağlanır.
+      # Doğrulama: gh attestation verify <dosya> --repo <sahip/depo>
+      - name: Attest release provenance (SLSA)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*
+            release-signing.pub
       - name: Prepare release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -252,6 +264,7 @@ jobs:
               "- guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 / ...-arm64: yalnızca ham arayüz ikilisidir; tek başına çalıştırılmaz (yanında guvenli-temizlik.sh arar). Paketler ve kaynak kurulumu içindir." \
               "- Debian/Ubuntu: guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb · Fedora: guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm (arm64/aarch64 karşılıkları da var)" \
               "- Doğrulama: scripts/verify-release.sh ${GITHUB_REF_NAME}" \
+              "- Provenance (SLSA): gh attestation verify <dosya> --repo ${GITHUB_REPOSITORY}" \
               ''
             gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
               -f tag_name="${GITHUB_REF_NAME}" --jq .body
@@ -287,4 +300,7 @@ jobs:
       - name: Install verify deps
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-0 binutils
       - name: Verify published release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GT_VERIFY_PROVENANCE: "1"
         run: scripts/verify-release.sh "${GITHUB_REF_NAME}" /tmp/release-verify
