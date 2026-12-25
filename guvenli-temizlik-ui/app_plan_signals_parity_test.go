@@ -137,7 +137,7 @@ func runShellRecommendations(t *testing.T, src, home string, signals []string) [
 	sb.WriteString("#!/usr/bin/env bash\n")
 	sb.WriteString("set -uo pipefail\n")
 	sb.WriteString("export HOME=" + shellQuote(home) + "\n")
-	sb.WriteString(fn)
+	sb.WriteString(fn + "\n")
 	sb.WriteString("while IFS= read -r sig; do\n")
 	sb.WriteString("  printf '%s\\t%s\\n' \"$sig\" \"$(candidate_recommendation \"$sig\")\"\n")
 	sb.WriteString("done < \"$1\"\n")

@@ -403,6 +403,11 @@ candidate_signals() {
 # Nötr bağlamdır; silme emri değildir.
 candidate_recommendation() {
     local sinyaller=$1
+    # Boş sinyal için öneri üretme (Go tarafındaki candidateRecommendation
+    # ile aynı güvenlik duvarı).
+    if [[ -z $sinyaller ]]; then
+        return
+    fi
     # Sınıf belirteci başta: "sistem" / "sistem · …"
     if [[ $sinyaller == "sistem" || $sinyaller == sistem\ ·* ]]; then
         printf '%s' "sistem yolu — temizleme önerilmez"
