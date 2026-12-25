@@ -106,7 +106,7 @@ declare -A PLAN_DUP_PATHS=()
 # ekranında uyarıyla gösterilir (sessiz düşüş yok).
 CONFIG_KNOWN_KEYS=(
     MIN_FILE_BYTES BIG_LIST_LIMIT LOG_MAX_BYTES DURUM_MAX_BYTES DURUM_MAX_AGE_DAYS
-    SCAN_DEPTH SCAN_TIMEOUT ENVANTER_MIN_BYTES ENVANTER_LIMIT ENVANTER_HISTORY
+    SCAN_DEPTH SCAN_TIMEOUT SCAN_MAX_FILES ENVANTER_MIN_BYTES ENVANTER_LIMIT ENVANTER_HISTORY
     ENVANTER_ALERT_BYTES ENVANTER_BILDIRIM KESIF_ALERT_BYTES KESIF_ALERT_PCT
     KESIF_EXTRA_MIN_BYTES KESIF_EXTRA_LIMIT KESIF_EXTRA_TIMEOUT KESIF_SPOT_TIMEOUT
     ATLA TRASH_DIR TRASH_RETENTION_DAYS TRASH_MAX_BYTES TRASH_MAX_SESSIONS
@@ -925,7 +925,7 @@ if [[ -r $CONFIG_FILE ]]; then
         cfg_value=${cfg_value%"${cfg_value##*[![:space:]]}"}
         [[ -z $cfg_key ]] && continue
         case $cfg_key in
-            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|DURUM_MAX_BYTES|DURUM_MAX_AGE_DAYS|SCAN_DEPTH|SCAN_TIMEOUT|ENVANTER_MIN_BYTES|ENVANTER_LIMIT|ENVANTER_HISTORY|ENVANTER_ALERT_BYTES|ENVANTER_BILDIRIM|KESIF_ALERT_BYTES|KESIF_ALERT_PCT|KESIF_EXTRA_MIN_BYTES|KESIF_EXTRA_LIMIT|KESIF_EXTRA_TIMEOUT|KESIF_SPOT_TIMEOUT)
+            MIN_FILE_BYTES|BIG_LIST_LIMIT|LOG_MAX_BYTES|DURUM_MAX_BYTES|DURUM_MAX_AGE_DAYS|SCAN_DEPTH|SCAN_TIMEOUT|SCAN_MAX_FILES|ENVANTER_MIN_BYTES|ENVANTER_LIMIT|ENVANTER_HISTORY|ENVANTER_ALERT_BYTES|ENVANTER_BILDIRIM|KESIF_ALERT_BYTES|KESIF_ALERT_PCT|KESIF_EXTRA_MIN_BYTES|KESIF_EXTRA_LIMIT|KESIF_EXTRA_TIMEOUT|KESIF_SPOT_TIMEOUT)
                 if [[ -z ${!cfg_key+x} ]]; then
                     printf -v "$cfg_key" '%s' "$cfg_value"
                 fi
@@ -1442,9 +1442,15 @@ do_pycache() {
 # Yinelenen ve büyük dosya adımları tek taramayı paylaşır: ~ altında, gizli
 # dizinler, .git, node_modules, __pycache__ ve sanal ortamlar hariç, en fazla
 # 5 dizin derinliği, en fazla 60 s. Çıktı: "boyut<TAB>değişiklik<TAB>yol".
-# Dönüş: 0 başarılı, 2 zaman aşımı. Sekme içeren adlar (NF != 3) elenir.
+# Dönüş: 0 başarılı, 2 zaman aşımı, 3 find hatası (kısmi çıktı basılır),
+# 4 dosya sınırı (SCAN_MAX_FILES; kısmi çıktı basılır). Sekme/satır sonu
+# içeren adlar (NF != 3) elenir.
 SCAN_TIMEOUT=${SCAN_TIMEOUT:-60}
 SCAN_DEPTH=${SCAN_DEPTH:-5}
+# Tarama çıktısı üst sınırı: find çıktısı bellekte toplandığından devasa
+# HOME'larda sınırsız çıktı OOM'a gidebilir. Sınır aşılırsa tarama kısmi
+# sayılır (rc=4) ve dup/big eksik sonuçlarla çalışmaz.
+SCAN_MAX_FILES=${SCAN_MAX_FILES:-200000}
 # Eşikler ortam değişkeniyle ayarlanabilir; varsayılanlar değişmedi.
 MIN_FILE_BYTES=${MIN_FILE_BYTES:-10485760}
 BIG_LIST_LIMIT=${BIG_LIST_LIMIT:-15}
@@ -1508,6 +1514,7 @@ require_int_setting DURUM_MAX_BYTES "$DURUM_MAX_BYTES" 0 || SETTINGS_OK=0
 require_int_setting DURUM_MAX_AGE_DAYS "$DURUM_MAX_AGE_DAYS" 0 3650 || SETTINGS_OK=0
 require_int_setting SCAN_DEPTH "$SCAN_DEPTH" 0 64 || SETTINGS_OK=0
 require_int_setting SCAN_TIMEOUT "$SCAN_TIMEOUT" 1 86400 || SETTINGS_OK=0
+require_int_setting SCAN_MAX_FILES "$SCAN_MAX_FILES" 1 100000000 || SETTINGS_OK=0
 require_int_setting ENVANTER_MIN_BYTES "$ENVANTER_MIN_BYTES" || SETTINGS_OK=0
 require_int_setting ENVANTER_LIMIT "$ENVANTER_LIMIT" 1 10000 || SETTINGS_OK=0
 require_int_setting ENVANTER_HISTORY "$ENVANTER_HISTORY" 0 365 || SETTINGS_OK=0
@@ -2157,6 +2164,7 @@ if (( VALIDATE_MODE == 1 )); then
     echo "  DURUM_MAX_AGE_DAYS=$DURUM_MAX_AGE_DAYS"
     echo "  SCAN_DEPTH=$SCAN_DEPTH"
     echo "  SCAN_TIMEOUT=$SCAN_TIMEOUT"
+    echo "  SCAN_MAX_FILES=$SCAN_MAX_FILES"
     echo "  ENVANTER_MIN_BYTES=$ENVANTER_MIN_BYTES"
     echo "  ENVANTER_LIMIT=$ENVANTER_LIMIT"
     echo "  ENVANTER_HISTORY=$ENVANTER_HISTORY"
@@ -2223,7 +2231,20 @@ home_files() {
             protected_exclude+=(-not -path "$_expanded" -not -path "$_expanded/*")
         done
     fi
+    # Boyut ön-filtresi find'da: eşik altı dosyalar belleğe hiç girmez
+    # (-size +Nc tam bayt karşılaştırmasıdır; awk'taki eşik yine de durur).
+    local -a size_exclude=()
+    if [[ $MIN_FILE_BYTES =~ ^[0-9]+$ ]] && (( MIN_FILE_BYTES > 0 )); then
+        size_exclude=(-size "+$((MIN_FILE_BYTES - 1))c")
+    fi
+    # Gizli yol ve node_modules/__pycache__/.venv/venv dışlamaları HOME'a
+    # göreli yapılır: mutlak yoldaki "*/..." kalıpları, HOME'un kendisinin
+    # böyle bir bileşeni varsa (örn. ~/.cache/fakehome, ~/node_modules/ev)
+    # tüm sonuçları sessizce elerdi. Çıktı awk'ta süzülür ve
+    # SCAN_MAX_FILES ile sınırlanır; sınır aşılırsa awk 42 ile çıkar ve
+    # tarama kısmi sayılır (rc=4). Zaman aşımı rc=124 pipefail ile korunur.
     out=$(timeout "$SCAN_TIMEOUT" find "$HOME" -xdev -maxdepth "$SCAN_DEPTH" -type f \
+        "${size_exclude[@]}" \
         "${trash_exclude[@]}" \
         "${protected_exclude[@]}" \
         "${haric_exclude[@]}" \
@@ -2232,19 +2253,27 @@ home_files() {
         -not -name 'id_rsa' -not -name 'id_ed25519' -not -name 'id_ecdsa' -not -name 'id_dsa' \
         -not -name '*.pem' -not -name '*.key' -not -name '*.p12' -not -name '*.pfx' -not -name '*.kdbx' \
         -not -name '.env' -not -name '.env.*' -not -name 'authorized_keys' -not -name 'known_hosts' \
-        -printf '%s\t%T@\t%p\n' 2>/dev/null) || rc=$?
+        -printf '%s\t%T@\t%p\n' 2>/dev/null \
+        | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" -v home="$HOME" -v max="$SCAN_MAX_FILES" '
+            NF == 3 && $1 >= min {
+                rel = substr($3, length(home) + 2);
+                if (rel ~ /(^|\/)\.[^\/]/) next;
+                n = split(rel, parts, "/"); bad = 0;
+                for (i = 1; i < n; i++) if (parts[i] == "node_modules" || parts[i] == "__pycache__" || parts[i] == ".venv" || parts[i] == "venv") bad = 1;
+                if (bad) next;
+                if (++shown > max) exit 42;
+                print
+            }') || rc=$?
     if (( rc == 124 )); then
         return 2
     fi
-    # Gizli yol ve node_modules/__pycache__/.venv/venv dışlamaları HOME'a
-    # göreli yapılır: mutlak yoldaki "*/..." kalıpları, HOME'un kendisinin
-    # böyle bir bileşeni varsa (örn. ~/.cache/fakehome, ~/node_modules/ev)
-    # tüm sonuçları sessizce elerdi.
+    printf '%s\n' "$out"
+    if (( rc == 42 )); then
+        return 4
+    fi
     if (( rc != 0 )); then
-        printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" -v home="$HOME" 'NF == 3 && $1 >= min { rel = substr($3, length(home) + 2); if (rel ~ /(^|\/)\.[^\/]/) next; n = split(rel, parts, "/"); bad = 0; for (i = 1; i < n; i++) if (parts[i] == "node_modules" || parts[i] == "__pycache__" || parts[i] == ".venv" || parts[i] == "venv") bad = 1; if (bad) next; print }'
         return 3
     fi
-    printf '%s\n' "$out" | LC_ALL=C awk -F'\t' -v min="$MIN_FILE_BYTES" -v home="$HOME" 'NF == 3 && $1 >= min { rel = substr($3, length(home) + 2); if (rel ~ /(^|\/)\.[^\/]/) next; n = split(rel, parts, "/"); bad = 0; for (i = 1; i < n; i++) if (parts[i] == "node_modules" || parts[i] == "__pycache__" || parts[i] == ".venv" || parts[i] == "venv") bad = 1; if (bad) next; print }'
 }
 
 snapshot_home_file() {
@@ -2760,6 +2789,7 @@ scan_status_text() {
     case ${SCAN_STATUS:-0} in
         0) echo "tamamlandı" ;;
         2) echo "zaman aşımı; sonuçlar kısmi olabilir" ;;
+        4) echo "dosya sınırına ulaşıldı; sonuçlar kısmi olabilir" ;;
         *) echo "tarama başarısız; sonuçlar kısmi olabilir" ;;
     esac
 }
@@ -2767,7 +2797,7 @@ scan_status_text() {
 # Tarama kapsamını ve sınırlarını tek satırda özetler; kullanıcı yanlış güven
 # duymasın diye eksik kalan noktalar açıkça söylenir.
 scan_scope_note() {
-    echo "  Tarama kapsamı: HOME altında normal dosyalar; aynı dosya sistemi, en fazla $SCAN_DEPTH dizin derinliği, $SCAN_TIMEOUT s sınır."
+    echo "  Tarama kapsamı: HOME altında normal dosyalar; aynı dosya sistemi, en fazla $SCAN_DEPTH dizin derinliği, $SCAN_TIMEOUT s ve $SCAN_MAX_FILES dosya sınırı."
     echo "  Boyut eşiği: en az $(human_bytes "$MIN_FILE_BYTES"); daha küçük dosyalar taramaya dahil değil."
     echo "  Dışarıda: gizli yollar, .git, node_modules, __pycache__, .venv/venv ve diğer dosya sistemleri."
     echo "  Tam takip (gizli/korunan yollar ölçülür ama silinmez; dizin toplamları, yaş ve büyüme): --envanter."
@@ -2902,6 +2932,12 @@ dup_prune() {
         echo "  Tarama ${SCAN_TIMEOUT} saniyede tamamlanmadı; bu adım atlandı."
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
         RESULTS+=("Birebir aynı dosyalar|atlandı (tarama süresi aşıldı)")
+        return 0
+    fi
+    if (( rc == 4 )); then
+        echo "  Tarama dosya sınırına ulaştı (SCAN_MAX_FILES=$SCAN_MAX_FILES); eksik sonuçlarla kopyalar işlenmez. Sınırı SCAN_MAX_FILES ile yükseltebilirsiniz."
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("Birebir aynı dosyalar|atlandı (tarama dosya sınırına ulaştı)")
         return 0
     fi
     if (( rc != 0 )); then
@@ -3250,6 +3286,12 @@ report_big_files() {
         echo "  Tarama ${SCAN_TIMEOUT} saniyede tamamlanmadı; liste gösterilmedi."
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
         RESULTS+=("Büyük dosyalar|atlandı (tarama süresi aşıldı)")
+        return 0
+    fi
+    if (( rc == 4 )); then
+        echo "  Tarama dosya sınırına ulaştı (SCAN_MAX_FILES=$SCAN_MAX_FILES); liste gösterilmedi. Sınırı SCAN_MAX_FILES ile yükseltebilirsiniz."
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("Büyük dosyalar|atlandı (tarama dosya sınırına ulaştı)")
         return 0
     fi
     if (( rc != 0 )); then
@@ -3828,8 +3870,8 @@ settings_menu() {
         printf '  Dosya eşiği (MIN_FILE_BYTES): %s — daha küçük dosyalar önerilmez (0 = sınır yok)\n' \
             "$(human_bytes "$MIN_FILE_BYTES")"
         printf '  Büyük dosya listesi (BIG_LIST_LIMIT): %s\n' "$BIG_LIST_LIMIT"
-        printf '  Tarama derinliği (SCAN_DEPTH): %s, süre sınırı (SCAN_TIMEOUT): %s s\n' \
-            "$SCAN_DEPTH" "$SCAN_TIMEOUT"
+        printf '  Tarama derinliği (SCAN_DEPTH): %s, süre sınırı (SCAN_TIMEOUT): %s s, dosya sınırı (SCAN_MAX_FILES): %s\n' \
+            "$SCAN_DEPTH" "$SCAN_TIMEOUT" "$SCAN_MAX_FILES"
         printf '  Envanter eşiği (ENVANTER_MIN_BYTES): %s, liste (ENVANTER_LIMIT): %s, geçmiş görüntü (ENVANTER_HISTORY): %s\n' \
             "$(human_bytes "$ENVANTER_MIN_BYTES")" "$ENVANTER_LIMIT" "$ENVANTER_HISTORY"
         printf '  Envanter büyüme uyarı eşiği (ENVANTER_ALERT_BYTES): %s (0 = kapalı), masaüstü bildirimi (ENVANTER_BILDIRIM): %s\n' \

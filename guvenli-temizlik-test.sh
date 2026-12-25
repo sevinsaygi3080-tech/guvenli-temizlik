@@ -150,6 +150,21 @@ run_real "$OUT2" "" "$TEST_HOME/guvenli-temizlik.sh" || true
 echo "Senaryo 3: --dry-run + stub (tekrar)" >&2
 "$TEST_HOME/guvenli-temizlik.sh" --dry-run >"$OUT3" 2>&1 || true
 
+# Senaryo 4: dosya sınırı (SCAN_MAX_FILES) — stub 3 satır basar, sınır 2:
+# tarama kısmi (rc=4) sayılır ve dup adımı sınır mesajıyla atlanır.
+echo "Senaryo 4: --dry-run + stub + SCAN_MAX_FILES=2" >&2
+OUT4=$(mktemp)
+SCAN_MAX_FILES=2 SCAN_STUB_STATUS=0 \
+    SCAN_STUB_OUTPUT=$(printf '20000000\t1700000000\t%s/a.bin\n20000000\t1700000000\t%s/b.bin\n20000000\t1700000000\t%s/c.bin\n' "$TEST_HOME" "$TEST_HOME" "$TEST_HOME") \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run >"$OUT4" 2>&1 || true
+if ! grep -Fq "dosya sınırına ulaştı (SCAN_MAX_FILES=2)" "$OUT4"; then
+    echo "FAIL: SCAN_MAX_FILES sınırı dup adımında bildirilmedi" >&2
+    cat "$OUT4" >&2
+    exit 1
+fi
+echo "PASS: SCAN_MAX_FILES sınırı taramayı kısmi sayıp adımı atlıyor" >&2
+rm -f "$OUT4"
+
 # Kontrol 0: çıktılar boş olamaz ve beklenen bölümleri içermelidir.
 # Boş çıktı ile boş çıktı birebir aynı olacağı için, bu kontrol olmadan betik
 # hiç çalışmasa bile aşağıdaki eşleşmeler PASS verirdi.

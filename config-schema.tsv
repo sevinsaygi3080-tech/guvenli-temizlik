@@ -23,6 +23,7 @@ DURUM_MAX_BYTES	52428800	0	-	bayt	conf,env,man,dogrula,ayarlar,readme,go	DURUM_M
 DURUM_MAX_AGE_DAYS	90	0	3650	gün	conf,env,man,dogrula,ayarlar,readme,go	DURUM_MAX_AGE_DAYS	evet	Tarihsel durum kayitlari (arsiv, docker imaj kaydi, islem gunlugu, plan artigi) icin yas siniri gun (0=sinirsiz).
 SCAN_DEPTH	5	0	64	seviye	conf,env,man,dogrula,ayarlar,readme	SCAN_DEPTH	hayir	Buyuk-dosya taramasinin azami dizin derinligi.
 SCAN_TIMEOUT	60	1	86400	sn	conf,env,man,dogrula,ayarlar,readme	SCAN_TIMEOUT	hayir	Tarama komutlarinin zaman asimi (saniye).
+SCAN_MAX_FILES	200000	1	100000000	adet	conf,env,man,dogrula,ayarlar,readme	SCAN_MAX_FILES	hayir	Tarama cikti dosya siniri; asilirsa tarama kismi sayilir (dup/big eksik sonuc islemez).
 ENVANTER_MIN_BYTES	1048576	-	-	bayt	conf,env,man,dogrula,ayarlar,readme	ENVANTER_MIN_BYTES	hayir	Envanterde raporlanacak dosya alt siniri (bayt).
 ENVANTER_LIMIT	20	1	10000	adet	conf,env,man,dogrula,ayarlar,readme	ENVANTER_LIMIT	hayir	Envanter raporunda gosterilecek en fazla dosya sayisi.
 ENVANTER_HISTORY	30	0	365	adet	conf,env,man,dogrula,ayarlar,readme	ENVANTER_HISTORY	hayir	Tutulan envanter arsiv goruntusu sayisi.

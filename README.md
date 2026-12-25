@@ -204,7 +204,7 @@ okunabilir. `--apply` bu alanları silme kararına katmaz.
 `--ayarlar` temizlik yapmaz; bir uçbirimde ayar ekranını açar ve şunları gösterir:
 
 - yapılandırma dosyasının yolu ve etkin değerler (`MIN_FILE_BYTES`,
-  `BIG_LIST_LIMIT`, `SCAN_DEPTH`, `SCAN_TIMEOUT`, `LOG_MAX_BYTES`),
+  `BIG_LIST_LIMIT`, `SCAN_DEPTH`, `SCAN_TIMEOUT`, `SCAN_MAX_FILES`, `LOG_MAX_BYTES`),
 - son 30 günde her adımda verdiğin `evet`/`hayır` yanıtları,
 - kalıcı olarak atlanan adımlar (`ATLA`).
 
@@ -489,7 +489,10 @@ gelir (`Nice=10`, `CPUQuota=50%`, `MemoryMax`, taramalarda
 - `LOG_MAX_BYTES` — günlük döndürme eşiği (varsayılan 1048576). Karar geçmişi gibi büyüyen durum kayıtları da bu üst sınırı aşınca budanır.
 - `DURUM_MAX_BYTES` — aracın kalıcı kayıtlarının toplam üst sınırı, bayt (varsayılan 52428800; 0 = kapalı). Çöp kutusu içeriği hariçtir; güncel envanter/keşif görüntüleri ve bekleyen plan korunur, tarihsel arşivler/Docker imaj kayıtları/karar geçmişi/işlem günlükleri (plan artıkları) yaş+boyut bütçesiyle atomik budanır. `--dogrula` bütçe satırının altında **durum tüketimi dökümü** (en büyük 5 durum dosyası, çöp hariç) basar; "neyi budarsam yer açılır" sorusunun ilk bakışıdır.
 - `DURUM_MAX_AGE_DAYS` — tarihsel durum kayıtlarının yaş sınırı, gün (varsayılan 90; 0 = kapalı, 0–3650).
-- `SCAN_TIMEOUT`, `SCAN_DEPTH` — tarama sınırları.
+- `SCAN_TIMEOUT`, `SCAN_DEPTH`, `SCAN_MAX_FILES` — tarama sınırları (süre,
+  derinlik ve en çok işlenecek dosya sayısı; varsayılan 200000). Dosya
+  sınırına ulaşılan tarama kısmi sayılır ve `dup`/`big` eksik sonuçlarla
+  çalışmaz.
 - `TRASH_DIR` — `--cop-kutusu` verilmediğinde kullanılan varsayılan çöp kutusu
   kökü (varsayılan `$XDG_STATE_HOME/guvenli-temizlik/cop-kutusu`). Mutlak yol
   olmalı; göreli değer açık hatayla reddedilir.
@@ -522,7 +525,8 @@ gelir (`Nice=10`, `CPUQuota=50%`, `MemoryMax`, taramalarda
 Ayarlar çalışma başlamadan doğrulanır: tam sayı olmayan ya da aralık dışı bir
 değer (ör. `MIN_FILE_BYTES=abc`, `BIG_LIST_LIMIT=0`) açık hata verip betiği
 durdurur. `MIN_FILE_BYTES` ve `LOG_MAX_BYTES` negatif olamaz (en çok 15 hane);
-`BIG_LIST_LIMIT` 1–100000, `SCAN_DEPTH` 0–64, `SCAN_TIMEOUT` 1–86400.
+`BIG_LIST_LIMIT` 1–100000, `SCAN_DEPTH` 0–64, `SCAN_TIMEOUT` 1–86400,
+`SCAN_MAX_FILES` 1–100000000.
 
 ## Günlük
 
@@ -534,7 +538,7 @@ döndürülür. Seçenekler de günlüğe yazılır.
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
 anahtar=değer satırları (MIN_FILE_BYTES, BIG_LIST_LIMIT, LOG_MAX_BYTES, DURUM_MAX_BYTES, DURUM_MAX_AGE_DAYS,
-SCAN_DEPTH, SCAN_TIMEOUT, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM, ENVANTER_ARTIMLI, KESIF_ALERT_BYTES, KESIF_ALERT_PCT, KESIF_EXTRA_MIN_BYTES, KESIF_EXTRA_LIMIT, KESIF_EXTRA_TIMEOUT, KESIF_SPOT_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, TRASH_MAX_BYTES, TRASH_MAX_SESSIONS, KORUNAN,
+SCAN_DEPTH, SCAN_TIMEOUT, SCAN_MAX_FILES, ENVANTER_MIN_BYTES, ENVANTER_LIMIT, ENVANTER_HISTORY, ENVANTER_ALERT_BYTES, ENVANTER_BILDIRIM, ENVANTER_ARTIMLI, KESIF_ALERT_BYTES, KESIF_ALERT_PCT, KESIF_EXTRA_MIN_BYTES, KESIF_EXTRA_LIMIT, KESIF_EXTRA_TIMEOUT, KESIF_SPOT_TIMEOUT, ATLA, TRASH_DIR, TRASH_RETENTION_DAYS, TRASH_MAX_BYTES, TRASH_MAX_SESSIONS, KORUNAN,
 HARIC/EXCLUDE, DUP_HASH, DOCKER_KORU_IMAJLAR). Öncelik: CLI > ortam değişkeni > yapılandırma > varsayılan.
 Anahtarların varsayılanları, aralıkları, birimleri ve hangi yüzeylerde
 (man, `--dogrula`, `--ayarlar`, README, arayüz) göründükleri
