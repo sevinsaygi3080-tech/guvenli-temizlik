@@ -169,3 +169,46 @@ func TestReadPlanSignalsAlignedWithPaths(t *testing.T) {
 		t.Errorf("big sinyalinde indirme sınıfı yok: %+v", info.Steps)
 	}
 }
+
+// Betiğin yazdığı plan satırlarındaki kuyruk (alan 12-13: sinyal/öneri)
+// okunurken hesaplanan değerlerin yerine geçer; kuyruksuz satırlar
+// eskisi gibi hesaplanır. Böylece plan dosyası tek doğruluk kaynağı olur.
+func TestReadPlanPrefersPlanSignals(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("HOME", base)
+	keep := filepath.Join(base, "a.bin")
+	copy1 := filepath.Join(base, "b.bin")
+	big := filepath.Join(base, "buyuk.bin")
+	for _, p := range []string{keep, copy1, big} {
+		writeSignalFile(t, p, 0)
+	}
+	planSig := "ev · yaş 7g · 2 kopya"
+	planRec := "plandan gelen öneri"
+	content := "# guvenli-temizlik plan v1\n" +
+		planLine("dup", keep, copy1, 10) + "\t" + planSig + "\t" + planRec + "\n" +
+		planLine("big", "-", big, 20) + "\n"
+	planPath := filepath.Join(base, "plan.tsv")
+	if err := os.WriteFile(planPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := readPlan(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Steps) != 2 {
+		t.Fatalf("adım sayısı yanlış: %+v", info.Steps)
+	}
+	dup := info.Steps[0]
+	if dup.ID != "dup" || len(dup.Signals) != 1 || dup.Signals[0] != planSig {
+		t.Fatalf("dup sinyali plandan gelmeli: %+v", dup)
+	}
+	if len(dup.Recs) != 1 || dup.Recs[0] != planRec {
+		t.Fatalf("dup önerisi plandan gelmeli: %+v", dup)
+	}
+	// Kuyruksuz big satırı hesaplanan sinyale düşer (ev sınıfı).
+	bigStep := info.Steps[1]
+	if bigStep.ID != "big" || len(bigStep.Signals) != 1 ||
+		!strings.Contains(bigStep.Signals[0], "ev") {
+		t.Fatalf("big sinyali hesaplanmalı: %+v", bigStep)
+	}
+}

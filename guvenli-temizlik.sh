@@ -2635,6 +2635,10 @@ require_safe_delete_runtime() {
 #   created<TAB><zaman>
 #   dup<TAB><tutulacak><TAB><yol><TAB><dosya özeti>
 #   big<TAB>-<TAB><yol><TAB><dosya özeti>
+# Betiğin yazdığı satırlarda özetten sonra isteğe bağlı iki alan daha olur:
+#   <TAB><sinyaller><TAB><öneri>   (candidate_signals/candidate_recommendation)
+# Eski planlarda (11 alan) bu kuyruk yoktur; okuyucular yokluğunu da kabul
+# eder. Kuyruk silme kararını etkilemez, yalnızca inceleme bağlamıdır.
 # Dosya özeti güvenli silme yardımcısının "snapshot" çıktısıdır: HOME aygıt/inode,
 # boyut, aygıt/inode, mtime, ctime ve bağlantı sayısı. --apply bu özetle "hâlâ
 # değişmemiş mi?" kontrolünü yapar; eskimiş ya da elle düzenlenmiş satırlar
@@ -2715,14 +2719,22 @@ plan_diff_write() {
 }
 
 plan_add() {
-    local step=$1 keeper=$2 path=$3 snapshot=$4
+    local step=$1 keeper=$2 path=$3 snapshot=$4 sig=${5:-} rec=${6:-}
     local -a fields=()
     IFS=$'\t' read -r -a fields <<<"$snapshot"
     if (( ${#fields[@]} != 8 )); then
         echo "Dosya özeti beklenen biçimde değil, plana yazılmadı: $path" >&2
         return 1
     fi
-    printf '%s\t%s\t%s\t%s\n' "$step" "$keeper" "$path" "$snapshot" >>"$PLAN_FILE" || return 1
+    if [[ -n $sig || -n $rec ]]; then
+        # Sinyal/öneri kuyruğu: sekme/satır sonu içeremez (sabit sözlükten
+        # üretilir ama yine de satır biçimini bozmamak için temizlenir).
+        sig=${sig//$'\t'/ }; sig=${sig//$'\n'/ }
+        rec=${rec//$'\t'/ }; rec=${rec//$'\n'/ }
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$step" "$keeper" "$path" "$snapshot" "$sig" "$rec" >>"$PLAN_FILE" || return 1
+    else
+        printf '%s\t%s\t%s\t%s\n' "$step" "$keeper" "$path" "$snapshot" >>"$PLAN_FILE" || return 1
+    fi
     PLAN_COUNT=$((PLAN_COUNT + 1))
 }
 
@@ -2971,8 +2983,8 @@ dup_prune() {
         all_snapshots=("" "${rest_snapshots[@]}")
 
         # Aynı klasörde ≥2 kopya → "aynı klasör" sinyali.
-        local -A _klasor_say=()
-        local _kl _kl_dir _ayni _sig
+        local -A _klasor_say=() _dup_sig=() _dup_rec=()
+        local _kl _kl_dir _ayni _sig _rec
         for _kl in "${all_list[@]}"; do
             _kl_dir=${_kl%/*}
             _klasor_say["$_kl_dir"]=$(( ${_klasor_say["$_kl_dir"]:-0} + 1 ))
@@ -2985,12 +2997,15 @@ dup_prune() {
             _ayni=0
             (( ${_klasor_say["$_kl_dir"]:-0} >= 2 )) && _ayni=1
             _sig=$(candidate_signals "${all_list[i]}" "${#all_list[@]}" "kopya" "$_ayni")
+            _rec=$(candidate_recommendation "$_sig")
+            _dup_sig["${all_list[i]}"]=$_sig
+            _dup_rec["${all_list[i]}"]=$_rec
             if (( i == 0 )); then
                 printf '  %2d) %s (en eski) (sinyaller: %s)\n' "$((i + 1))" "${all_list[i]}" "$_sig"
             else
                 printf '  %2d) %s (sinyaller: %s)\n' "$((i + 1))" "${all_list[i]}" "$_sig"
             fi
-            printf '      Öneri: %s\n' "$(candidate_recommendation "$_sig")"
+            printf '      Öneri: %s\n' "$_rec"
         done
 
         if [[ $DRY_RUN -eq 1 ]]; then
@@ -3003,7 +3018,7 @@ dup_prune() {
             PLAN_DUP_PATHS["$keep"]=1
             for i in "${!rest_list[@]}"; do
                 PLAN_DUP_PATHS["${rest_list[i]}"]=1
-                if ! plan_add dup "$keep" "${rest_list[i]}" "${rest_snapshots[i]}"; then
+                if ! plan_add dup "$keep" "${rest_list[i]}" "${rest_snapshots[i]}" "${_dup_sig[${rest_list[i]}]:-}" "${_dup_rec[${rest_list[i]}]:-}"; then
                     echo "Plan dosyasına yazılamadı: $PLAN_FILE" >&2
                     exit 1
                 fi
@@ -3283,7 +3298,7 @@ report_big_files() {
         _boyut_say["${sizes[i]}"]=$(( ${_boyut_say["${sizes[i]}"]:-0} + 1 ))
     done
     # Aynı boyutta birden fazla aday varsa aynı klasör kontrolü (aynı klasör sinyali).
-    local -A _boyut_klasor=()
+    local -A _boyut_klasor=() _big_sig_by_path=() _big_rec_by_path=()
     for i in "${!paths[@]}"; do
         _boyut_klasor["${paths[i]%/*}|${sizes[i]}"]=$(( ${_boyut_klasor["${paths[i]%/*}|${sizes[i]}"]:-0} + 1 ))
     done
@@ -3293,11 +3308,14 @@ report_big_files() {
         if (( ${_boyut_klasor["${paths[i]%/*}|${sizes[i]}"]:-0} >= 2 )); then
             _ayni_big=1
         fi
-        local _big_sig
+        local _big_sig _big_rec
         _big_sig=$(candidate_signals "${paths[i]}" "${_boyut_say["${sizes[i]}"]}" "aynı boyutta aday" "$_ayni_big")
+        _big_rec=$(candidate_recommendation "$_big_sig")
+        _big_sig_by_path["${paths[i]}"]=$_big_sig
+        _big_rec_by_path["${paths[i]}"]=$_big_rec
         printf '  %2d) %10s  [%s] %s (sinyaller: %s)\n' "$((i + 1))" "$(human_bytes "${sizes[i]}")" "$(category_label "$(file_category "${paths[i]}")")" "${paths[i]}" \
             "$_big_sig"
-        printf '      Öneri: %s\n' "$(candidate_recommendation "$_big_sig")"
+        printf '      Öneri: %s\n' "$_big_rec"
     done
 
     # Plan modu: listedeki adaylar plana yazılır. dup adımında ele alınan yollar
@@ -3308,7 +3326,7 @@ report_big_files() {
                 printf '  Kopya adımında ele alındığı için plana yazılmadı: %s\n' "${paths[i]}"
                 continue
             fi
-            if ! plan_add big - "${paths[i]}" "${snapshots[i]}"; then
+            if ! plan_add big - "${paths[i]}" "${snapshots[i]}" "${_big_sig_by_path[${paths[i]}]:-}" "${_big_rec_by_path[${paths[i]}]:-}"; then
                 echo "Plan dosyasına yazılamadı: $PLAN_FILE" >&2
                 exit 1
             fi
@@ -4713,7 +4731,7 @@ apply_plan() {
     printf '  İşlem günlüğü: %s\n' "$islem_gunlugu"
     echo "  Yalnızca plandaki yollar işlenir; her yol silinmeden hemen önce yeniden doğrulanır."
 
-    local line step keeper path snapshot current keeper_arg f
+    local line step keeper path snapshot current keeper_arg f _f1 _f2 _f3 _f4 _f5 _f6 _f7 _f8 _sig _rec
     local -a fields=() deleted_paths=()
     local planned=0 deleted=0 skipped=0 stale=0 failed=0 deleted_bytes=0 invalid
     while IFS= read -r line; do
@@ -4721,9 +4739,12 @@ apply_plan() {
             "" | "#"*) continue ;;
             "home"$'\t'* | "created"$'\t'*) continue ;;
         esac
-        # Satır: <adım> <tutulacak> <yol> <8 alanlı dosya özeti>. Son alan,
-        # aradaki sekmelerle birlikte tek parça olarak okunur.
-        IFS=$'\t' read -r step keeper path snapshot <<<"$line"
+        # Satır: <adım> <tutulacak> <yol> <8 alanlı dosya özeti> [<sinyaller>
+        # <öneri>]. Özet alanları tek tek okunur; kuyruktaki sinyal/öneri
+        # (yeni planlar) silme kararına girmez, yalnızca eski 11 alanlı
+        # satırlarla da karşılaştırma aynı 8 alanlı görüntüyle yapılır.
+        IFS=$'\t' read -r step keeper path _f1 _f2 _f3 _f4 _f5 _f6 _f7 _f8 _sig _rec <<<"$line"
+        snapshot=$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$_f1" "$_f2" "$_f3" "$_f4" "$_f5" "$_f6" "$_f7" "$_f8")
         IFS=$'\t' read -r -a fields <<<"$snapshot"
         invalid=0
         if (( ${#fields[@]} != 8 )); then
