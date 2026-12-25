@@ -198,7 +198,14 @@ jobs:
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: arm64 RPM kur/kaldır turu (Fedora 42 emülasyon, hazır arayüz)
         run: |
-          docker run --platform linux/arm64 --rm -v "$PWD":/work -v /tmp:/tmp -w /work registry.fedoraproject.org/fedora:42@sha256:e78cd1a688cd079c23864f289a89a49a3f4ad66d817864e325e1d058310ee95c bash -lc '
+          # Aynı liste digest'i amd64 adımında yerel etiketi kapladığından,
+          # overlay2 docker arm64 çekişinde "cannot overwrite digest" (125)
+          # veriyor. Liste digest'i sabit kalmak üzere arm64 manifest
+          # digest'i çözülüp koşu o referansla yapılır (iki depoda da güvenli).
+          FEDORA_IMG="registry.fedoraproject.org/fedora:42@sha256:e78cd1a688cd079c23864f289a89a49a3f4ad66d817864e325e1d058310ee95c"
+          ARM_DIGEST=$(docker manifest inspect "$FEDORA_IMG" | python3 -c 'import json,sys; d=json.load(sys.stdin); ms=[m for m in d.get("manifests",[]) if (m.get("platform") or {}).get("architecture")=="arm64" and (m.get("platform") or {}).get("os")=="linux"]; assert len(ms)==1, f"arm64 manifest bulunamadı: {len(ms)}"; print(ms[0]["digest"])')
+          echo "arm64 Fedora manifest: $ARM_DIGEST"
+          docker run --platform linux/arm64 --rm -v "$PWD":/work -v /tmp:/tmp -w /work "registry.fedoraproject.org/fedora@${ARM_DIGEST}" bash -lc '
             set -euo pipefail
             dnf install -y -q rpm-build golang nodejs npm gcc glibc-devel pkgconf-pkg-config webkit2gtk4.1-devel gtk3-devel libsoup3-devel systemd-rpm-macros desktop-file-utils file xorg-x11-server-Xvfb util-linux python3 tar gzip
             GT_RPM_UI_BIN=/work/bin-arm64/guvenli-temizlik-ui-arm64 scripts/build-rpm.sh 0.0.0 /tmp/guvenli-temizlik-0.0.0-1.fc42.aarch64.rpm
