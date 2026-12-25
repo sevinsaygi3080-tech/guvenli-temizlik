@@ -2545,12 +2545,18 @@ require_text "$PLAN_A" "# ozet"$'\tkosu=0\tsatir=0' || exit 1
 if ! awk -F'\t' '
     $1 == "dup" || $1 == "big" {
         entries++
-        if (NF != 11) bad = 1
+        if (NF != 13) bad = 1
         for (i = 4; i <= 11; i++) if ($i !~ /^[0-9]+$/) bad = 1
+        if ($12 == "" || $13 == "") bad = 1
     }
     END { exit (bad || entries == 0) ? 1 : 0 }
 ' "$PLAN_A"; then
-    echo "FAIL: plan satırları 11 alanlı ve 8 sayısal dosya özeti içermiyor" >&2
+    echo "FAIL: plan satırları 8 sayısal özet + sinyal/öneri kuyruğu içermiyor" >&2
+    cat "$PLAN_A" >&2
+    exit 1
+fi
+if ! awk -F'\t' '$1 == "dup" { if ($12 !~ /kopya/) bad = 1 } END { exit bad }' "$PLAN_A"; then
+    echo "FAIL: dup satırının sinyal kuyruğunda kopya bilgisi yok" >&2
     cat "$PLAN_A" >&2
     exit 1
 fi
@@ -2671,6 +2677,45 @@ if [[ ! -f $KEEPER_B || -e $DUP_B ]]; then
     exit 1
 fi
 echo "PASS: --apply kopyayı siliyor, plandaki tutulan dosyayı koruyor" >&2
+
+# Eski biçim plan (11 alan, sinyal kuyruğu yok) da uygulanabilmeli:
+# kuyruk 12-13. alanlarda, yokluğu silme kararını etkilemez.
+rm -rf "$PLAN_HOME/proje"
+mkdir -p "$PLAN_HOME/proje"
+head -c 4096 /dev/zero | tr '\0' 'd' > "$PLAN_HOME/proje/tut2.bin"
+cp "$PLAN_HOME/proje/tut2.bin" "$PLAN_HOME/proje/kopya2.bin"
+if ! plan_run "$TEST_HOME/plan-old-gen.out" --plan "$PLAN_B" --sadece dup; then
+    echo "FAIL: eski biçim testi için --plan çalışmadı" >&2
+    cat "$TEST_HOME/plan-old-gen.out" >&2
+    exit 1
+fi
+PLAN_OLD="$TEST_HOME/plan-old.txt"
+awk -F'\t' 'BEGIN { OFS = "\t" } NF > 11 { NF = 11 } { print }' "$PLAN_B" > "$PLAN_OLD"
+if awk -F'\t' '$1 == "dup" && NF != 11 { bad = 1 } END { exit bad }' "$PLAN_OLD"; then
+    :
+else
+    echo "FAIL: eski biçim plan hazırlanırken alanlar kırpılamadı" >&2
+    cat "$PLAN_OLD" >&2
+    exit 1
+fi
+if ! plan_run "$TEST_HOME/plan-old-apply.out" --apply "$PLAN_OLD"; then
+    echo "FAIL: --apply eski biçim (11 alanlı) planı uygulamadı" >&2
+    cat "$TEST_HOME/plan-old-apply.out" >&2
+    exit 1
+fi
+KEEPER_OLD=$(awk -F'\t' '$1 == "dup" { print $2 }' "$PLAN_OLD")
+DUP_OLD=$(awk -F'\t' '$1 == "dup" { print $3 }' "$PLAN_OLD")
+if [[ -z $KEEPER_OLD || -z $DUP_OLD || $KEEPER_OLD == "$DUP_OLD" ]] \
+    || [[ ! -f $KEEPER_OLD || -e $DUP_OLD ]]; then
+    echo "FAIL: --apply eski biçim planda kopyayı silip tutulanı korumadı" >&2
+    echo "--- plan-old-apply.out ---" >&2
+    cat "$TEST_HOME/plan-old-apply.out" >&2
+    echo "--- plan-old.txt ---" >&2
+    cat "$PLAN_OLD" >&2
+    ls -la "$PLAN_HOME/proje" >&2
+    exit 1
+fi
+echo "PASS: --apply eski biçim (kuyruksuz) planı da uyguluyor" >&2
 
 # Plan/uygula argüman ve plan dosyası kapıları.
 plan_expect_fail() {

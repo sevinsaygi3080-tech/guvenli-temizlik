@@ -1706,6 +1706,11 @@ func readPlan(path string) (PlanInfo, error) {
 	at := make(map[string]int)
 	dupKeepers := make(map[string]int)
 	var listedKeepers [][]string
+	// Plan satırındaki isteğe bağlı sinyal/öneri kuyruğu (alan 12-13);
+	// betiğin yazdığı planlarda doludur, eski planlarda boş kalır ve
+	// sinyaller aşağıda hesaplanan değerlerle doldurulur.
+	var listedSignals [][]string
+	var listedRecs [][]string
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -1802,11 +1807,22 @@ func readPlan(path string) (PlanInfo, error) {
 			at[step] = i
 			info.Steps = append(info.Steps, PlanPart{ID: step})
 			listedKeepers = append(listedKeepers, nil)
+			listedSignals = append(listedSignals, nil)
+			listedRecs = append(listedRecs, nil)
 		}
 		if len(info.Steps[i].Paths) < planPathLimit {
 			info.Steps[i].Paths = append(info.Steps[i].Paths, fields[2])
 			info.Steps[i].Sizes = append(info.Steps[i].Sizes, size)
 			listedKeepers[i] = append(listedKeepers[i], fields[1])
+			sig, rec := "", ""
+			if len(fields) > 11 {
+				sig = fields[11]
+			}
+			if len(fields) > 12 {
+				rec = fields[12]
+			}
+			listedSignals[i] = append(listedSignals[i], sig)
+			listedRecs[i] = append(listedRecs[i], rec)
 		}
 		info.Steps[i].Count++
 		info.Steps[i].Bytes += size
@@ -1905,9 +1921,25 @@ func readPlan(path string) (PlanInfo, error) {
 			if copies < 1 {
 				copies = 1
 			}
-			sig := candidateSignals(pth, copies, label, sameDir)
+			// Plan kuyruğundaki sinyal/öneri (betiğin yazdığı) varsa
+			// öncelikli; yoksa (eski plan / UI yazısı) burada hesaplanır.
+			// Parite testi iki yolun birebir aynı çıktıyı verdiğini sabitler.
+			sig := ""
+			if j < len(listedSignals[i]) {
+				sig = listedSignals[i][j]
+			}
+			if sig == "" {
+				sig = candidateSignals(pth, copies, label, sameDir)
+			}
+			rec := ""
+			if j < len(listedRecs[i]) {
+				rec = listedRecs[i][j]
+			}
+			if rec == "" {
+				rec = candidateRecommendation(sig)
+			}
 			step.Signals = append(step.Signals, sig)
-			step.Recs = append(step.Recs, candidateRecommendation(sig))
+			step.Recs = append(step.Recs, rec)
 		}
 	}
 	jp := path + ".islem.tsv"
