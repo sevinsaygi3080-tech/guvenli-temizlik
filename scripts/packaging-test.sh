@@ -35,41 +35,37 @@ done
 if grep -q 'releases/download/continuous' "$APPIMAGE"; then
     fail "AppImage araçları continuous kanaldan çekilmemeli (sabit sürüm + SHA-256)"
 fi
-# ISA denetimi: runner ortamında /bin/true ve hatta -march=x86-64 ile derlenmiş
-# ikililer v3 notu taşıyabildiği için kabul/red yalnızca notların kendisine bakılarak
-# doğrulanır; ortam notu yüksekse kabul testi atlanır, v3 reddi asıl zorunlu test.
-if command -v gcc >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
+# ISA denetimi (deterministik): ortam gcc'sine değil, bayt-bayt kontrollü
+# fixture'lara bakar (scripts/make-isa-fixtures.py). Runner'da
+# -march=x86-64 ile derlenen ikili bile v3 notu taşıyabildiği için eski
+# derleyici tabanlı test ortamdan ortama SKIP/kabul salınıyordu; elle
+# üretilmiş notlar her python3+readelf ikilisinde aynı sonucu verir.
+if command -v python3 >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
     isa_tmp=$(mktemp -d)
-    printf 'int main(void){return 0;}\n' > "$isa_tmp/t.c"
-    if gcc -march=x86-64 -mtune=generic -o "$isa_tmp/base" "$isa_tmp/t.c" 2>/dev/null; then
-        base_notes=$(readelf --notes "$isa_tmp/base" 2>/dev/null || true)
-        if printf '%s\n' "$base_notes" | grep -qE 'x86-64-v[234]'; then
-            echo "SKIP: ISA baseline kabul (ortam derlemesi v3 notu üretti)"
-        elif bash scripts/check-isa-level.sh "$isa_tmp/base" baseline >/dev/null 2>&1; then
-            echo "PASS: ISA baseline kabul"
+    trap 'rm -rf "$isa_tmp"' EXIT
+    python3 scripts/make-isa-fixtures.py "$isa_tmp" \
+        || fail "ISA fixture'ları üretilemedi"
+    isa_gate() { # <fixture> <sınır> <accept|reject>
+        if bash scripts/check-isa-level.sh "$isa_tmp/$1" "$2" >/dev/null 2>&1; then
+            [[ $3 == accept ]] || fail "check-isa-level.sh $1@$2 kabul etti, reddetmeliydi"
         else
-            base_one=$(printf '%s' "$base_notes" | tr '\n' '|' | cut -c1-400)
-            rm -rf "$isa_tmp"
-            fail "check-isa-level.sh baseline ikiliyi reddetti: ${base_one}"
+            [[ $3 == reject ]] || fail "check-isa-level.sh $1@$2 reddetti, kabul etmeliydi"
         fi
-    fi
-    isa_notes=""
-    if gcc -Wl,-z,x86-64-v3 -o "$isa_tmp/v3" "$isa_tmp/t.c" 2>/dev/null; then
-        isa_notes=$(readelf --notes "$isa_tmp/v3" 2>/dev/null || true)
-    fi
-    if [[ -n $isa_notes ]] && printf '%s\n' "$isa_notes" | grep -q 'x86-64-v3'; then
-        if bash scripts/check-isa-level.sh "$isa_tmp/v3" baseline >/dev/null 2>&1; then
-            v3_one=$(printf '%s' "$isa_notes" | tr '\n' '|' | cut -c1-400)
-            rm -rf "$isa_tmp"
-            fail "check-isa-level.sh v3 ikiliyi reddetmedi: ${v3_one}"
-        fi
-        echo "PASS: ISA v3 reddi"
-    else
-        echo "SKIP: ISA v3 reddi (v3 notu üretilemedi)"
-    fi
+    }
+    isa_gate baseline baseline accept
+    isa_gate v2 baseline reject
+    isa_gate v2 v2 accept
+    isa_gate v3 baseline reject
+    isa_gate v3 v2 reject
+    isa_gate v3 v3 accept
+    isa_gate v4 v3 reject
+    isa_gate nonote baseline accept
+    isa_gate aarch64 baseline accept
+    echo "PASS: ISA fixture matrisi (kabul/red)"
+    trap - EXIT
     rm -rf "$isa_tmp"
 else
-    echo "SKIP: ISA denetimi için gcc/readelf yok"
+    echo "SKIP: ISA denetimi için python3/readelf yok"
 fi
 echo "PASS: AppImage sabitleri ve ISA denetimi"
 
