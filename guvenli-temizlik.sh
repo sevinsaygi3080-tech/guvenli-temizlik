@@ -352,12 +352,17 @@ candidate_signals() {
                 ;;
         esac
     fi
-    case $_rel in
-        */.cache/pip/* | */.npm/_cacache/* | */.cargo/registry/* | \
-        */go/pkg/mod/* | */.gradle/caches/* | */.m2/repository/* | \
-        */.local/share/pnpm/store/*)
-            paket=1 ;;
-    esac
+    # Paket izi yalnızca ev dizinine göreceli aranır (Go tarafındaki
+    # candidateSignals ile aynı kural): ev dışı mutlak yollardaki
+    # ".cache/pip" gibi kırılımlar yanlışlıkla paket izi üretmesin.
+    if [[ $yol == "$HOME"/* ]]; then
+        case $_rel in
+            */.cache/pip/* | */.npm/_cacache/* | */.cargo/registry/* | \
+            */go/pkg/mod/* | */.gradle/caches/* | */.m2/repository/* | \
+            */.local/share/pnpm/store/*)
+                paket=1 ;;
+        esac
+    fi
     sinyaller+=$sinif
     # İndirme/yükleme sınıfları kullanıcının yüklediği, sistemle doğrudan
     # ilgisi olmayan içerik olabilir — ayrı etiket.
@@ -398,6 +403,11 @@ candidate_signals() {
 # Nötr bağlamdır; silme emri değildir.
 candidate_recommendation() {
     local sinyaller=$1
+    # Boş sinyal için öneri üretme (Go tarafındaki candidateRecommendation
+    # ile aynı güvenlik duvarı).
+    if [[ -z $sinyaller ]]; then
+        return
+    fi
     # Sınıf belirteci başta: "sistem" / "sistem · …"
     if [[ $sinyaller == "sistem" || $sinyaller == sistem\ ·* ]]; then
         printf '%s' "sistem yolu — temizleme önerilmez"
