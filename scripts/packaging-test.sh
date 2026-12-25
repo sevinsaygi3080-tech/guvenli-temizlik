@@ -19,7 +19,7 @@ has() { grep -Fq -- "$2" "$1" || fail "$1 içinde bulunamadı: $2"; }
 # --- Sözdizimi ---------------------------------------------------------------
 section "syntax"
 bash -n scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh
-bash -n scripts/build-appimage.sh scripts/check-isa-level.sh scripts/verify-release.sh scripts/check-appimage-tools.sh
+bash -n scripts/build-appimage.sh scripts/check-isa-level.sh scripts/verify-release.sh scripts/check-appimage-tools.sh scripts/surum-artir.sh
 bash -n packaging/aur/PKGBUILD
 [[ -x packaging/ppa/debian/rules ]] || fail "packaging/ppa/debian/rules çalıştırılabilir değil"
 
@@ -214,5 +214,49 @@ echo "PASS: lisans senkronu (LICENSE + paket tanımları AGPL-3.0-or-later)"
 grep -Fq "sbom.spdx.json" .github/workflows/release.yml || fail "release.yml SBOM adımı yok"
 grep -Fq "scripts/sbom.py" .github/workflows/release.yml || fail "release.yml sbom.py çalıştırmıyor"
 echo "PASS: Release SBOM adımı (üretim + özet + varlık)"
+
+# --- Sürüm artırma betiği (surum-artir.sh) -----------------------------------
+# surum-artir.sh doğrulama için bu betiği yeniden koşar; iç koşuda bölüm
+# atlanır (GT_SURUM_ARTIR_TEST_CHILD=1), yoksa özyineleme olur.
+section "surum-artir"
+if [[ ${GT_SURUM_ARTIR_TEST_CHILD:-0} == 1 ]]; then
+    echo "SKIP: sürüm artırma bölümü (iç doğrulama koşusu)"
+else
+export GT_SURUM_ARTIR_TEST_CHILD=1
+_bump_tmp=$(mktemp -d)
+( cd "$root" && tar --exclude=.git -cf - . ) | ( cd "$_bump_tmp" && tar -xf - ) \
+    || fail "sürüm testi için ağaç kopyalanamadı"
+_bump_ver=$(sed -n 's/^SCRIPT_VERSION="\([^"]*\)".*/\1/p' "$root/guvenli-temizlik.sh" | head -n 1)
+IFS=. read -r _bv1 _bv2 _bv3 <<<"$_bump_ver"
+_bump_next="$_bv1.$_bv2.$((_bv3 + 1))"
+# Kuru koşu hiçbir dosyayı değiştirmemeli.
+bash "$_bump_tmp/scripts/surum-artir.sh" patch --dry-run >/dev/null \
+    || fail "surum-artir.sh --dry-run çalışmadı"
+grep -Fq "SCRIPT_VERSION=\"$_bump_ver\"" "$_bump_tmp/guvenli-temizlik.sh" \
+    || fail "surum-artir.sh --dry-run dosyayı değiştirdi"
+# Aynı/eski sürüm reddedilmeli.
+if bash "$_bump_tmp/scripts/surum-artir.sh" "$_bump_ver" >/dev/null 2>&1; then
+    fail "surum-artir.sh aynı sürümü kabul etti"
+fi
+# Gerçek artırma: dört site senkronlanır, changelog başına madde eklenir.
+bash "$_bump_tmp/scripts/surum-artir.sh" patch --not "Deneme maddesi" >/dev/null \
+    || fail "surum-artir.sh patch çalışmadı"
+grep -Fq "SCRIPT_VERSION=\"$_bump_next\"" "$_bump_tmp/guvenli-temizlik.sh" \
+    || fail "surum-artir.sh SCRIPT_VERSION güncellemedi"
+grep -Fxq "pkgver=$_bump_next" "$_bump_tmp/packaging/aur/PKGBUILD" \
+    || fail "surum-artir.sh PKGBUILD pkgver güncellemedi"
+grep -Fxq "pkgrel=1" "$_bump_tmp/packaging/aur/PKGBUILD" \
+    || fail "surum-artir.sh PKGBUILD pkgrel sıfırlamadı"
+_spec_head=$(sed -n 's/^\* .* - \([0-9][0-9.]*\)-1$/\1/p' "$_bump_tmp/packaging/fedora/guvenli-temizlik.spec" | head -n 1)
+[[ $_spec_head == "$_bump_next" ]] \
+    || fail "surum-artir.sh spec changelog başını güncellemedi ($_spec_head)"
+grep -Fq -- "- Deneme maddesi" "$_bump_tmp/packaging/fedora/guvenli-temizlik.spec" \
+    || fail "surum-artir.sh spec changelog maddesi yazmadı"
+if grep -E 'scripts/(build-rpm|build-ppa-source)\.sh [0-9]+\.[0-9]+\.[0-9]+' "$_bump_tmp/packaging/README.md" | grep -qv "$_bump_next"; then
+    fail "surum-artir.sh packaging/README örnek sürümlerini güncellemedi"
+fi
+rm -rf "$_bump_tmp"
+echo "PASS: sürüm artırma betiği senkronu (dry-run, red ve kabul)"
+fi
 
 echo "Paketleme denetimi: OK"
