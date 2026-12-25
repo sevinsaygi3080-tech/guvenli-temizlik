@@ -20,7 +20,16 @@ fi
 # Örnek: Properties: x86 ISA needed: x86-64-baseline, x86-64-v2, x86-64-v3
 notes=$("$readelf" --notes --wide "$bin" 2>/dev/null) || notes=""
 needed=$(printf '%s\n' "$notes" | sed -n 's/.*x86 ISA needed: *//p' | head -n 1 || true)
-[[ -n $needed ]] || { echo "ok (ISA notu yok): $bin"; exit 0; }
+if [[ -z $needed ]]; then
+    # Not var ama ayrıştırılamadıysa sessizce geçme: readelf biçimi
+    # değişirse kapı devre dışı kalır. Biçim dışı her durum FAIL'dir;
+    # notun hiç olmaması (eski/özel ikililer) ayrıca kabul edilir.
+    if printf '%s\n' "$notes" | grep -q 'x86 ISA needed'; then
+        echo "FAIL: ISA notu ayrıştırılamadı (readelf biçimi değişmiş olabilir): $bin" >&2
+        exit 1
+    fi
+    echo "ok (ISA notu yok): $bin"; exit 0
+fi
 
 highest=baseline
 # set -e altında (( )) false && atama döngü sonucunu 1 yapıp betiği erken
