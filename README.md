@@ -163,9 +163,13 @@ sıralıdır:
      `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`,
      `composer.json`
    - `ev` — yukarıdakilerin hiçbiri (ev dizini içi düz yol)
-2. **Yaş/erişim** (dosya durumu okunabiliyorsa): `yaş Ng` (son değişiklik),
-   `erişim Ng` (son erişim; sıfırsa yazılmaz), `hardlink` (bağlantı sayısı
-   birden çoksa).
+2. **Yaş/erişim/sahip** (dosya durumu okunabiliyorsa): `yaş Ng` (son
+   değişiklik), `erişim Ng` (son erişim; sıfırsa yazılmaz), `hardlink`
+   (bağlantı sayısı birden çoksa), `başka sahip` (dosya sahibi etkin
+   kullanıcıdan farklıysa) ve `yetki yok` (üst dizin etkin kullanıcıya
+   yazma izni vermiyorsa ya da yapışkan bitli dizinde dosya başka sahibe
+   aitse). Yetki, dosyanın kendi yazma bitine değil silmeyi belirleyen üst
+   dizine bakılarak değerlendirilir; kök kullanıcıda `yetki yok` üretilmez.
 3. **Çoğunluk**: `N kopya` (`dup`, tutulan dahil grup büyüklüğü) ya da
    `N aynı boyutta aday` (`big`), yalnızca N > 1 iken. Aynı dizinde başka
    kopya/aday varsa `aynı klasör`.
@@ -182,6 +186,7 @@ sıralıdır:
 - `ev · yaş 0g · hardlink · 2 kopya · aynı klasör`
 - `sistem`
 - `sistemle-ilgisiz · yaş 3g · erişim 1g`
+- `ev · yaş 0g · erişim 0g · başka sahip · yetki yok`
 
 `Öneri:` satırı sinyallerden kısa bir karşılık üretir (silme emri değildir;
 ilk eşleşen kural uygulanır):
@@ -189,6 +194,7 @@ ilk eşleşen kural uygulanır):
 | Koşul (sinyal dizisine göre) | Öneri |
 |---|---|
 | `sistem` ile başlar | `sistem yolu — temizleme önerilmez` |
+| `yetki yok` içerir | `yetki gerekli — silmeden önce incele` |
 | `aynı klasör` içerir | `aynı klasörde çokluk — kopya temizliği önerilir` |
 | `yeniden indirilebilir`, `kullanıcı yükleme`, `önbellek` ya da `indirme` içerir | `kullanıcı yüklemesi / yeniden indirilebilir — silinebilir` |
 | `sistemle-ilgisiz` ile başlar | `sistemle etkileşimi olmayan — yer kaplayan silinebilir` |

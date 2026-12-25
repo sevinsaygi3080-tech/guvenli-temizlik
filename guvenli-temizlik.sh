@@ -301,15 +301,15 @@ category_wanted() {
 }
 
 # big/dup aday satırına karar bağlamı (nötr sinyal): yol sınıfı, yaş/atime,
-# kopya sayısı, aynı klasörde çokluk, bilinen paket izi, kullanıcı yükleme
-# izi ve "yeniden indirilebilir olabilir" etiketi. Silme kuralı değildir;
-# yalnızca görüntülenen bağlamdır. Go tarafı (app_plan_signals.go) aynı
-# kuralları uygular.
+# sahip/yetki, kopya sayısı, aynı klasörde çokluk, bilinen paket izi,
+# kullanıcı yükleme izi ve "yeniden indirilebilir olabilir" etiketi. Silme
+# kuralı değildir; yalnızca görüntülenen bağlamdır. Go tarafı
+# (app_plan_signals.go) aynı kuralları uygular.
 # 4. argüman: aynı klasörde kopya varsa "1" (aynı klasör sinyali).
 candidate_signals() {
     local yol=$1 kopya=${2:-} etiket=${3:-kopya} ayni_klasor=${4:-0}
     local sinyaller="" sinif="" paket=0 simdi
-    local _d _st _m _a _h gun
+    local _d _st _m _a _h _u _g _mode gun
     simdi=$(date +%s)
     local _rel=$yol
     if [[ $yol == "$HOME"/* ]]; then
@@ -369,9 +369,9 @@ candidate_signals() {
     if [[ $sinif == "indirme" ]]; then
         sinyaller+=" · kullanıcı yükleme"
     fi
-    _st=$(stat -c '%Y %X %h' -- "$yol" 2>/dev/null) || _st=""
+    _st=$(stat -c '%Y %X %h %u %g %a' -- "$yol" 2>/dev/null) || _st=""
     if [[ -n $_st ]]; then
-        read -r _m _a _h <<<"$_st"
+        read -r _m _a _h _u _g _mode <<<"$_st"
         if [[ $_m =~ ^[0-9]+$ ]]; then
             gun=$(( (simdi - _m) / 86400 )); (( gun < 0 )) && gun=0
             sinyaller+=" · yaş ${gun}g"
@@ -382,6 +382,50 @@ candidate_signals() {
         fi
         if [[ $_h =~ ^[0-9]+$ ]] && (( _h > 1 )); then
             sinyaller+=" · hardlink"
+        fi
+        if [[ $_u =~ ^[0-9]+$ ]]; then
+            if (( _u != EUID )); then
+                sinyaller+=" · başka sahip"
+            fi
+            # Silme izni dosyanın kendi yazma bitine değil üst dizine bakılır:
+            # dizinde yazma (ve yapışkan bitte sahip kuralı) yoksa yetki yok.
+            if (( EUID != 0 )); then
+                local _parent=${yol%/*} _pst="" _pu="" _pg="" _pmode="" _egid="" _pmode_num=0 _can_write=0 _pgid="" _group_match=0
+                if [[ $yol != */* ]]; then
+                    _parent=.
+                elif [[ -z $_parent ]]; then
+                    _parent=/
+                fi
+                _pst=$(stat -L -c '%u %g %a' -- "$_parent" 2>/dev/null) || _pst=""
+                if [[ -n $_pst ]]; then
+                    read -r _pu _pg _pmode <<<"$_pst"
+                    if [[ $_pu =~ ^[0-9]+$ && $_pg =~ ^[0-9]+$ && $_pmode =~ ^[0-7]+$ ]]; then
+                        _pmode_num=$((8#$_pmode))
+                        if (( _pu == EUID )); then
+                            if (( (_pmode_num & 8#200) != 0 )); then _can_write=1; fi
+                        else
+                            _egid=$(id -g 2>/dev/null || true)
+                            if [[ $_egid == "$_pg" ]]; then
+                                _group_match=1
+                            else
+                                for _pgid in "${GROUPS[@]}"; do
+                                    if [[ $_pgid == "$_pg" ]]; then _group_match=1; break; fi
+                                done
+                            fi
+                            if (( _group_match )); then
+                                if (( (_pmode_num & 8#020) != 0 )); then _can_write=1; fi
+                            elif (( (_pmode_num & 8#002) != 0 )); then
+                                _can_write=1
+                            fi
+                        fi
+                        if (( _can_write == 0 )); then
+                            sinyaller+=" · yetki yok"
+                        elif (( (_pmode_num & 8#1000) != 0 && _u != EUID && _pu != EUID )); then
+                            sinyaller+=" · yetki yok"
+                        fi
+                    fi
+                fi
+            fi
         fi
     fi
     if [[ $kopya =~ ^[0-9]+$ ]] && (( kopya > 1 )); then
@@ -411,6 +455,10 @@ candidate_recommendation() {
     # Sınıf belirteci başta: "sistem" / "sistem · …"
     if [[ $sinyaller == "sistem" || $sinyaller == sistem\ ·* ]]; then
         printf '%s' "sistem yolu — temizleme önerilmez"
+        return
+    fi
+    if [[ $sinyaller == *"yetki yok"* ]]; then
+        printf '%s' "yetki gerekli — silmeden önce incele"
         return
     fi
     if [[ $sinyaller == *"aynı klasör"* ]]; then

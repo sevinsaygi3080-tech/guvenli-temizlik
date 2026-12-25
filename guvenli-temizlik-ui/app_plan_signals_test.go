@@ -96,6 +96,10 @@ func TestCandidateRecommendation(t *testing.T) {
 		{"sistem", "önerilmez"},
 		{"sistem · yaş 3g", "önerilmez"},
 		{"sistemle-ilgisiz", "yer kaplayan"},
+		{"ev · yetki yok", "yetki gerekli"},
+		{"önbellek · yetki yok", "yetki gerekli"},
+		{"sistem · yetki yok", "önerilmez"},
+		{"ev · başka sahip", "incele"},
 	}
 	for _, c := range cases {
 		got := candidateRecommendation(c.sig)
@@ -210,5 +214,24 @@ func TestReadPlanPrefersPlanSignals(t *testing.T) {
 	if bigStep.ID != "big" || len(bigStep.Signals) != 1 ||
 		!strings.Contains(bigStep.Signals[0], "ev") {
 		t.Fatalf("big sinyali hesaplanmalı: %+v", bigStep)
+	}
+}
+
+func TestCandidateSignalsPermission(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	protectedDir := filepath.Join(home, "korumali")
+	protected := filepath.Join(protectedDir, "gizli.bin")
+	writeSignalFile(t, protected, 0)
+	if err := os.Chmod(protectedDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(protectedDir, 0o755)
+	got := candidateSignals(protected, 0, "kopya", false)
+	if os.Geteuid() != 0 && !strings.Contains(got, "yetki yok") {
+		t.Errorf("salt-okunur üst dizinde yetki yok olmalı: %s", got)
+	}
+	if strings.Contains(got, "başka sahip") {
+		t.Errorf("kendi dosyasında başka sahip olmamalı: %s", got)
 	}
 }
