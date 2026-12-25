@@ -217,6 +217,16 @@ func TestShellGoSignalParity(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	protected := writeFile(filepath.Join("korumali", "gizli.bin"), 0)
+	if err := os.Chmod(filepath.Join(home, "korumali"), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(filepath.Join(home, "korumali"), 0o755)
+	protectedLink := filepath.Join(home, "korumali-link", "gizli.bin")
+	if err := os.Symlink(filepath.Join(home, "korumali"), filepath.Join(home, "korumali-link")); err != nil {
+		t.Fatal(err)
+	}
+
 	projeDir := filepath.Join(home, "proje")
 	if err := os.MkdirAll(projeDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -258,6 +268,8 @@ func TestShellGoSignalParity(t *testing.T) {
 		{project, "3", "kopya", "0"},
 		{plain, "2", "kopya", "1"},
 		{home, "0", "kopya", "0"},
+		{protected, "0", "kopya", "0"},
+		{protectedLink, "0", "kopya", "0"},
 		{"/var/log/journal/system@000.log", "0", "kopya", "0"},
 		{"/var", "0", "kopya", "0"},
 		{outside, "0", "kopya", "0"},
@@ -308,6 +320,9 @@ func TestShellGoRecommendationParity(t *testing.T) {
 		"indirme · kullanıcı yükleme", "indirme", "önbellek",
 		"önbellek · paket izi", "proje", "proje · yaş 1g",
 		"dış", "dış · yaş 1g",
+		"ev · yetki yok", "ev · başka sahip · yetki yok",
+		"önbellek · yetki yok", "ev · aynı klasör · yetki yok · 2 kopya",
+		"sistem · yetki yok", "indirme · kullanıcı yükleme · yetki yok",
 	}
 	shellRecs := runShellRecommendations(t, src, home, signals)
 	for i, sig := range signals {

@@ -10,10 +10,10 @@ import (
 )
 
 // candidateSignals, big/dup adayına nötr karar bağlamı üretir: yol sınıfı,
-// yaş/atime, kopya sayısı, aynı klasörde çokluk, bilinen paket izi, kullanıcı
-// yükleme izi ve "yeniden indirilebilir olabilir" etiketi. Betiğin
-// candidate_signals işleviyle aynı kurallar; silme kuralı değildir, yalnızca
-// görüntülenen bağlamdır.
+// yaş/atime, sahip/yetki, kopya sayısı, aynı klasörde çokluk, bilinen paket
+// izi, kullanıcı yükleme izi ve "yeniden indirilebilir olabilir" etiketi.
+// Betiğin candidate_signals işleviyle aynı kurallar; silme kuralı değildir,
+// yalnızca görüntülenen bağlamdır.
 
 var cacheSegments = map[string]bool{
 	".cache": true, ".npm": true, ".cargo": true,
@@ -68,6 +68,44 @@ func isSystemPath(path string) bool {
 		}
 	}
 	return false
+}
+
+// deletionBlocked, silme izninin üst dizinden kaynaklanıp kaynaklanmadığını
+// söyler: etkin kullanıcı kök değilse üst dizinde yazma izni yoksa ya da
+// yapışkan bitli dizinde dosya başka sahibe aitse silme engellenir. Dosyanın
+// kendi yazma biti unlink iznini belirlemez.
+func deletionBlocked(path string, fileUID uint32) bool {
+	euid := os.Geteuid()
+	if euid == 0 {
+		return false
+	}
+	info, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		return false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false
+	}
+	mode := st.Mode & 0o7777
+	if mode&0o1000 != 0 && fileUID != uint32(euid) && st.Uid != uint32(euid) {
+		return true
+	}
+	if st.Uid == uint32(euid) {
+		return mode&0o200 == 0
+	}
+	groups, _ := syscall.Getgroups()
+	groupMatch := int(st.Gid) == os.Getegid()
+	for _, gid := range groups {
+		if gid == int(st.Gid) {
+			groupMatch = true
+			break
+		}
+	}
+	if groupMatch {
+		return mode&0o020 == 0
+	}
+	return mode&0o002 == 0
 }
 
 // candidateSignals mirrors guvenli-temizlik.sh candidate_signals().
@@ -158,6 +196,12 @@ func candidateSignals(path string, copies int, copyLabel string, sameDir bool) s
 			if st.Nlink > 1 {
 				parts = append(parts, "hardlink")
 			}
+			if int(st.Uid) != os.Geteuid() {
+				parts = append(parts, "başka sahip")
+			}
+			if deletionBlocked(path, st.Uid) {
+				parts = append(parts, "yetki yok")
+			}
 		}
 	}
 	if copies > 1 {
@@ -184,6 +228,9 @@ func candidateRecommendation(signals string) string {
 	// Sınıf belirteci başta: "sistem" / "sistem · …"
 	if signals == "sistem" || strings.HasPrefix(signals, "sistem ·") {
 		return "sistem yolu — temizleme önerilmez"
+	}
+	if strings.Contains(signals, "yetki yok") {
+		return "yetki gerekli — silmeden önce incele"
 	}
 	if strings.Contains(signals, "aynı klasör") {
 		return "aynı klasörde çokluk — kopya temizliği önerilir"
