@@ -236,7 +236,7 @@ document.querySelector('#app').innerHTML = `
 
     <div class="drawer" id="drawer">
       <div class="drawer-head" id="drawer-head" role="button" tabindex="0" aria-expanded="false">
-        <span class="chev">▸</span><span>${t('drawer.title')}</span><div class="log-tabs" id="log-tabs" role="tablist" aria-label="${t('drawer.aria')}"></div>
+        <span class="chev">▸</span><span>${t('drawer.title')}</span>
         <span class="meta" id="drawer-meta">${t('drawer.noOutputYet')}</span>
         <span class="spacer"></span>
         <button id="btn-copy" class="copy-btn" type="button">${t('drawer.copy')}</button>
@@ -283,7 +283,6 @@ const profileEl = document.getElementById("profile-card");
 const scheduledTasksEl = document.getElementById("scheduled-tasks-card");
 const kesifAyarEl = document.getElementById("kesif-ayar-card");
 const invRememberedEl = document.getElementById("inv-remembered");
-const logTabsEl = document.getElementById("log-tabs");
 const packagesEl = document.getElementById("packages-card");
 let pkgImageGroups = [];
 const catsSectionEl = document.getElementById("cats-section");
@@ -481,39 +480,32 @@ function colorizeLog(escaped) {
     .replace(/(^|\n)(DİKKAT|UYARI|HATA):/g, '$1<span class="warn">$2:</span>');
 }
 
-// Çıktı günlüğü sekmeli: her işlem etiketi kendi sekmesinde saklanır;
-// en son yazan sekme etkinleşir, geçiş arabellekleri korur.
-const logBuffers = new Map();
-let activeLogLabel = null;
-
-function renderLogTabs() {
-  logTabsEl.innerHTML = '';
-  for (const label of logBuffers.keys()) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'pill-tab log-tab' + (label === activeLogLabel ? ' active' : '');
-    b.textContent = logLabel(label);
-    b.dataset.label = label;
-    logTabsEl.appendChild(b);
-  }
-}
+// Çıktı günlüğü tek bir kronolojik akıştır: her işlem çıktısı başlığı
+// (işlem etiketi + zaman) ile akışa eklenir. Eskiden her işlem etiketi
+// kendi sekmesindeydi; aynı bilgiyi sonuç kartında ve günlük sekmesinde
+// aramak gerekiyordu. Makbuz kartı yalnız en son çıktıyı özetler.
+const LOG_MAX_LINES = 5000;
+let logBuffer = '';
+let lastLogLabel = null;
 
 function renderLog() {
-  if (activeLogLabel && logBuffers.has(activeLogLabel)) {
-    const body = logBuffers.get(activeLogLabel);
-    outputEl.innerHTML = colorizeLog(escapeHTML(body));
-    drawerMetaEl.textContent = plural('drawer.lastOp', body.split("\n").length, {label: logLabel(activeLogLabel), lines: body.split("\n").length});
+  if (logBuffer) {
+    outputEl.innerHTML = colorizeLog(escapeHTML(logBuffer));
+    const lines = logBuffer.split("\n").length;
+    drawerMetaEl.textContent = plural('drawer.lastOp', lines, {label: logLabel(lastLogLabel || 'genel'), lines});
   } else {
     outputEl.innerText = t('drawer.empty');
     drawerMetaEl.textContent = t('drawer.noOutputYet');
   }
-  renderLogTabs();
 }
 
 function setOutput(text, label, open = true) {
   const body = text && String(text).trim() ? String(text) : t('log.emptyOutput');
-  activeLogLabel = label || 'genel';
-  logBuffers.set(activeLogLabel, body);
+  lastLogLabel = label || 'genel';
+  const header = `${logLabel(lastLogLabel)} · ${formatDateTime(Date.now())}`;
+  logBuffer = (logBuffer ? `${logBuffer}\n\n` : '') + header + '\n' + body;
+  const allLines = logBuffer.split("\n");
+  if (allLines.length > LOG_MAX_LINES) logBuffer = allLines.slice(-LOG_MAX_LINES).join("\n");
   syncReceiptCard(body);
   renderLog();
   if (open) {
@@ -521,13 +513,6 @@ function setOutput(text, label, open = true) {
     drawerHeadEl.setAttribute('aria-expanded', 'true');
   }
 }
-
-logTabsEl.addEventListener('click', (e) => {
-  const b = e.target.closest('.log-tab');
-  if (!b) return;
-  activeLogLabel = b.dataset.label || b.textContent;
-  renderLog();
-});
 
 function toggleDrawer() {
   const open = drawerEl.classList.toggle('open');
@@ -2402,13 +2387,11 @@ btnInventoryCancel.onclick = async () => {
 };
 
 btnClear.onclick = () => {
-  if (activeLogLabel) logBuffers.delete(activeLogLabel);
-  activeLogLabel = [...logBuffers.keys()].at(-1) ?? null;
+  logBuffer = '';
+  lastLogLabel = null;
   renderLog();
-  if (!activeLogLabel) {
-    drawerEl.classList.remove('open');
-    drawerHeadEl.setAttribute('aria-expanded', 'false');
-  }
+  drawerEl.classList.remove('open');
+  drawerHeadEl.setAttribute('aria-expanded', 'false');
   if (currentPlan === null) {
     showStatus(t('app.readyTitle'));
   } else {

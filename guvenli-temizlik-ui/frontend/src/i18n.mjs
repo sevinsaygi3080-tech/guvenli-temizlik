@@ -487,7 +487,6 @@ export const MESSAGES = {
     'act.apply': 'Uygula',
 
     'drawer.title': 'Çıktı günlüğü',
-    'drawer.aria': 'Günlük sekmeleri',
     'drawer.empty': 'Çıktı burada görünecek...',
     'drawer.noOutputYet': 'henüz çıktı yok',
     'drawer.lastOp': 'son işlem: {label} · {lines} satır',
@@ -962,7 +961,6 @@ export const MESSAGES = {
     'act.apply': 'Apply',
 
     'drawer.title': 'Output log',
-    'drawer.aria': 'Log tabs',
     'drawer.empty': 'Output will appear here...',
     'drawer.noOutputYet': 'no output yet',
     'drawer.lastOp.one': 'last operation: {label} · {lines} line',
