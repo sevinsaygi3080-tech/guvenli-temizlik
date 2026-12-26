@@ -2,16 +2,17 @@
 // süzme/sıralama. DOM/main.js bunları çağırır; birim test burada kilitlenir.
 // Süzme katlaması plan filtresiyle ortaktır (noktalı İ → i).
 import {normalizeQuery} from './plan-filter.mjs';
+import {t, localeTag, shortcutLabel} from './i18n.mjs';
 
 // Kırılım yolu → breadcrumb parçaları. "." / boş → yalnız Ev.
 export function breadcrumbParts(relPath) {
   const raw = String(relPath ?? '').trim();
   if (!raw || raw === '.' || raw === './') {
-    return [{ label: 'Ev', path: '.' }];
+    return [{ label: t('folder.home'), path: '.' }];
   }
   const clean = raw.replace(/^\.\/+/, '').replace(/\/+$/, '');
   const segs = clean.split('/').filter(Boolean);
-  const parts = [{ label: 'Ev', path: '.' }];
+  const parts = [{ label: t('folder.home'), path: '.' }];
   let acc = '';
   for (const seg of segs) {
     acc = acc ? `${acc}/${seg}` : seg;
@@ -45,7 +46,7 @@ export function filterBrowseEntries(entries, query) {
 export function sortBrowseEntries(entries, mode = 'name') {
   const list = (Array.isArray(entries) ? entries : []).slice();
   const byName = (a, b) =>
-    normalizeQuery(a.name).localeCompare(normalizeQuery(b.name), 'tr');
+    normalizeQuery(a.name).localeCompare(normalizeQuery(b.name), localeTag());
   list.sort((a, b) => {
     if (!!a.isDir !== !!b.isDir) return a.isDir ? -1 : 1;
     if (mode === 'size') {
@@ -78,7 +79,7 @@ export function mergeShortcuts(primary, fallback) {
   for (const s of [...(primary || []), ...(list || [])]) {
     if (!s?.id || seen.has(s.id) || !s.path) continue;
     seen.add(s.id);
-    out.push({ id: s.id, label: s.label || s.id, path: s.path });
+    out.push({ id: s.id, label: shortcutLabel(s.id, s.label || s.id), path: s.path });
   }
   return out;
 }

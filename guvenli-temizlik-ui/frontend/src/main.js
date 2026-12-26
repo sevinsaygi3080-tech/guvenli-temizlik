@@ -15,6 +15,11 @@ import {createAnnouncer} from './announce.mjs';
 import {filterEntries, normalizeQuery} from './plan-filter.mjs';
 import {TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, isTabName, isSubtab, nextTabName, nextSubtab, tabForCard, tabLabel, subtabLabel} from './tabs.mjs';
 import {breadcrumbParts, parentRelPath, filterBrowseEntries, sortBrowseEntries, mergeShortcuts, browseSummary} from './folder-browser.mjs';
+import {t, plural, initBrowserLocale, getLocale, saveLocale, formatInt, formatDateTime, formatDate, formatDateShort, translateSignalText, translateRecommendation, stepLabel as localizedStepLabel, categoryLabel as localizedCategoryLabel, spotLabel as localizedSpotLabel, spotHint as localizedSpotHint, inventoryLabel, doctorLevel, logLabel, translateKnownMessage} from './i18n.mjs';
+
+// GUI locale (default Turkish; choice persisted, see i18n.mjs).
+initBrowserLocale();
+document.title = t('app.title');
 
 // Only these steps can be written to a plan; the others clean system caches.
 const PLAN_STEPS = ['dup', 'big'];
@@ -24,54 +29,53 @@ document.querySelector('#app').innerHTML = `
     <header class="topbar">
       <div class="logo" aria-hidden="true">🧹</div>
       <div class="topbar-text">
-        <h1>Güvenli Temizlik</h1>
-        <p class="subtitle">Ölç → planla → gözden geçir → uygula. Silme yalnızca onaylı plandan olur.</p>
+        <h1>${t('app.title')}</h1>
+        <p class="subtitle">${t('app.subtitle')}</p>
       </div>
       <div class="spacer"></div>
       <div class="fs-mini">
-        <div id="fs-text">Ev · ölçüm bekleniyor</div>
+        <div id="fs-text">${t('app.homeWaiting')}</div>
         <div class="fs-bar"><i id="fs-fill"></i></div>
       </div>
-      <div class="status-pill" id="statusPill" title="Hazır. Hiçbir dosya silinmez."><span class="dot"></span><span id="statusText">Hazır</span><button id="btn-retry" class="btn-retry" type="button" hidden>Yeniden dene</button></div>
+      <label class="sr-only" for="locale-select">${t('app.language')}</label>
+      <select id="locale-select" class="locale-select" aria-label="${t('app.language')}"><option value="tr">Türkçe</option><option value="en">English</option></select>
+      <div class="status-pill" id="statusPill" title="${t('app.readyTitle')}"><span class="dot"></span><span id="statusText">${t('app.ready')}</span><button id="btn-retry" class="btn-retry" type="button" hidden>${t('app.retry')}</button></div>
     </header>
 
-    <nav class="tabbar" role="tablist" aria-label="Bölümler">
-      <button class="tab active" data-tab="temizlik" role="tab" aria-selected="true">Temizlik</button>
-      <button class="tab" data-tab="envanter" role="tab" aria-selected="false">Envanter</button>
-      <button class="tab" data-tab="tarama" role="tab" aria-selected="false">Tarama</button>
+    <nav class="tabbar" role="tablist" aria-label="${t('tabs.aria')}">
+      <button class="tab active" data-tab="temizlik" role="tab" aria-selected="true">${t('tab.cleanup')}</button>
+      <button class="tab" data-tab="envanter" role="tab" aria-selected="false">${t('tab.inventory')}</button>
+      <button class="tab" data-tab="tarama" role="tab" aria-selected="false">${t('tab.scan')}</button>
     </nav>
 
     <div class="content-scroll" id="panel-temizlik">
       <section>
         <div class="step-title">
-          <span class="no">1</span><h2>Temizlik adımları</h2>
-          <span class="note">Sistem adımları doğrudan, dosya adımları plan ile çalışır</span>
+          <span class="no">1</span><h2>${t('steps.title')}</h2>
+          <span class="note">${t('steps.note')}</span>
           <span class="spacer"></span>
-          <button id="btn-select-all" class="btn-link">Tümünü seç</button>
-          <button id="btn-select-none" class="btn-link">Hiçbirini seçme</button>
+          <button id="btn-select-all" class="btn-link">${t('steps.selectAll')}</button>
+          <button id="btn-select-none" class="btn-link">${t('steps.selectNone')}</button>
         </div>
         <div class="steps-grid" id="steps-grid"></div>
-        <p class="hint">
-          Plan/uygula yalnızca dosya adımlarını (<code>dup</code>, <code>big</code>) kapsar.
-          APT, günlük, npm gibi sistem adımları uçbirimdeki betikle çalıştırılır; Dry-Run hepsini raporlar.
-        </p>
+        <p class="hint">${t('steps.hint')}</p>
       </section>
 
       <section id="cats-section" class="cats-section dim">
         <div class="step-title">
-          <span class="no">2</span><h2>Kategoriler</h2>
-          <span class="note" id="cat-note">yalnızca dup / big için — dosya adımı seçince etkinleşir</span>
+          <span class="no">2</span><h2>${t('cats.title')}</h2>
+          <span class="note" id="cat-note">${t('cats.noteDim')}</span>
         </div>
         <div class="chips" id="cats-grid"></div>
       </section>
 
       <section>
         <div class="step-title">
-          <span class="no">3</span><h2>Sonuçlar</h2>
-          <span class="note">ölçüm hiçbir şeyi silmez — özet kartları ve ham günlük</span>
+          <span class="no">3</span><h2>${t('results.title')}</h2>
+          <span class="note">${t('results.note')}</span>
         </div>
         <div id="results">
-          <div class="result-empty" id="results-empty">Henüz sonuç yok. Plan oluşturursanız özeti burada görünür; envanter ve tarama sonuçları ilgili sekmelerdedir.</div>
+          <div class="result-empty" id="results-empty">${t('results.empty')}</div>
         </div>
       </section>
     </div>
@@ -79,27 +83,27 @@ document.querySelector('#app').innerHTML = `
     <div class="content-scroll" id="panel-envanter" hidden>
       <section>
         <div class="step-title">
-          <h2>Hatırlanan envanter</h2>
-          <span class="note">betiğin sakladığı son ölçüm — yeni tarama yapmadan disk özeti; taze ölçüm burayı günceller</span>
+          <h2>${t('inv.title')}</h2>
+          <span class="note">${t('inv.note')}</span>
         </div>
-        <div id="inv-remembered"><div class="result-empty">Hatırlanan envanter yükleniyor…</div></div>
+        <div id="inv-remembered"><div class="result-empty">${t('inv.loading')}</div></div>
       </section>
 
-      <nav class="subtabbar" id="inv-subtabs" role="tablist" aria-label="Envanter alt bölümleri">
-        <button class="inv-subtab active" data-subtab="ozet" type="button" role="tab" aria-selected="true">Özet</button>
-        <button class="inv-subtab" data-subtab="buyuyen" type="button" role="tab" aria-selected="false">Büyüyenler</button>
-        <button class="inv-subtab" data-subtab="dosyalar" type="button" role="tab" aria-selected="false">Dosyalar</button>
-        <button class="inv-subtab" data-subtab="klasorler" type="button" role="tab" aria-selected="false">Klasörler</button>
+      <nav class="subtabbar" id="inv-subtabs" role="tablist" aria-label="${t('inv.subtabsAria')}">
+        <button class="inv-subtab active" data-subtab="ozet" type="button" role="tab" aria-selected="true">${t('invTab.summary')}</button>
+        <button class="inv-subtab" data-subtab="buyuyen" type="button" role="tab" aria-selected="false">${t('invTab.growing')}</button>
+        <button class="inv-subtab" data-subtab="dosyalar" type="button" role="tab" aria-selected="false">${t('invTab.files')}</button>
+        <button class="inv-subtab" data-subtab="klasorler" type="button" role="tab" aria-selected="false">${t('invTab.folders')}</button>
       </nav>
 
       <div class="subpanel" id="inv-subpanel-ozet">
         <section class="section-compact">
           <div class="step-title">
-            <h2>Dizin özeti</h2>
-            <span class="note">nerede yer kaplıyor; satıra tıklayınca ayrıntı ve kopyalama</span>
+            <h2>${t('inv.dirsTitle')}</h2>
+            <span class="note">${t('inv.dirsNote')}</span>
           </div>
           <div id="results-envanter">
-            <div class="result-empty">Henüz envanter ölçümü yok. Aşağıdan Envanter düğmesiyle ölçüm yapın.</div>
+            <div class="result-empty">${t('inv.emptyNoMeasure')}</div>
           </div>
         </section>
       </div>
@@ -107,11 +111,11 @@ document.querySelector('#app').innerHTML = `
       <div class="subpanel" id="inv-subpanel-buyuyen" hidden>
         <section class="section-compact">
           <div class="step-title">
-            <h2>Büyüyen dosyalar</h2>
-            <span class="note">önceki görüntüye göre büyüyenler — seçip plana alabilirsiniz</span>
+            <h2>${t('inv.growingTitle')}</h2>
+            <span class="note">${t('inv.growingNote')}</span>
           </div>
           <div id="results-envanter-buyuyen">
-            <div class="result-empty">Henüz envanter ölçümü yok.</div>
+            <div class="result-empty">${t('inv.empty')}</div>
           </div>
         </section>
       </div>
@@ -119,11 +123,11 @@ document.querySelector('#app').innerHTML = `
       <div class="subpanel" id="inv-subpanel-dosyalar" hidden>
         <section class="section-compact">
           <div class="step-title">
-            <h2>Büyük dosyalar ve silinmiş-açık</h2>
-            <span class="note">büyük dosyalar izlenir; silinmiş-açık alan süreç kapanınca boşalır</span>
+            <h2>${t('inv.filesTitle')}</h2>
+            <span class="note">${t('inv.filesNote')}</span>
           </div>
           <div id="results-envanter-dosyalar">
-            <div class="result-empty">Henüz envanter ölçümü yok.</div>
+            <div class="result-empty">${t('inv.empty')}</div>
           </div>
         </section>
       </div>
@@ -131,29 +135,29 @@ document.querySelector('#app').innerHTML = `
       <div class="subpanel" id="inv-subpanel-klasorler" hidden>
         <section class="section-compact">
           <div class="step-title">
-            <h2>Klasör gezgini</h2>
-            <span class="note">ev altı klasörleri incelenir; seçtikleriniz önce plana alınır, silme yalnızca onaydan sonra yapılır</span>
+            <h2>${t('inv.folderTitle')}</h2>
+            <span class="note">${t('inv.folderNote')}</span>
           </div>
           <div id="folder-browser-card" class="folder-browser">
-            <div class="folder-shortcuts" id="folder-shortcuts" aria-label="Hızlı klasörler"></div>
+            <div class="folder-shortcuts" id="folder-shortcuts" aria-label="${t('folder.shortcutsAria')}"></div>
             <div class="folder-toolbar">
-              <nav class="folder-crumbs" id="folder-crumbs" aria-label="Yol"></nav>
+              <nav class="folder-crumbs" id="folder-crumbs" aria-label="${t('folder.crumbsAria')}"></nav>
               <div class="folder-tools">
-                <label class="sr-only" for="folder-filter">Klasörde ara</label>
-                <input id="folder-filter" type="search" placeholder="Bu klasörde ara…" autocomplete="off">
-                <label class="sr-only" for="folder-sort">Sırala</label>
+                <label class="sr-only" for="folder-filter">${t('folder.searchLabel')}</label>
+                <input id="folder-filter" type="search" placeholder="${t('folder.searchPlaceholder')}" autocomplete="off">
+                <label class="sr-only" for="folder-sort">${t('folder.sortLabel')}</label>
                 <select id="folder-sort">
-                  <option value="name">Ad (klasör önce)</option>
-                  <option value="size">Boyut (büyükten)</option>
+                  <option value="name">${t('folder.sortName')}</option>
+                  <option value="size">${t('folder.sortSize')}</option>
                 </select>
-                <button type="button" id="folder-up" class="btn secondary tiny">Üst klasör</button>
-                <button type="button" id="folder-plan" class="btn secondary tiny" disabled>Seçilenleri plana al</button>
-                <button type="button" id="folder-open-os" class="btn secondary tiny">Sistemde aç</button>
+                <button type="button" id="folder-up" class="btn secondary tiny">${t('folder.up')}</button>
+                <button type="button" id="folder-plan" class="btn secondary tiny" disabled>${t('folder.planIdle')}</button>
+                <button type="button" id="folder-open-os" class="btn secondary tiny">${t('folder.openOs')}</button>
               </div>
             </div>
             <div class="folder-meta" id="folder-meta"></div>
             <div id="folder-entries" class="folder-entries">
-              <div class="result-empty">Klasör yükleniyor…</div>
+              <div class="result-empty">${t('folder.loading')}</div>
             </div>
           </div>
         </section>
@@ -161,21 +165,21 @@ document.querySelector('#app').innerHTML = `
     </div>
 
     <div class="content-scroll" id="panel-tarama" hidden>
-      <nav class="subtabbar" id="tarama-subtabs" aria-label="Tarama alt bölümleri">
-        <button class="tarama-subtab active" data-subtab="kesif" type="button">Keşif</button>
-        <button class="tarama-subtab" data-subtab="uygulamalar" type="button">Uygulamalar</button>
-        <button class="tarama-subtab" data-subtab="sistem" type="button">Sistem</button>
-        <button class="tarama-subtab" data-subtab="ayarlar" type="button">Ayarlar</button>
+      <nav class="subtabbar" id="tarama-subtabs" aria-label="${t('scan.subtabsAria')}">
+        <button class="tarama-subtab active" data-subtab="kesif" type="button">${t('scanTab.explore')}</button>
+        <button class="tarama-subtab" data-subtab="uygulamalar" type="button">${t('scanTab.apps')}</button>
+        <button class="tarama-subtab" data-subtab="sistem" type="button">${t('scanTab.system')}</button>
+        <button class="tarama-subtab" data-subtab="ayarlar" type="button">${t('scanTab.settings')}</button>
       </nav>
 
       <div class="subpanel" id="subpanel-kesif">
         <section class="section-compact">
           <div class="step-title">
-            <h2>Sistem keşfi</h2>
-            <span class="note">büyüyen kaynaklar önce gösterilir; “Temizle” önce dry-run yapar</span>
+            <h2>${t('scanPanel.title')}</h2>
+            <span class="note">${t('scanPanel.note')}</span>
           </div>
           <div id="results-tarama">
-            <div class="result-empty">Henüz tarama sonucu yok. Aşağıdan Sistem Tara düğmesiyle ölçüm yapın.</div>
+            <div class="result-empty">${t('scanPanel.empty')}</div>
           </div>
         </section>
       </div>
@@ -183,74 +187,74 @@ document.querySelector('#app').innerHTML = `
       <div class="subpanel" id="subpanel-uygulamalar" hidden>
         <section class="section-compact">
           <div class="step-title">
-            <h2>Harici uygulamalar</h2>
-            <span class="note">elle ya da harici kaynaktan yüklenenler — seçimle kaldırmaya hazır tutulur</span>
+            <h2>${t('scanPanel.appsTitle')}</h2>
+            <span class="note">${t('scanPanel.appsNote')}</span>
           </div>
-          <div id="packages-card"><div class="result-empty">Paketler taranıyor…</div></div>
+          <div id="packages-card"><div class="result-empty">${t('scanPanel.appsLoading')}</div></div>
         </section>
       </div>
 
       <div class="subpanel" id="subpanel-sistem" hidden>
         <section class="section-compact">
           <div class="step-title">
-            <h2>Sistem profili ve sağlık</h2>
-            <span class="note">anlık ölçüm, hiçbir şeyi değiştirmez</span>
+            <h2>${t('scanPanel.systemTitle')}</h2>
+            <span class="note">${t('scanPanel.systemNote')}</span>
           </div>
-          <div id="profile-card"><div class="result-empty">Sistem profili yükleniyor…</div></div>
-          <div id="health-card"><div class="result-empty">Sağlık denetimi yükleniyor…</div></div>
-          <div id="scheduled-tasks-card"><div class="result-empty">Zamanlanmış görevler yükleniyor…</div></div>
+          <div id="profile-card"><div class="result-empty">${t('scanPanel.profileLoading')}</div></div>
+          <div id="health-card"><div class="result-empty">${t('scanPanel.healthLoading')}</div></div>
+          <div id="scheduled-tasks-card"><div class="result-empty">${t('scanPanel.scheduledLoading')}</div></div>
         </section>
       </div>
 
       <div class="subpanel" id="subpanel-ayarlar" hidden>
         <section class="section-compact">
           <div class="step-title">
-            <h2>Ayarlar ve çöp</h2>
-            <span class="note">eşikler yapılandırmaya yazılır; çöp kutusu ayrı yönetilir</span>
+            <h2>${t('scanPanel.settingsTitle')}</h2>
+            <span class="note">${t('scanPanel.settingsNote')}</span>
           </div>
-          <div id="kesif-ayar-card"><div class="result-empty">Keşif eşikleri yükleniyor…</div></div>
-          <div id="trash-card"><div class="result-empty">Çöp kutusu durumu yükleniyor…</div></div>
+          <div id="kesif-ayar-card"><div class="result-empty">${t('scanPanel.kesifLoading')}</div></div>
+          <div id="trash-card"><div class="result-empty">${t('scanPanel.trashLoading')}</div></div>
         </section>
       </div>
     </div>
 
     <div class="actionbar">
       <div class="group">
-        <button id="btn-scan" class="btn secondary">Sistem Tara</button>
-        <button id="btn-scan-cancel" class="btn secondary" hidden>İptal</button>
-        <button id="btn-inventory" class="btn secondary">Envanter</button>
-        <button id="btn-inventory-cancel" class="btn secondary" hidden>İptal</button>
+        <button id="btn-scan" class="btn secondary">${t('act.scan')}</button>
+        <button id="btn-scan-cancel" class="btn secondary" hidden>${t('act.cancel')}</button>
+        <button id="btn-inventory" class="btn secondary">${t('act.inventory')}</button>
+        <button id="btn-inventory-cancel" class="btn secondary" hidden>${t('act.cancel')}</button>
       </div>
       <div class="spacer"></div>
-      <span class="apply-note" id="apply-note">Uygula için önce plan oluşturun</span>
+      <span class="apply-note" id="apply-note">${t('act.applyNoteNone')}</span>
       <div class="group">
-        <button id="btn-dryrun" class="btn secondary">Dry-Run</button>
-        <button id="btn-plan" class="btn primary">Plan Oluştur</button>
-        <button id="btn-apply" class="btn danger" disabled>Uygula</button>
+        <button id="btn-dryrun" class="btn secondary">${t('act.dryrun')}</button>
+        <button id="btn-plan" class="btn primary">${t('act.plan')}</button>
+        <button id="btn-apply" class="btn danger" disabled>${t('act.apply')}</button>
       </div>
     </div>
 
     <div class="drawer" id="drawer">
       <div class="drawer-head" id="drawer-head" role="button" tabindex="0" aria-expanded="false">
-        <span class="chev">▸</span><span>Çıktı günlüğü</span><div class="log-tabs" id="log-tabs" role="tablist" aria-label="Günlük sekmeleri"></div>
-        <span class="meta" id="drawer-meta">henüz çıktı yok</span>
+        <span class="chev">▸</span><span>${t('drawer.title')}</span><div class="log-tabs" id="log-tabs" role="tablist" aria-label="${t('drawer.aria')}"></div>
+        <span class="meta" id="drawer-meta">${t('drawer.noOutputYet')}</span>
         <span class="spacer"></span>
-        <button id="btn-copy" class="copy-btn" type="button">Kopyala</button>
-        <button id="btn-clear" class="btn-link" type="button">Temizle</button>
+        <button id="btn-copy" class="copy-btn" type="button">${t('drawer.copy')}</button>
+        <button id="btn-clear" class="btn-link" type="button">${t('drawer.clear')}</button>
       </div>
-      <div class="drawer-body"><pre class="output" id="output">Çıktı burada görünecek...</pre></div>
+      <div class="drawer-body"><pre class="output" id="output">${t('drawer.empty')}</pre></div>
     </div>
   </div>
 
   <div class="modal" id="modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <h2 id="modal-title">Temizliği uygula?</h2>
-      <p>Plandaki dosyalar kalıcı olarak silinecek. Bu işlem geri alınamaz.</p>
+      <h2 id="modal-title">${t('modal.planTitle')}</h2>
+      <p>${t('modal.planDesc')}</p>
       <ul class="modal-list" id="modal-list"></ul>
-      <p class="modal-warning">Her yol silinmeden hemen önce yeniden doğrulanır; plandan sonra değişen ya da silinmiş dosyalar atlanır.</p>
+      <p class="modal-warning">${t('modal.planWarn')}</p>
       <div class="modal-actions">
-        <button id="btn-cancel-apply" class="btn secondary">Vazgeç</button>
-        <button id="btn-confirm-apply" class="btn danger ready">Onayla ve uygula</button>
+        <button id="btn-cancel-apply" class="btn secondary">${t('modal.cancel')}</button>
+        <button id="btn-confirm-apply" class="btn danger ready">${t('modal.confirmApply')}</button>
       </div>
     </div>
   </div>
@@ -304,6 +308,16 @@ const btnConfirmApply = document.getElementById("btn-confirm-apply");
 const btnCancelApply = document.getElementById("btn-cancel-apply");
 const confirmModal = mountConfirmModal(document);
 
+// Language switch: persist and reload (backend state/scan restore on boot).
+const localeSelectEl = document.getElementById('locale-select');
+if (localeSelectEl) {
+  localeSelectEl.value = getLocale();
+  localeSelectEl.addEventListener('change', () => {
+    saveLocale(localeSelectEl.value);
+    window.location.reload();
+  });
+}
+
 let availableSteps = [];
 let availableCategories = [];
 let currentPlan = null;
@@ -320,17 +334,14 @@ GetAvailableSteps()
   .then((plan) => {
     if (plan && planHasWork(plan)) {
       renderPlan(plan);
-      const detail = plan.fileCount > 0 ? `${plan.fileCount} dosya` : `${plan.dirCount} dizin`;
-      showStatus(
-        `Yarım kalan plan geri yüklendi: ${detail}. “Uygula” kaldığı yerden devam eder; silinmiş dosyalar atlanır.`,
-        "success"
-      );
+      const detail = plan.fileCount > 0 ? plural('common.files', plan.fileCount) : plural('common.dirs', plan.dirCount);
+      showStatus(t('status.planRestored', {detail}), "success");
     }
   })
   .catch((err) => {
     console.error(err);
     if (availableSteps.length === 0) {
-      stepsGrid.innerHTML = `<p class="error-text">Adımlar yüklenemedi.</p>`;
+      stepsGrid.innerHTML = `<p class="error-text">${t('steps.loadError')}</p>`;
     }
   });
 GetCategories()
@@ -356,16 +367,16 @@ function isPlanStepId(id) {
 }
 
 // Silme semantiği etiketi (Go Semantics alanıyla aynı anahtarlar; README matrisi).
-const SEMANTICS_LABELS = {
-  'yeniden-indirilebilir': 'YENİDEN İNDİRİLİR',
-  'gerçek-silme': 'GERÇEK SİLME',
-  'komut-kaldırma': 'KOMUTLA KALDIRMA',
-  'kullanıcı-dosya': 'KULLANICI DOSYASI',
-  'asla-dokunulmaz': 'ASLA DOKUNULMAZ',
+const SEMANTICS_KEYS = {
+  'yeniden-indirilebilir': 'semantics.redownloadable',
+  'gerçek-silme': 'semantics.realDelete',
+  'komut-kaldırma': 'semantics.commandRemove',
+  'kullanıcı-dosya': 'semantics.userFile',
+  'asla-dokunulmaz': 'semantics.neverTouch',
 };
-const SEMANTICS_TITLES = {
-  'kullanıcı-dosya': 'Varsayılan kalıcı silme (geri indirilemez); çöp kutusu açıksa geçici karantina uygulanır.',
-  'asla-dokunulmaz': 'Korunan yollar ölçülür ama silinmez.',
+const SEMANTICS_TITLE_KEYS = {
+  'kullanıcı-dosya': 'semantics.userFileTitle',
+  'asla-dokunulmaz': 'semantics.neverTouchTitle',
 };
 
 function parentDir(p) {
@@ -380,10 +391,10 @@ function renderSteps() {
       <span class="row">
         <input type="checkbox" class="step-cb" value="${escapeHTML(s.id)}" checked>
         <span class="step-name">${escapeHTML(s.id)}</span>
-        <span class="tag ${isPlanStepId(s.id) ? 'file' : 'sys'}">${isPlanStepId(s.id) ? 'PLAN İLE' : 'SİSTEM'}</span>
-        ${SEMANTICS_LABELS[s.semantics] ? `<span class="tag sem"${SEMANTICS_TITLES[s.semantics] ? ` title="${escapeHTML(SEMANTICS_TITLES[s.semantics])}"` : ''}>${SEMANTICS_LABELS[s.semantics]}</span>` : ''}
+        <span class="tag ${isPlanStepId(s.id) ? 'file' : 'sys'}">${isPlanStepId(s.id) ? t('steps.tagPlan') : t('steps.tagSystem')}</span>
+        ${SEMANTICS_KEYS[s.semantics] ? `<span class="tag sem"${SEMANTICS_TITLE_KEYS[s.semantics] ? ` title="${escapeHTML(t(SEMANTICS_TITLE_KEYS[s.semantics]))}"` : ''}>${t(SEMANTICS_KEYS[s.semantics])}</span>` : ''}
       </span>
-      <span class="step-desc">${escapeHTML(s.label)}</span>
+      <span class="step-desc">${escapeHTML(localizedStepLabel(s.id, s.label))}</span>
     </label>
   `).join("");
   syncStepCards();
@@ -392,7 +403,7 @@ function renderSteps() {
 
 function renderCategories() {
   catsGrid.innerHTML = availableCategories.map((c) => `
-    <label class="chip"><input type="checkbox" class="cat-cb" value="${escapeHTML(c.id)}"><span>${escapeHTML(c.label)}</span></label>
+    <label class="chip"><input type="checkbox" class="cat-cb" value="${escapeHTML(c.id)}"><span>${escapeHTML(localizedCategoryLabel(c.id, c.label))}</span></label>
   `).join("");
   syncCats();
 }
@@ -412,14 +423,12 @@ function syncCats() {
   });
   const hasFileStep = getSelectedSteps().some(isPlanStepId);
   catsSectionEl.classList.toggle('dim', !hasFileStep);
-  catNoteEl.textContent = hasFileStep
-    ? 'yalnızca dup / big için — etkin'
-    : 'yalnızca dup / big için — dosya adımı seçince etkinleşir';
+  catNoteEl.textContent = hasFileStep ? t('cats.noteOn') : t('cats.noteDim');
 }
 
 function stepLabel(id) {
   const step = availableSteps.find((s) => s.id === id);
-  return step ? step.label : id;
+  return step ? localizedStepLabel(step.id, step.label) : id;
 }
 
 function getSelectedSteps() {
@@ -443,7 +452,7 @@ function showStatus(text, kind = "") {
   announcer.announce(text, kind === "error" || kind === "busy");
 }
 
-function showBusyStatus(text = "Meşgul: başka bir temizlik işlemi sürüyor. Kilit serbest kalınca yeniden deneyin.") {
+function showBusyStatus(text = t('status.busyDefault')) {
   showStatus(text, "busy");
   retryBtn.hidden = !busyRetry.pending;
 }
@@ -483,7 +492,8 @@ function renderLogTabs() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'pill-tab log-tab' + (label === activeLogLabel ? ' active' : '');
-    b.textContent = label;
+    b.textContent = logLabel(label);
+    b.dataset.label = label;
     logTabsEl.appendChild(b);
   }
 }
@@ -492,16 +502,16 @@ function renderLog() {
   if (activeLogLabel && logBuffers.has(activeLogLabel)) {
     const body = logBuffers.get(activeLogLabel);
     outputEl.innerHTML = colorizeLog(escapeHTML(body));
-    drawerMetaEl.textContent = `son işlem: ${activeLogLabel} · ${body.split("\n").length} satır`;
+    drawerMetaEl.textContent = plural('drawer.lastOp', body.split("\n").length, {label: logLabel(activeLogLabel), lines: body.split("\n").length});
   } else {
-    outputEl.innerText = 'Çıktı burada görünecek...';
-    drawerMetaEl.textContent = 'henüz çıktı yok';
+    outputEl.innerText = t('drawer.empty');
+    drawerMetaEl.textContent = t('drawer.noOutputYet');
   }
   renderLogTabs();
 }
 
 function setOutput(text, label, open = true) {
-  const body = text && String(text).trim() ? String(text) : "(Boş çıktı)";
+  const body = text && String(text).trim() ? String(text) : t('log.emptyOutput');
   activeLogLabel = label || 'genel';
   logBuffers.set(activeLogLabel, body);
   syncReceiptCard(body);
@@ -515,7 +525,7 @@ function setOutput(text, label, open = true) {
 logTabsEl.addEventListener('click', (e) => {
   const b = e.target.closest('.log-tab');
   if (!b) return;
-  activeLogLabel = b.textContent;
+  activeLogLabel = b.dataset.label || b.textContent;
   renderLog();
 });
 
@@ -554,11 +564,11 @@ btnCopy.onclick = async () => {
   }
   if (ok) {
     const old = btnCopy.innerText;
-    btnCopy.innerText = 'Kopyalandı ✓';
+    btnCopy.innerText = t('log.copied');
     setTimeout(() => { btnCopy.innerText = old; }, 1400);
-    showStatus("Çıktı panoya kopyalandı.", "success");
+    showStatus(t('log.copiedMsg'), "success");
   } else {
-    showStatus("Kopyalama desteklenmiyor; günlüğü seçip kopyalayın.", "error");
+    showStatus(t('log.copyUnsupported'), "error");
   }
 };
 
@@ -570,9 +580,7 @@ function syncApply() {
   const ready = !busy && currentPlan !== null && planHasWork(currentPlan);
   btnApply.disabled = !ready;
   btnApply.classList.toggle('ready', ready);
-  applyNoteEl.textContent = ready
-    ? 'plan bekliyor — silinen her yol yeniden doğrulanır'
-    : 'Uygula için önce plan oluşturun';
+  applyNoteEl.textContent = ready ? t('act.applyNoteReady') : t('act.applyNoteNone');
 }
 
 function setBusy(value) {
@@ -617,7 +625,7 @@ function syncReceiptCard(output) {
     return;
   }
   showCard('receiptCard', `
-    <div class="result-head"><h3>🧾 Silme makbuzu</h3><span class="when">son işlem</span></div>
+    <div class="result-head"><h3>${t('receipt.title')}</h3><span class="when">${t('receipt.lastOp')}</span></div>
     <ul class="receipt-lines">${lines.map((l) => `<li>${escapeHTML(l)}</li>`).join('')}</ul>
   `);
 }
@@ -653,7 +661,7 @@ function activateTab(name) {
 
 // Ana sekme rozetleri: sonuç sayısını başlıkta göster (0 → düz metin).
 function updateTabBadges(counts = {}) {
-  const labels = {temizlik: 'Temizlik', envanter: 'Envanter', tarama: 'Tarama'};
+  const labels = {temizlik: t('tab.cleanup'), envanter: t('tab.inventory'), tarama: t('tab.scan')};
   for (const name of TAB_NAMES) {
     const btn = document.querySelector(`.tab[data-tab="${name}"]`);
     if (btn) btn.textContent = tabLabel(labels[name], counts[name]);
@@ -743,7 +751,7 @@ function invalidatePlan() {
   currentPlan = null;
   removeCard('planCard');
   syncApply();
-  showStatus("Adım seçimi değişti. Planı yeniden oluşturun.");
+  showStatus(t('status.stepChanged'));
 }
 
 stepsGrid.addEventListener("change", (event) => {
@@ -801,7 +809,7 @@ function renderPlan(plan) {
     <div class="bar-row plan-row">
       <span class="p" title="${escapeHTML(stepLabel(step.id))}">${escapeHTML(step.id)}</span>
       <div class="bar-track"><i style="width:${barPercent(step.bytes, maxBytes)}%"></i></div>
-      <span class="v">${step.count} dosya</span>
+      <span class="v">${plural('common.files', step.count)}</span>
       <span class="v">${formatBytes(step.bytes)}</span>
     </div>
   `).join("");
@@ -809,37 +817,37 @@ function renderPlan(plan) {
     const paths = s.paths || [];
     const shown = paths.slice(0, 15);
     const more = s.count > shown.length
-      ? `<div class="more-note plan-more-note">+${s.count - shown.length} dosya daha — onay penceresinde listelenir</div>` : '';
+      ? `<div class="more-note plan-more-note">${plural('plan.moreFiles', s.count - shown.length)}</div>` : '';
     const list = shown.length > 0
       ? shown.map((p, idx) => {
           const sig = (s.signals || [])[idx] || '';
           const rec = (s.recs || [])[idx] || '';
-          return `<div class="file-row" data-step="${escapeHTML(s.id)}" data-path="${escapeHTML(p)}" data-signals="${escapeHTML(sig)}" data-rec="${escapeHTML(rec)}"><span class="p" title="${escapeHTML(p)}">${escapeHTML(p)}</span>${sig ? ` <span class="path-signals">${escapeHTML(sig)}</span>` : ''}${rec ? ` <span class="path-rec" title="Öneri">${escapeHTML(rec)}</span>` : ''}</div>`;
+          return `<div class="file-row" data-step="${escapeHTML(s.id)}" data-path="${escapeHTML(p)}" data-signals="${escapeHTML(sig)}" data-rec="${escapeHTML(rec)}"><span class="p" title="${escapeHTML(p)}">${escapeHTML(p)}</span>${sig ? ` <span class="path-signals">${escapeHTML(translateSignalText(sig))}</span>` : ''}${rec ? ` <span class="path-rec" title="${t('plan.recommendationTitle')}">${escapeHTML(translateRecommendation(rec))}</span>` : ''}</div>`;
         }).join('') + more
-      : '<div class="more-note plan-more-note">Dosya yolları özet için sınırlı; onay penceresinde görünür.</div>';
-    return {label: `${s.id} · ${s.count} dosya`, html: list};
+      : `<div class="more-note plan-more-note">${t('plan.pathsLimited')}</div>`;
+    return {label: `${s.id} · ${plural('common.files', s.count)}`, html: list};
   });
   const planFiles = stepSections.length > 1 ? subTabsHtml(stepSections) : (stepSections[0]?.html || '');
   const shownCount = steps.reduce((n, s) => n + Math.min(s.count || 0, (s.paths || []).length), 0);
   const planFilter = shownCount > 0
-    ? `<div class="plan-filter-row"><input id="plan-filter" type="search" placeholder="Yolda ara…" aria-label="Plan dosyalarında ara" autocomplete="off" spellcheck="false"><span id="plan-filter-count" class="more-note" role="status"></span></div>`
+    ? `<div class="plan-filter-row"><input id="plan-filter" type="search" placeholder="${t('plan.filterPlaceholder')}" aria-label="${t('plan.filterAria')}" autocomplete="off" spellcheck="false"><span id="plan-filter-count" class="more-note" role="status"></span></div>`
     : '';
   const diffChip = plan.diffPrevCreated
-    ? `<span class="stat">önceki plana göre +${plan.diffAdded} yeni · -${plan.diffRemoved} çıkan · ${plan.diffChanged} değişen</span>` : '';
+    ? `<span class="stat">${t('plan.diffChip', {added: plan.diffAdded, removed: plan.diffRemoved, changed: plan.diffChanged})}</span>` : '';
   const missingChip = plan.missing > 0
-    ? `<span class="stat warn">${plan.missing} dosya artık yok (atlandı)</span>` : '';
+    ? `<span class="stat warn">${plural('plan.missingChip', plan.missing)}</span>` : '';
   const dirChip = plan.dirCount > 0
-    ? `<span class="stat"><b>${plan.dirCount}</b> dizin (boşalınca kaldırılır)</span>` : '';
+    ? `<span class="stat">${plural('plan.dirChip', plan.dirCount)}</span>` : '';
   const lifecycleChip = plan.status
-    ? `<span class="stat">durum: ${escapeHTML(plan.status)} · ${plan.runs}. koşu (${escapeHTML(plan.lastRun || '?')}) · silinen ${plan.deleted} · eski ${plan.stale} · atlanan ${plan.skipped}${plan.failed ? ` · hatalı ${plan.failed}` : ''}</span>` : '';
+    ? `<span class="stat">${t('plan.lifecycle', {status: escapeHTML(plan.status), runs: plan.runs, lastRun: escapeHTML(plan.lastRun || '?'), deleted: plan.deleted, stale: plan.stale, skipped: plan.skipped})}${plan.failed ? t('plan.lifecycleFailed', {failed: plan.failed}) : ''}</span>` : '';
   const journal = (plan.journalText && (plan.journalStatus === 'suruyor' || plan.status === 'yarim' || plan.journalStatus === 'yarim'))
-    ? `<details class="receipt-details" open><summary>İşlem günlüğü (kesinti/son koşu)</summary><pre class="mono out">${escapeHTML(plan.journalText)}</pre></details>`
+    ? `<details class="receipt-details" open><summary>${t('plan.journalSummary')}</summary><pre class="mono out">${escapeHTML(plan.journalText)}</pre></details>`
     : '';
   showCard('planCard', `
     <div class="result-head">
-      <h3>📋 Plan hazır</h3><span class="when">uygulama her yolu silmeden önce yeniden doğrular</span>
+      <h3>${t('plan.readyTitle')}</h3><span class="when">${t('plan.readyWhen')}</span>
       <div class="stat-chips">
-        <span class="stat"><b>${plan.fileCount}</b> dosya</span>
+        <span class="stat">${plural('common.files', plan.fileCount)}</span>
         <span class="stat"><b>${formatBytes(plan.totalBytes)}</b></span>
         ${dirChip}
         ${missingChip}
@@ -851,7 +859,7 @@ function renderPlan(plan) {
     ${planFilter}
     ${planFiles}
     ${journal}
-    <p class="card-note">“Uygula”ya bastığınızda onay penceresi açılır; dosyaları ve dizinleri tek tek hariç tutabilirsiniz.</p>
+    <p class="card-note">${t('plan.cardNote')}</p>
   `);
   wirePlanFilter();
   announcer.announce(planSummaryText(plan));
@@ -859,11 +867,11 @@ function renderPlan(plan) {
 }
 
 function planSummaryText(plan) {
-  let text = `Plan hazır: ${plan.fileCount} dosya, ${formatBytes(plan.totalBytes)}.`;
-  if (plan.dirCount > 0) text += ` ${plan.dirCount} seçili dizin dosyalar silinince boşsa kaldırılır.`;
-  if (plan.missing > 0) text += ` ${plan.missing} dosya artık yok ve atlandı.`;
+  let text = t('plan.summaryText', {files: plan.fileCount, bytes: formatBytes(plan.totalBytes)});
+  if (plan.dirCount > 0) text += ' ' + plural('plan.summaryDirs', plan.dirCount);
+  if (plan.missing > 0) text += ' ' + plural('plan.summaryMissing', plan.missing);
   if (plan.diffPrevCreated) {
-    text += ` Önceki plana göre ${plan.diffAdded} yeni, ${plan.diffRemoved} çıkan, ${plan.diffChanged} boyutu değişen dosya.`;
+    text += ' ' + t('plan.summaryDiff', {added: plan.diffAdded, removed: plan.diffRemoved, changed: plan.diffChanged});
   }
   return text;
 }
@@ -901,7 +909,7 @@ function wirePlanFilter() {
       }
       panel.hidden = panel.querySelector('.file-row:not([hidden])') === null;
     });
-    if (countEl) countEl.textContent = filtering ? `${keep.size} yol gösteriliyor` : '';
+    if (countEl) countEl.textContent = filtering ? plural('plan.showingPaths', keep.size) : '';
   };
   input.addEventListener('input', apply);
 }
@@ -914,12 +922,12 @@ function renderConfirmStep(step) {
     <li class="modal-group">
       <div class="modal-group-head">
         <span>${escapeHTML(step.id)} — ${escapeHTML(stepLabel(step.id))}</span>
-        <span>${step.count} dosya · ${formatBytes(step.bytes)}</span>
+        <span>${plural('common.files', step.count)} · ${formatBytes(step.bytes)}</span>
       </div>
-      <input class="path-filter" data-step="${escapeHTML(step.id)}" placeholder="Yolda ara..." />
+      <input class="path-filter" data-step="${escapeHTML(step.id)}" placeholder="${t('plan.pathFilterPlaceholder')}" />
       <ul class="modal-paths" id="paths-${escapeHTML(step.id)}">
-        ${paths.map((path, idx) => `<li data-path="${escapeHTML(path.toLowerCase())}"><label><input type="checkbox" class="path-cb" value="${escapeHTML(path)}" ${excludedPaths.has(path) ? '' : 'checked'}> <code>${escapeHTML(path)}</code>${(step.signals || [])[idx] ? ` <span class="path-signals">${escapeHTML(step.signals[idx])}</span>` : ''}${(step.recs || [])[idx] ? ` <span class="path-rec" title="Öneri">${escapeHTML(step.recs[idx])}</span>` : ''}</label></li>`).join("")}
-        ${remaining > 0 ? `<li class="modal-more">+${remaining} dosya daha…</li>` : ""}
+        ${paths.map((path, idx) => `<li data-path="${escapeHTML(path.toLowerCase())}"><label><input type="checkbox" class="path-cb" value="${escapeHTML(path)}" ${excludedPaths.has(path) ? '' : 'checked'}> <code>${escapeHTML(path)}</code>${(step.signals || [])[idx] ? ` <span class="path-signals">${escapeHTML(translateSignalText(step.signals[idx]))}</span>` : ''}${(step.recs || [])[idx] ? ` <span class="path-rec" title="${t('plan.recommendationTitle')}">${escapeHTML(translateRecommendation(step.recs[idx]))}</span>` : ''}</label></li>`).join("")}
+        ${remaining > 0 ? `<li class="modal-more">${plural('plan.moreFilesShort', remaining)}</li>` : ""}
       </ul>
     </li>
   `;
@@ -931,12 +939,12 @@ function renderConfirmDirs() {
   return `
     <li class="modal-group">
       <div class="modal-group-head">
-        <span>Seçili dizinler — dosyalar silinince boşsa kaldırılır</span>
-        <span>${currentPlan.dirCount} dizin</span>
+        <span>${t('plan.confirmDirsTitle')}</span>
+        <span>${plural('common.dirs', currentPlan.dirCount)}</span>
       </div>
       <ul class="modal-paths">
         ${dirs.map((dir) => `<li><label><input type="checkbox" class="path-cb" value="${escapeHTML(dir)}" ${excludedPaths.has(dir) ? '' : 'checked'}> <code>${escapeHTML(dir)}</code></label></li>`).join("")}
-        ${currentPlan.dirCount > dirs.length ? `<li class="modal-more">+${currentPlan.dirCount - dirs.length} dizin daha…</li>` : ""}
+        ${currentPlan.dirCount > dirs.length ? `<li class="modal-more">${plural('plan.moreDirs', currentPlan.dirCount - dirs.length)}</li>` : ""}
       </ul>
     </li>`;
 }
@@ -974,11 +982,11 @@ function closeConfirm() {
 btnPlan.onclick = async () => {
   const selected = getSelectedSteps();
   if (selected.length === 0) {
-    showStatus("En az bir adım seçmelisiniz.", "error");
+    showStatus(t('status.selectStep'), "error");
     return;
   }
   if (!selected.some(isPlanStepId)) {
-    showStatus("Plan yalnızca dosya adımlarını kapsar (dup, big). Sistem adımları için Dry-Run kullanın.", "error");
+    showStatus(t('status.planFileStepsOnly'), "error");
     return;
   }
 
@@ -987,22 +995,22 @@ btnPlan.onclick = async () => {
   currentPlan = null;
   removeCard('planCard');
   syncApply();
-  showStatus("Plan hazırlanıyor... hiçbir dosya silinmez", "running");
-  setOutput("Bekleyin...", 'plan', false);
+  showStatus(t('status.planPreparing'), "running");
+  setOutput(t('status.waiting'), 'plan', false);
 
   try {
     const plan = await CreatePlanFiltered(selected, getSelectedCategories());
     setOutput(plan.output, 'plan oluşturuldu');
     if (plan.fileCount === 0) {
-      showStatus("Planda dosya yok; uygulanacak bir şey bulunamadı.", "error");
+      showStatus(t('status.planEmpty'), "error");
     } else {
       renderPlan(plan);
-      showStatus('Uygulamak için “Uygula”ya basın.', 'success');
+      showStatus(t('status.pressApply'), 'success');
     }
   } catch (err) {
     const msg = String(err);
     setOutput(msg, 'plan oluşturulamadı');
-    showRunFailure(err, "Plan oluşturulamadı: " + msg);
+    showRunFailure(err, t('status.planFailed', {error: translateKnownMessage(msg)}));
   } finally {
     setBusy(false);
   }
@@ -1024,8 +1032,8 @@ btnCancelApply.onclick = closeConfirm;
 btnConfirmApply.onclick = async () => {
   closeConfirm();
   setBusy(true);
-  showStatus("Temizlik uygulanıyor...", "running");
-  setOutput("Bekleyin...", 'uygulama', false);
+  showStatus(t('status.applying'), "running");
+  setOutput(t('status.waiting'), 'uygulama', false);
 
   try {
     if (excludedPaths.size > 0) {
@@ -1037,7 +1045,7 @@ btnConfirmApply.onclick = async () => {
     excludedPaths = new Set();
     removeCard('planCard');
     syncApply();
-    showStatus("Uygulama tamamlandı. Ayrıntılar çıktı günlüğünde.", "success");
+    showStatus(t('status.applyDone'), "success");
     loadTrashStatus();
   } catch (err) {
     setOutput(String(err), 'uygulama');
@@ -1045,8 +1053,8 @@ btnConfirmApply.onclick = async () => {
     // silinmiş dosyaları atlar.
     showRunFailure(
       err,
-      "Uygulama yarıda kaldı. Plan korundu: “Uygula” ile kaldığı yerden devam edebilirsiniz.",
-      "Meşgul: başka işlem kilidi tutuyor. Plan korundu; kilit kalkınca “Uygula” ile yeniden deneyin."
+      t('status.applyInterrupted'),
+      t('status.applyBusy')
     );
   } finally {
     setBusy(false);
@@ -1064,22 +1072,22 @@ document.addEventListener("keydown", (event) => {
 btnDryRun.onclick = async () => {
   const selected = getSelectedSteps();
   if (selected.length === 0) {
-    showStatus("En az bir adım seçmelisiniz.", "error");
+    showStatus(t('status.selectStep'), "error");
     return;
   }
 
   rememberRetry(() => btnDryRun.click());
   setBusy(true);
-  showStatus(`Dry-run çalışıyor (${selected.length} adım)... dosya silinmez`, "running");
-  setOutput("Bekleyin...", 'dry-run', false);
+  showStatus(t('status.dryRunRunning', {count: selected.length}), "running");
+  setOutput(t('status.waiting'), 'dry-run', false);
 
   try {
     const result = await DryRunCleanup(selected);
     setOutput(result, 'dry-run');
-    showStatus("Dry-run tamamlandı. Hiçbir dosya silinmedi.", "success");
+    showStatus(t('status.dryRunDone'), "success");
   } catch (err) {
     setOutput(String(err), 'dry-run');
-    showRunFailure(err, "Hata oluştu (günlüğe bakın)");
+    showRunFailure(err, t('status.genericFailure'));
   } finally {
     setBusy(false);
   }
@@ -1109,81 +1117,79 @@ function renderScan(scan) {
     const delta = prev && measured(spot) && measured(prev) && spot.status === prev.status
       ? signedDelta((spot.bytes || 0) - (prev.bytes || 0)) : null;
     const trend = measured(spot) ? trendDelta(spot.trend) : null;
-    const trendHtml = trend ? ` <span class="trend delta ${trend.delta > 0 ? 'up' : 'down'}" title="Son ${trend.points} taramanın eğilimi"><svg class="spark" viewBox="0 0 48 14" width="48" height="14" aria-hidden="true"><polyline points="${sparklinePoints(spot.trend, 48, 14)}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg> ${signedDelta(trend.delta).text} eğilim</span>` : '';
+    const trendHtml = trend ? ` <span class="trend delta ${trend.delta > 0 ? 'up' : 'down'}" title="${t('scan.trendTitle', {count: trend.points})}"><svg class="spark" viewBox="0 0 48 14" width="48" height="14" aria-hidden="true"><polyline points="${sparklinePoints(spot.trend, 48, 14)}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg> ${signedDelta(trend.delta).text} ${t('scan.trendWord')}</span>` : '';
     const reason = spot.note === 'sudo'
-      ? 'kök yetkisiyle ölçüldü'
-      : spot.status === 'denied' ? 'yetki yok: okunamıyor'
-      : spot.status === 'error' ? 'ölçüm başarısız'
-      : spot.status === 'partial' ? 'kısmi ölçüm' : '';
+      ? t('scan.reasonSudo')
+      : spot.status === 'denied' ? t('scan.reasonDenied')
+      : spot.status === 'error' ? t('scan.reasonError')
+      : spot.status === 'partial' ? t('scan.reasonPartial') : '';
     const acts = [];
     if (spot.step && measured(spot)) {
-      acts.push(`<button class="btn-link scan-clean-btn" data-index="${i}" data-action="clean">Temizle</button>`);
+      acts.push(`<button class="btn-link scan-clean-btn" data-index="${i}" data-action="clean">${t('scan.clean')}</button>`);
     }
     if (String(spot.path || '').startsWith('/')) {
-      acts.push(`<button class="btn-link scan-open-btn" data-index="${i}" data-action="open">Klasör</button>`);
+      acts.push(`<button class="btn-link scan-open-btn" data-index="${i}" data-action="open">${t('scan.folder')}</button>`);
     }
-    acts.push(`<button class="btn-link scan-copy-btn" data-index="${i}" data-action="copy">Kopyala</button>`);
+    acts.push(`<button class="btn-link scan-copy-btn" data-index="${i}" data-action="copy">${t('scan.copy')}</button>`);
 
     const detailActs = [];
     if (spot.step && measured(spot)) {
-      detailActs.push(`<button class="btn primary small scan-clean-btn" data-index="${i}" data-action="clean">Temizle (önce dry-run)</button>`);
+      detailActs.push(`<button class="btn primary small scan-clean-btn" data-index="${i}" data-action="clean">${t('scan.cleanDryrun')}</button>`);
     }
     if (String(spot.path || '').startsWith('/')) {
-      detailActs.push(`<button class="btn secondary small scan-open-btn" data-index="${i}" data-action="open">Klasörü aç</button>`);
+      detailActs.push(`<button class="btn secondary small scan-open-btn" data-index="${i}" data-action="open">${t('scan.openFolder')}</button>`);
     }
-    detailActs.push(`<button class="btn secondary small scan-copy-btn" data-index="${i}" data-action="copy">Yolu kopyala</button>`);
+    detailActs.push(`<button class="btn secondary small scan-copy-btn" data-index="${i}" data-action="copy">${t('scan.copyPath')}</button>`);
 
-    const deltaText = delta ? `<span class="delta ${delta.kind}">${delta.text}</span>` : '<span class="muted">önceki tarama yok / karşılaştırılamaz</span>';
+    const deltaText = delta ? `<span class="delta ${delta.kind}">${delta.text}</span>` : `<span class="muted">${t('scan.noPrev')}</span>`;
     const trendText = trend
-      ? `<span class="delta ${trend.delta > 0 ? 'up' : 'down'}">${signedDelta(trend.delta).text} (son ${trend.points} tarama)</span>`
-      : '<span class="muted">yeterli geçmiş yok</span>';
-    const hint = spot.hint ? escapeHTML(spot.hint) : '—';
+      ? `<span class="delta ${trend.delta > 0 ? 'up' : 'down'}">${signedDelta(trend.delta).text} ${t('scan.trendOf', {count: trend.points})}</span>`
+      : `<span class="muted">${t('scan.noHistory')}</span>`;
+    const hint = spot.hint ? escapeHTML(localizedSpotHint(spot.hint)) : '—';
     const note = reason || (spot.note ? escapeHTML(spot.note) : '—');
 
     return `
-    <div class="scan-row${measured(spot) ? '' : ' dim'}" data-scan-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(spot.path)} ayrıntısı">
+    <div class="scan-row${measured(spot) ? '' : ' dim'}" data-scan-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: spot.path}))}">
       <span class="scan-main">
         <span class="p" title="${escapeHTML(spot.path)}">${escapeHTML(spot.path)}</span>
-        <span class="scan-desc">${escapeHTML(spot.label)}${spot.hint ? ` · ${escapeHTML(spot.hint)}` : ''}${reason ? ` · <span class="scan-note">${escapeHTML(reason)}</span>` : ''}</span>
+        <span class="scan-desc">${escapeHTML(localizedSpotLabel(spot.label))}${spot.hint ? ` · ${escapeHTML(localizedSpotHint(spot.hint))}` : ''}${reason ? ` · <span class="scan-note">${escapeHTML(reason)}</span>` : ''}</span>
       </span>
       <div class="bar-track"><i style="width:${measured(spot) ? barPercent(spot.bytes, maxBytes) : 0}%"></i></div>
       <span class="v">${spotSizeText(spot)}${delta && delta.kind !== 'flat' ? ` <span class="delta ${delta.kind}">${delta.text}</span>` : ''}${trendHtml}</span>
       <span class="scan-actions">${acts.join('')}</span>
       <div class="scan-detail" aria-hidden="true">
         <div class="scan-detail-grid">
-          <div><b>Yol</b><div class="mono" style="word-break:break-all">${escapeHTML(spot.path)}</div></div>
-          <div><b>Kaynak</b><div>${escapeHTML(spot.label)}</div></div>
-          <div><b>Boyut</b><div>${spotSizeText(spot)}</div></div>
-          <div><b>Değişim</b><div>${deltaText}</div></div>
-          <div><b>Eğilim</b><div>${trendText}</div></div>
-          <div><b>Durum</b><div>${escapeHTML(String(spot.status || ''))}${spot.note === 'sudo' ? ' (sudo ile ölçüldü)' : ''}</div></div>
-          <div><b>Not</b><div>${escapeHTML(String(note))}</div></div>
-          <div><b>İpucu</b><div>${hint}</div></div>
+          <div><b>${t('scan.fPath')}</b><div class="mono" style="word-break:break-all">${escapeHTML(spot.path)}</div></div>
+          <div><b>${t('scan.fSource')}</b><div>${escapeHTML(localizedSpotLabel(spot.label))}</div></div>
+          <div><b>${t('scan.fSize')}</b><div>${spotSizeText(spot)}</div></div>
+          <div><b>${t('scan.fChange')}</b><div>${deltaText}</div></div>
+          <div><b>${t('scan.fTrend')}</b><div>${trendText}</div></div>
+          <div><b>${t('scan.fStatus')}</b><div>${escapeHTML(String(spot.status || ''))}${spot.note === 'sudo' ? ' ' + t('scan.sudoSuffix') : ''}</div></div>
+          <div><b>${t('scan.fNote')}</b><div>${escapeHTML(String(note))}</div></div>
+          <div><b>${t('scan.fHint')}</b><div>${hint}</div></div>
         </div>
         <div class="scan-detail-actions">${detailActs.join('')}</div>
       </div>
     </div>`;
   }).join("");
-  const atNote = scan.at > 0
-    ? `son tarama: ${new Date(scan.at * 1000).toLocaleString('tr-TR', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})} · ` : '';
-  const prevNote = scan.prevAt > 0
-    ? ` · farklar önceki taramaya göre (${new Date(scan.prevAt * 1000).toLocaleDateString('tr-TR')})` : '';
+  const atNote = scan.at > 0 ? t('scan.lastScan', {date: formatDateTime(scan.at * 1000)}) : '';
+  const prevNote = scan.prevAt > 0 ? t('scan.prevNote', {date: formatDate(scan.prevAt * 1000)}) : '';
   const partialWarn = scan.extraScanPartial
-    ? `<div class="trend-note"><b class="up">DİKKAT:</b> ek tarama tamamlanamadı (süre aşımı ya da okuma hatası); listede olmayan büyük dizinler eksik olabilir.</div>` : '';
+    ? `<div class="trend-note">${t('scan.partialWarn')}</div>` : '';
 
   const growBlock = growers.length > 0
-    ? `<div class="trend-note"><b class="up">Son taramaya göre büyüyenler:</b> ${growers.slice(0, 6).map((g) => {
-        const name = escapeHTML(g.spot.label || g.spot.path);
+    ? `<div class="trend-note"><b class="up">${t('scan.grewSince')}</b> ${growers.slice(0, 6).map((g) => {
+        const name = escapeHTML(localizedSpotLabel(g.spot.label || g.spot.path));
         return `<button class="btn-link scan-jump-btn" data-index="${spots.indexOf(g.spot)}" data-action="jump"><span class="scan-grow-badge">+${formatBytes(g.delta)}</span> ${name}</button>`;
-      }).join(' · ')}${growers.length > 6 ? ` <span class="muted">(+${growers.length - 6} daha)</span>` : ''}<div class="muted" style="margin-top:4px">Ayrıntı ve silme/temizlik için satıra tıklayın.</div></div>`
-    : (scan.prevAt > 0 ? `<div class="trend-note"><span class="muted">Son taramaya göre belirgin büyüme yok.</span></div>` : '');
+      }).join(' · ')}${growers.length > 6 ? ` <span class="muted">${t('scan.moreGrowing', {count: growers.length - 6})}</span>` : ''}<div class="muted" style="margin-top:4px">${t('scan.clickDetail')}</div></div>`
+    : (scan.prevAt > 0 ? `<div class="trend-note"><span class="muted">${t('scan.noGrowth')}</span></div>` : '');
 
   const card = showCard('scanCard', `
     <div class="result-head">
-      <h3>🔍 Sistem taraması</h3><span class="when">${atNote}ölçüm silmez; "Temizle" önce dry-run gösterir${prevNote}</span>
+      <h3>${t('scan.title')}</h3><span class="when">${atNote}${t('scan.whenSuffix')}${prevNote}</span>
       <div class="stat-chips">
-        ${growers.length > 0 ? `<span class="stat warn">${growers.length} büyüyen</span>` : ''}
-        <span class="stat"><b>${spots.length}</b> konum</span>
+        ${growers.length > 0 ? `<span class="stat warn">${plural('scan.growingBadge', growers.length)}</span>` : ''}
+        <span class="stat">${plural('scan.locations', spots.length)}</span>
         <span class="stat"><b>${formatBytes(scan.totalBytes)}</b></span>
       </div>
     </div>
@@ -1236,7 +1242,7 @@ function renderScan(scan) {
       try {
         await OpenFolder(spot.path);
       } catch (err) {
-        showStatus(`Klasör açılamadı: ${err}`, "error");
+        showStatus(t('status.folderOpenFailed', {error: translateKnownMessage(err)}), "error");
       }
     });
   });
@@ -1246,9 +1252,9 @@ function renderScan(scan) {
       const spot = spots[Number(btn.dataset.index)];
       try {
         await navigator.clipboard.writeText(spot.path);
-        showStatus("Yol kopyalandı.", "success");
+        showStatus(t('status.pathCopied'), "success");
       } catch {
-        showStatus("Yol kopyalanamadı.", "error");
+        showStatus(t('status.pathCopyFailed'), "error");
       }
     });
   });
@@ -1268,17 +1274,17 @@ async function runSpotClean(spot) {
   }
   if (!spot?.step) return;
   setBusy(true);
-  showStatus(`Dry-run: ${spot.step}...`, "running");
-  setOutput("Bekleyin...", 'dry-run', false);
+  showStatus(t('status.spotDryRunning', {step: spot.step}), "running");
+  setOutput(t('status.waiting'), 'dry-run', false);
   let dryRunOk = false;
   try {
     const result = await DryRunCleanup([spot.step]);
     setOutput(result, 'dry-run');
     dryRunOk = true;
-    showStatus(`Dry-run tamamlandı: ${spot.step}.`, "success");
+    showStatus(t('status.spotDryDone', {step: spot.step}), "success");
   } catch (err) {
     setOutput(String(err), 'dry-run');
-    showRunFailure(err, "Dry-run başarısız (günlüğe bakın).");
+    showRunFailure(err, t('status.spotDryFailed'));
   } finally {
     setBusy(false);
   }
@@ -1286,20 +1292,20 @@ async function runSpotClean(spot) {
 
   // Ask before doing anything destructive. The dry-run above is the preview.
   const ok = await confirmModal.confirm({
-    title: "Temizlik adımını çalıştır?",
-    description: `"${spot.step}" adımı gerçekten çalıştırılsın mı? Bu işlem geri alınamaz.`,
-    warning: "Önce dry-run çıktısı gösterildi; gerçek çalıştırmada adım kendi güvenlik kontrollerini yapar.",
-    lines: [`Konum: ${spot.path}`, `Ölçülen: ${spotSizeText(spot)}`],
-    confirmText: "Çalıştır",
+    title: t('confirm.spotTitle'),
+    description: t('confirm.spotDesc', {step: spot.step}),
+    warning: t('confirm.spotWarn'),
+    lines: [t('confirm.spotLineLoc', {path: spot.path}), t('confirm.spotLineSize', {size: spotSizeText(spot)})],
+    confirmText: t('confirm.run'),
   });
   if (!ok) {
-    showStatus("İptal edildi. Hiçbir dosya silinmedi.", "");
+    showStatus(t('status.cancelled'), "");
     return;
   }
 
   setBusy(true);
-  showStatus(`${spot.step} çalıştırılıyor...`, "running");
-  setOutput("Bekleyin...", spot.step, false);
+  showStatus(t('status.spotRunning', {step: spot.step}), "running");
+  setOutput(t('status.waiting'), spot.step, false);
   try {
     const result = await CleanStep(spot.step);
     setOutput(result, spot.step);
@@ -1312,12 +1318,12 @@ async function runSpotClean(spot) {
       renderScan(scan);
     } catch (e) {
       console.error(e);
-      refreshNote = ' Boyut tazelemesi başarısız: listedeki değerler temizlik öncesi hâlini gösterebilir.';
+      refreshNote = t('status.spotRefreshFailed');
     }
-    showStatus(`${spot.step} tamamlandı.${refreshNote}`, refreshNote ? 'error' : 'success');
+    showStatus(t('status.spotDone', {step: spot.step, refreshNote}), refreshNote ? 'error' : 'success');
   } catch (err) {
     setOutput(String(err), spot.step);
-    showRunFailure(err, "Adım başarısız (günlüğe bakın).");
+    showRunFailure(err, t('status.stepFailed'));
   } finally {
     setBusy(false);
   }
@@ -1356,39 +1362,39 @@ function renderPackages(groups) {
       if (multi) {
         const gi = pkgImageGroups.length;
         pkgImageGroups.push(members.filter((p) => !p.latest).map((p) => p.name));
-        html += `<div class="pkg-group-head">${escapeHTML(members[0].app || members[0].name.split('/').pop())} <span class="dim">(${members.length} sürüm)</span> <button type="button" class="btn-link pkg-old-plan" data-group="${gi}">Eski sürümleri plana ekle</button></div>`;
+        html += `<div class="pkg-group-head">${escapeHTML(members[0].app || members[0].name.split('/').pop())} <span class="dim">${plural('pkg.versions', members.length)}</span> <button type="button" class="btn-link pkg-old-plan" data-group="${gi}">${t('pkg.addOldVersions')}</button></div>`;
       }
       html += members.map((p) => pkgRow('appimage', p.name,
-        p.name.split('/').pop() + (multi && !p.latest ? ' · eski sürüm' : ''),
+        p.name.split('/').pop() + (multi && !p.latest ? t('pkg.oldVersionSuffix') : ''),
         p.version && p.version !== '-' ? p.version : '', p.sizeBytes, p.name)).join('');
     }
     return html;
   };
   const sections = [];
   const add = (label, html) => { if (html) sections.push({label, html}); };
-  add(`Yerel .deb ${(groups.local || []).length}`, aptRows(groups.local));
-  add(`Üçüncü taraf ${(groups.thirdParty || []).length}`, aptRows(groups.thirdParty));
-  add(`Artık yapılandırma (rc) ${(groups.residual || []).length}`, aptRows(groups.residual));
+  add(`${t('pkg.localDeb')} ${(groups.local || []).length}`, aptRows(groups.local));
+  add(`${t('pkg.thirdParty')} ${(groups.thirdParty || []).length}`, aptRows(groups.thirdParty));
+  add(`${t('pkg.residual')} ${(groups.residual || []).length}`, aptRows(groups.residual));
   add(`Snap ${(groups.snap || []).length}`, appRows('snap', groups.snap));
   add(`Flatpak ${(groups.flatpak || []).length}`, appRows('flatpak', groups.flatpak));
   add(`AppImage ${(groups.appImage || []).length}`, imageRows(groups.appImage));
   if (sections.length === 0) {
-    packagesEl.innerHTML = '<div class="result-empty">Elle ya da harici kaynaktan yüklenmiş uygulama bulunamadı.</div>';
+    packagesEl.innerHTML = `<div class="result-empty">${t('pkg.empty')}</div>`;
     return;
   }
   const total = sections.reduce((n, s) => n + (s.html.match(/pkg-check/g) || []).length, 0);
   packagesEl.innerHTML = `
     <div class="result-card">
       <div class="result-head">
-        <h3>📦 Harici uygulamalar</h3><span class="when">apt purge yapılandırmayı da siler; seçim yapıp kaldırın ya da simüle edin</span>
-        <div class="stat-chips"><span class="stat"><b>${total}</b> kayıt</span></div>
+        <h3>${t('pkg.title')}</h3><span class="when">${t('pkg.when')}</span>
+        <div class="stat-chips"><span class="stat">${plural('pkg.records', total)}</span></div>
       </div>
       ${sections.length > 1 ? subTabsHtml(sections) : sections[0].html}
       <div class="pkg-actions">
-        <button type="button" id="btn-pkg-sim" class="btn secondary small">Simülasyon (apt)</button>
-        <button type="button" id="btn-pkg-remove" class="btn danger small">Seçilenleri kaldır</button>
+        <button type="button" id="btn-pkg-sim" class="btn secondary small">${t('pkg.sim')}</button>
+        <button type="button" id="btn-pkg-remove" class="btn danger small">${t('pkg.remove')}</button>
       </div>
-      <p class="card-note">★ elle kurulmuş (apt-mark). Kaynak sınıflandırması apt politika tablosundan tahmin edilir; kaldırma bağımlılıkları apt ile çözer, sudo isteyebilir. AppImage dosyası doğrudan silinmez: seçip kaldırsanız bile silme planına eklenir — Temizlik sekmesinde Uygula'ya basınca silinir.</p>
+      <p class="card-note">${t('pkg.note')}</p>
     </div>`;
   packagesEl.querySelectorAll('.pkg-old-plan').forEach((btn) => {
     btn.onclick = () => { rememberRetry(() => addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || [])); addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || []); };
@@ -1406,7 +1412,7 @@ function disarmPkgRemove() {
   clearTimeout(pkgArmTimer);
   const btn = document.getElementById('btn-pkg-remove');
   if (btn) {
-    btn.textContent = 'Seçilenleri kaldır';
+    btn.textContent = t('pkg.remove');
     btn.classList.remove('ready');
   }
 }
@@ -1418,7 +1424,7 @@ const removeSelectedPackages = createPackagesRemover({
   checked: pkgChecked,
   removePackages: RemovePackages,
   removeApps: RemoveApps,
-  addImagesToPlan: (paths) => addAppImagesToPlan(paths, 'Plana eklemek için AppImage seçin.'),
+  addImagesToPlan: (paths) => addAppImagesToPlan(paths, t('plan.imagesEmptyMsg')),
   setBusy,
   setOutput,
   showStatus,
@@ -1431,22 +1437,22 @@ packagesEl.addEventListener('click', async (e) => {
   if (!btn) return;
   if (btn.id === 'btn-pkg-sim') {
     const names = pkgChecked('apt');
-    if (names.length === 0) { showStatus('Simülasyon için apt paketi seçin.', 'error'); return; }
+    if (names.length === 0) { showStatus(t('status.pkgSimSelect'), 'error'); return; }
     rememberRetry(() => document.getElementById('btn-pkg-sim')?.click());
     setBusy(true);
-    showStatus('Simülasyon çalışıyor... hiçbir şey silinmez', 'running');
+    showStatus(t('status.pkgSimRunning'), 'running');
     setOutput('Bekleyin...', 'paketler', false);
     try {
       setOutput(await RemovePackages(names, true), 'paketler');
-      showStatus('Simülasyon tamamlandı; hiçbir şey silinmedi.', 'success');
+      showStatus(t('status.pkgSimDone'), 'success');
     } catch (err) {
       setOutput(String(err), 'paketler');
-      showRunFailure(err, 'Simülasyon başarısız (günlüğe bakın).');
+      showRunFailure(err, t('status.pkgSimFailed'));
     } finally { setBusy(false); }
   } else if (btn.id === 'btn-pkg-remove') {
     if (!pkgArmed) {
       pkgArmed = true;
-      btn.textContent = 'Emin misiniz? Onay için tekrar basın';
+      btn.textContent = t('pkg.arm');
       btn.classList.add('ready');
       pkgArmTimer = setTimeout(disarmPkgRemove, 4000);
       return;
@@ -1467,19 +1473,19 @@ async function createPlanFromPathsUi(paths, { emptyMessage, emptyPlanMessage } =
   currentPlan = null;
   removeCard('planCard');
   syncApply();
-  showStatus('Plan hazırlanıyor... hiçbir dosya silinmez', 'running');
+  showStatus(t('status.planPreparing'), 'running');
   try {
     const plan = await CreatePlanFromPaths(paths);
     if (!planHasWork(plan)) {
-      showStatus(emptyPlanMessage || 'Planda öğe yok.', 'error');
+      showStatus(emptyPlanMessage || t('status.planEmptyGeneric'), 'error');
     } else {
       renderPlan(plan);
       activateTab('temizlik');
-      showStatus('Uygulamak için “Uygula”ya basın.', 'success');
+      showStatus(t('status.pressApply'), 'success');
     }
   } catch (err) {
     setOutput(String(err), 'plan oluşturulamadı');
-    showRunFailure(err, 'Plan oluşturulamadı: ' + String(err));
+    showRunFailure(err, t('status.planFailed', {error: translateKnownMessage(String(err))}));
   } finally {
     setBusy(false);
   }
@@ -1487,8 +1493,8 @@ async function createPlanFromPathsUi(paths, { emptyMessage, emptyPlanMessage } =
 
 function addAppImagesToPlan(paths, emptyMsg) {
   return createPlanFromPathsUi(paths, {
-    emptyMessage: emptyMsg || 'Plana eklemek için AppImage seçin.',
-    emptyPlanMessage: 'Planda dosya yok; seçilen AppImage bulunamadı.',
+    emptyMessage: emptyMsg || t('plan.imagesEmptyMsg'),
+    emptyPlanMessage: t('plan.imagesNotFound'),
   });
 }
 
@@ -1496,16 +1502,16 @@ const packagesLoader = createPackagesLoader({
   isBusy: () => busy,
   setBusy,
   scan: ScanPackages,
-  onStart: () => showStatus("Paketler taranıyor…", "running"),
+  onStart: () => showStatus(t('status.pkgScanning'), "running"),
   onSuccess: (data) => {
     renderPackages(data);
-    showStatus("Hazır");
+    showStatus(t('app.ready'));
   },
   onError: (err) => {
     console.error(err);
-    packagesEl.innerHTML = '<div class="result-empty">Paket taraması yapılamadı.</div>';
+    packagesEl.innerHTML = `<div class="result-empty">${t('pkg.scanFailed')}</div>`;
     setOutput(String(err), 'paket taraması');
-    showRunFailure(err, "Paket taraması yapılamadı (Paketler sekmesine bakın).");
+    showRunFailure(err, t('status.pkgScanFailedMsg'));
   },
 });
 
@@ -1520,14 +1526,14 @@ loadPackages();
 // Çalışan sistemin tanıma kartı: profil açılışta bir kez okunur.
 function renderProfile(p) {
   if (!p) {
-    profileEl.innerHTML = '<div class="result-empty">Sistem profili okunamadı.</div>';
+    profileEl.innerHTML = `<div class="result-empty">${t('profile.failed')}</div>`;
     return;
   }
   const chips = [];
   if (p.os) chips.push(`<span class="stat">🖥 <b>${escapeHTML(p.os)}</b></span>`);
-  if (p.kernel) chips.push(`<span class="stat">çekirdek <b>${escapeHTML(p.kernel)}</b></span>`);
-  if (p.cpu) chips.push(`<span class="stat">CPU <b>${escapeHTML(p.cpu)}</b>${p.cores ? ` · ${p.cores} çekirdek` : ''}</span>`);
-  if (p.ramTotalBytes > 0) chips.push(`<span class="stat">RAM <b>${formatBytes(p.ramTotalBytes)}</b>${p.ramAvailableBytes > 0 ? ` (boşta ${formatBytes(p.ramAvailableBytes)})` : ''}</span>`);
+  if (p.kernel) chips.push(`<span class="stat">${t('profile.kernel')} <b>${escapeHTML(p.kernel)}</b></span>`);
+  if (p.cpu) chips.push(`<span class="stat">CPU <b>${escapeHTML(p.cpu)}</b>${p.cores ? plural('profile.cores', p.cores) : ''}</span>`);
+  if (p.ramTotalBytes > 0) chips.push(`<span class="stat">RAM <b>${formatBytes(p.ramTotalBytes)}</b>${p.ramAvailableBytes > 0 ? t('profile.ramFree', {size: formatBytes(p.ramAvailableBytes)}) : ''}</span>`);
   if (p.hostname) chips.push(`<span class="stat mono">${escapeHTML(p.hostname)}</span>`);
   const diskRows = (p.disks || []).map((d) => `
     <div class="scan-row">
@@ -1539,7 +1545,7 @@ function renderProfile(p) {
   profileEl.innerHTML = `
     <div class="result-card">
       <div class="result-head">
-        <h3>🖥 Çalışan sistem</h3><span class="when">anlık tanıma · ölçüm hiçbir şeyi değiştirmez</span>
+        <h3>${t('profile.title')}</h3><span class="when">${t('profile.when')}</span>
         <div class="stat-chips">${chips.join('')}</div>
       </div>
       ${diskRows}
@@ -1548,7 +1554,7 @@ function renderProfile(p) {
 
 function loadProfile() {
   SystemProfile().then(renderProfile).catch(() => {
-    profileEl.innerHTML = '<div class="result-empty">Sistem profili okunamadı.</div>';
+    profileEl.innerHTML = `<div class="result-empty">${t('profile.failed')}</div>`;
   });
 }
 
@@ -1558,7 +1564,7 @@ function loadScheduledTasks() {
     document.getElementById('scheduled-task-refresh')?.addEventListener('click', loadScheduledTasks);
   }).catch((err) => {
     console.error(err);
-    scheduledTasksEl.innerHTML = '<div class="result-empty">Zamanlanmış görev bilgisi alınamadı.</div>';
+    scheduledTasksEl.innerHTML = `<div class="result-empty">${t('sched.failed')}</div>`;
   });
 }
 
@@ -1567,23 +1573,23 @@ function loadScheduledTasks() {
 // (ortam değişkeni tanımlıysa o baskın gelir ve burada işaretlenir).
 function renderKesifAyarlar(a) {
   if (!a) {
-    kesifAyarEl.innerHTML = '<div class="result-empty">Keşif eşikleri okunamadı.</div>';
+    kesifAyarEl.innerHTML = `<div class="result-empty">${t('kesif.failed')}</div>`;
     return;
   }
   const gib = a.alertBytes / 1073741824;
   kesifAyarEl.innerHTML = `
     <div class="result-card">
       <div class="result-head">
-        <h3>📈 Keşif büyüme uyarısı eşikleri</h3><span class="when">zamanlanan keşif karşılaştırması · dosyaya kaydedilir</span>
+        <h3>${t('kesif.title')}</h3><span class="when">${t('kesif.when')}</span>
       </div>
       <div class="ayar-grid">
-        <label>Büyüme eşiği (GiB) <input id="kesif-alert-gib" type="number" min="0" step="0.25" value="${gib}"></label>
-        <label>Yüzde eşiği (%) <input id="kesif-alert-pct" type="number" min="0" max="100" step="1" value="${a.alertPct}"></label>
-        <button id="kesif-ayar-kaydet" class="btn">Kaydet</button>
+        <label>${t('kesif.gibLabel')} <input id="kesif-alert-gib" type="number" min="0" step="0.25" value="${gib}"></label>
+        <label>${t('kesif.pctLabel')} <input id="kesif-alert-pct" type="number" min="0" max="100" step="1" value="${a.alertPct}"></label>
+        <button id="kesif-ayar-kaydet" class="btn">${t('kesif.save')}</button>
       </div>
       ${a.envOverride
-        ? '<div class="scan-note">KESIF_ALERT_BYTES / KESIF_ALERT_PCT ortam değişkeni tanımlı: zamanlanan keşif yapılandırma yerine ortam değerini kullanır.</div>'
-        : `<div class="scan-desc">Yapılandırma dosyası: <span class="mono">${escapeHTML(a.configPath)}</span></div>`}
+        ? `<div class="scan-note">${t('kesif.envNote')}</div>`
+        : `<div class="scan-desc">${t('kesif.configPath')} <span class="mono">${escapeHTML(a.configPath)}</span></div>`}
       <div id="kesif-ayar-durum" class="scan-desc" role="status"></div>
     </div>`;
   document.getElementById('kesif-ayar-kaydet').addEventListener('click', saveKesifAyarlar);
@@ -1591,7 +1597,7 @@ function renderKesifAyarlar(a) {
 
 function loadKesifAyarlar() {
   KesifAyarlari().then(renderKesifAyarlar).catch(() => {
-    kesifAyarEl.innerHTML = '<div class="result-empty">Keşif eşikleri okunamadı.</div>';
+    kesifAyarEl.innerHTML = `<div class="result-empty">${t('kesif.failed')}</div>`;
   });
 }
 
@@ -1600,13 +1606,13 @@ function saveKesifAyarlar() {
   const pct = parseInt(document.getElementById('kesif-alert-pct').value, 10);
   const durum = document.getElementById('kesif-ayar-durum');
   if (!Number.isFinite(gib) || gib < 0 || !Number.isInteger(pct) || pct < 0 || pct > 100) {
-    durum.textContent = 'Geçersiz değer: GiB en az 0, yüzde 0-100 olmalı.';
+    durum.textContent = t('kesif.invalid');
     return;
   }
   KesifAyarlariKaydet(Math.round(gib * 1073741824), pct).then(() => {
-    durum.textContent = 'Kaydedildi; zamanlanan keşif bir sonraki çalışmada kullanır.';
+    durum.textContent = t('kesif.saved');
     loadKesifAyarlar();
-  }).catch((e) => { durum.textContent = `Kaydedilemedi: ${e}`; });
+  }).catch((e) => { durum.textContent = t('kesif.saveFailed', {error: translateKnownMessage(e)}); });
 }
 
 // Çöp kutusu görünürlüğü: --cop-kutusu-durum özeti; boşaltma çift tıklama
@@ -1619,7 +1625,7 @@ function disarmTrashEmpty() {
   if (trashArmTimer) { clearTimeout(trashArmTimer); trashArmTimer = null; }
   const btn = document.getElementById('trash-empty-btn');
   if (btn) {
-    const label = btn.dataset.idleLabel || 'Şimdi tamamen boşalt';
+    const label = btn.dataset.idleLabel || t('trash.emptyNow');
     btn.textContent = label;
     btn.classList.remove('ready');
   }
@@ -1629,27 +1635,27 @@ function renderTrashStatus(st) {
   const el = document.getElementById('trash-card');
   if (!el) return;
   if (!st) {
-    el.innerHTML = '<div class="result-empty">Çöp kutusu durumu okunamadı.</div>';
+    el.innerHTML = `<div class="result-empty">${t('trash.failed')}</div>`;
     return;
   }
   const oldest = st.oldestName
-    ? `<span class="mono">${escapeHTML(st.oldestName)}</span> (${st.oldestAgeDays} gün önce, ${escapeHTML(st.oldestDate)})`
-    : 'yok';
+    ? `<span class="mono">${escapeHTML(st.oldestName)}</span> ${plural('trash.oldestAgo', st.oldestAgeDays, {days: st.oldestAgeDays, date: escapeHTML(st.oldestDate)})}`
+    : t('trash.none');
   const reclaim = st.sessions > 0
-    ? `<div class="scan-desc"><strong>Boşaltınca açılacak alan:</strong> ${escapeHTML(st.totalText)} <span class="muted">(kalıcı silme; geri alınamaz)</span></div>`
-    : `<div class="scan-desc muted">Çöp kutusu boş; açılacak alan yok.</div>`;
+    ? `<div class="scan-desc"><strong>${t('trash.reclaimLabel')}</strong> ${escapeHTML(st.totalText)} <span class="muted">${t('trash.reclaimNote')}</span></div>`
+    : `<div class="scan-desc muted">${t('trash.emptyBox')}</div>`;
   el.innerHTML = `
     <div class="result-card">
       <div class="result-head">
-        <h3>🗑️ Çöp kutusu</h3><span class="when">yer hesabı · geri alınabilir silmeler</span>
+        <h3>${t('trash.title')}</h3><span class="when">${t('trash.when')}</span>
       </div>
-      <div class="scan-desc"><strong>Tutulan alan:</strong> ${escapeHTML(st.totalText)} <span class="muted">(${Number(st.totalBytes).toLocaleString('tr-TR')} bayt)</span></div>
-      <div class="scan-desc"><strong>Bekleyen oturum:</strong> ${st.sessions}</div>
-      <div class="scan-desc"><strong>En eski kayıt:</strong> ${oldest}</div>
-      <div class="scan-desc">Saklama: ${st.retentionDays} gün · azami boyut: ${escapeHTML(st.maxBytesText)} · azami oturum: ${escapeHTML(st.maxSessionsText)}</div>
+      <div class="scan-desc"><strong>${t('trash.kept')}</strong> ${escapeHTML(st.totalText)} <span class="muted">${t('trash.bytesSuffix', {n: formatInt(st.totalBytes)})}</span></div>
+      <div class="scan-desc"><strong>${t('trash.sessions')}</strong> ${st.sessions}</div>
+      <div class="scan-desc"><strong>${t('trash.oldest')}</strong> ${oldest}</div>
+      <div class="scan-desc">${plural('trash.retentionLine', st.retentionDays, {retention: st.retentionDays, maxBytes: escapeHTML(st.maxBytesText), maxSessions: escapeHTML(st.maxSessionsText)})}</div>
       <div class="scan-desc">${escapeHTML(st.nextPrune || '')}</div>
       ${reclaim}
-      <button id="trash-empty-btn" class="btn" ${st.sessions > 0 ? '' : 'disabled'}>${st.sessions > 0 ? `Şimdi tamamen boşalt (${escapeHTML(st.totalText)} açılacak)` : 'Çöp kutusu zaten boş'}</button>
+      <button id="trash-empty-btn" class="btn" ${st.sessions > 0 ? '' : 'disabled'}>${st.sessions > 0 ? t('trash.emptyBtn', {size: escapeHTML(st.totalText)}) : t('trash.alreadyEmpty')}</button>
     </div>`;
   const tbtn = document.getElementById('trash-empty-btn');
   if (tbtn) {
@@ -1661,7 +1667,7 @@ function renderTrashStatus(st) {
 function loadTrashStatus() {
   TrashStatus().then(renderTrashStatus).catch(() => {
     const el = document.getElementById('trash-card');
-    if (el) el.innerHTML = '<div class="result-empty">Çöp kutusu durumu okunamadı.</div>';
+    if (el) el.innerHTML = `<div class="result-empty">${t('trash.failed')}</div>`;
   });
 }
 
@@ -1670,21 +1676,21 @@ async function emptyTrashNow() {
   if (!btn || btn.disabled) return;
   if (!trashArmed) {
     trashArmed = true;
-    btn.textContent = 'Emin misiniz? Kalıcı silinecek — tekrar basın';
+    btn.textContent = t('trash.arm');
     btn.classList.add('ready');
     trashArmTimer = setTimeout(disarmTrashEmpty, 4000);
     return;
   }
   disarmTrashEmpty();
   setBusy(true);
-  showStatus('Çöp kutusu boşaltılıyor...', 'running');
+  showStatus(t('status.trashEmptying'), 'running');
   setOutput('Bekleyin...', 'temizlik', false);
   try {
     setOutput(await EmptyTrash(), 'temizlik');
-    showStatus('Çöp kutusu boşaltıldı. Makbuz çıktı günlüğünde.', 'success');
+    showStatus(t('status.trashEmptied'), 'success');
   } catch (err) {
     setOutput(String(err), 'temizlik');
-    showRunFailure(err, 'Çöp kutusu boşaltılamadı (günlüğe bakın).');
+    showRunFailure(err, t('status.trashEmptyFailed'));
   } finally {
     setBusy(false);
     loadTrashStatus();
@@ -1696,38 +1702,38 @@ function renderDoctorHealth(findings) {
   const el = document.getElementById('health-card');
   if (!el) return;
   if (!findings) {
-    el.innerHTML = '<div class="result-empty">Sağlık denetimi okunamadı.</div>';
-    announcer.announce('Sağlık denetimi okunamadı.', true);
+    el.innerHTML = `<div class="result-empty">${t('health.failed')}</div>`;
+    announcer.announce(t('health.failed'), true);
     return;
   }
   const budget = findings.find((f) => f.text.startsWith('Durum bütçesi:'));
   const warns = findings.filter((f) => f.level === 'UYARI' && f !== budget);
   const infos = findings.filter((f) => f.level === 'BILGI');
   const oks = findings.filter((f) => f.level === 'OK' && f !== budget);
-  const row = (f) => `<div class="scan-desc"><span class="tag ${f.level === 'UYARI' ? 'file' : 'sys'}">${escapeHTML(f.level)}</span> ${escapeHTML(f.text)}</div>`;
+  const row = (f) => `<div class="scan-desc"><span class="tag ${f.level === 'UYARI' ? 'file' : 'sys'}">${escapeHTML(doctorLevel(f.level))}</span> ${escapeHTML(f.text)}</div>`;
   el.innerHTML = `
     <div class="result-card">
       <div class="result-head">
-        <h3>🩺 Sağlık</h3><span class="when">durum dosyaları · salt okunur denetim</span>
-        <button id="doctor-refresh" class="btn small">Yenile</button>
+        <h3>${t('health.title')}</h3><span class="when">${t('health.when')}</span>
+        <button id="doctor-refresh" class="btn small">${t('sched.refresh')}</button>
       </div>
-      <div class="scan-desc">${oks.length} uygun · ${warns.length} uyarı · ${infos.length} bilgi</div>
-      ${budget ? `<div class="scan-desc"><span class="tag ${budget.level === 'UYARI' ? 'file' : 'sys'}">DURUM</span> ${escapeHTML(budget.text)}</div>` : ''}
+      <div class="scan-desc">${oks.length} ${t('health.okWord')} · ${plural('health.warnWord', warns.length)} · ${infos.length} ${t('health.infoWord')}</div>
+      ${budget ? `<div class="scan-desc"><span class="tag ${budget.level === 'UYARI' ? 'file' : 'sys'}">${t('health.tagState')}</span> ${escapeHTML(budget.text)}</div>` : ''}
       ${warns.map(row).join('')}
       ${infos.map(row).join('')}
     </div>`;
   document.getElementById('doctor-refresh')?.addEventListener('click', loadDoctorHealth);
   announcer.announce(
-    `Sağlık denetimi tamamlandı: ${oks.length} uygun, ${warns.length} uyarı, ${infos.length} bilgi.`,
+    `${t('health.donePrefix')}: ${oks.length} ${t('health.okWord')}, ${plural('health.warnWord', warns.length)}, ${infos.length} ${t('health.infoWord')}.`,
     warns.length > 0);
 }
 
 function loadDoctorHealth() {
   const el = document.getElementById('health-card');
-  if (el) el.innerHTML = '<div class="result-empty">Sağlık denetimi koşuluyor…</div>';
+  if (el) el.innerHTML = `<div class="result-empty">${t('health.running')}</div>`;
   DoctorHealth().then(renderDoctorHealth).catch(() => {
-    if (el) el.innerHTML = '<div class="result-empty">Sağlık denetimi okunamadı.</div>';
-    announcer.announce('Sağlık denetimi okunamadı.', true);
+    if (el) el.innerHTML = `<div class="result-empty">${t('health.failed')}</div>`;
+    announcer.announce(t('health.failed'), true);
   });
 }
 
@@ -1735,28 +1741,26 @@ function loadDoctorHealth() {
 // bu kartı yeni toplamlarla günceller.
 function renderRemembered(rem) {
   if (!rem || !rem.hasPrevious) {
-    invRememberedEl.innerHTML = '<div class="result-empty">Henüz hatırlanan envanter yok. Envanter ölçümü yapın; özeti burada saklanır.</div>';
+    invRememberedEl.innerHTML = `<div class="result-empty">${t('rem.empty')}</div>`;
     return;
   }
-  const when = rem.createdEpoch > 0
-    ? new Date(rem.createdEpoch * 1000).toLocaleString('tr-TR') : '—';
+  const when = rem.createdEpoch > 0 ? formatDateTime(rem.createdEpoch * 1000) : '—';
   const chips = [
-    `<span class="stat"><b>${rem.trackedFiles || 0}</b> kayıtlı dosya</span>`,
-    `<span class="stat">diskte <b>${formatBytes(rem.totalDiskBytes)}</b></span>`,
+    `<span class="stat">${plural('rem.files', rem.trackedFiles || 0)}</span>`,
+    `<span class="stat">${t('rem.onDisk', {size: formatBytes(rem.totalDiskBytes)})}</span>`,
   ];
   if (rem.filesystem && rem.filesystem.availableBytes) {
-    chips.push(`<span class="stat">boş alan <b>${formatBytes(rem.filesystem.availableBytes)}</b></span>`);
+    chips.push(`<span class="stat">${t('rem.freeSpace', {size: formatBytes(rem.filesystem.availableBytes)})}</span>`);
   }
   if (rem.hasEarlierRecord) {
     const d = signedDelta((rem.totalDiskBytes || 0) - (rem.prevTotalDiskBytes || 0));
-    const prevWhen = rem.prevCreatedEpoch > 0
-      ? new Date(rem.prevCreatedEpoch * 1000).toLocaleDateString('tr-TR') : '';
+    const prevWhen = rem.prevCreatedEpoch > 0 ? formatDate(rem.prevCreatedEpoch * 1000) : '';
     const fileDelta = (rem.trackedFiles || 0) - (rem.prevTrackedFiles || 0);
-    const fileText = fileDelta === 0 ? 'dosya sayısı aynı'
-      : `${fileDelta > 0 ? '+' : ''}${fileDelta} dosya`;
-    chips.push(`<span class="stat" title="Önceki kayıt: ${escapeHTML(prevWhen)} · ${escapeHTML(fileText)}">önceki ölçüme göre <span class="${d.kind}">${d.text}</span></span>`);
+    const fileText = fileDelta === 0 ? t('rem.sameFileCount')
+      : t('rem.fileDelta', {delta: `${fileDelta > 0 ? '+' : ''}${fileDelta}`});
+    chips.push(`<span class="stat" title="${escapeHTML(t('rem.prevRecordTitle', {date: prevWhen, fileText}))}">${t('rem.vsPrev')} <span class="${d.kind}">${d.text}</span></span>`);
   }
-  if (!rem.complete) chips.push('<span class="stat warn">KISMİ kayıt</span>');
+  if (!rem.complete) chips.push(`<span class="stat warn">${t('rem.partial')}</span>`);
   const dirs = [...(rem.dirs || [])].sort((a, b) => (b.diskBytes || 0) - (a.diskBytes || 0)).slice(0, 5);
   const maxDir = Math.max(1, dirs[0]?.diskBytes || 0);
   const dirRows = dirs.map((d) => `
@@ -1764,12 +1768,12 @@ function renderRemembered(rem) {
       <span class="p" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</span>
       <div class="bar-track"><i style="width:${barPercent(d.diskBytes, maxDir)}%"></i></div>
       <span class="v">${formatBytes(d.diskBytes)}</span>
-      <span class="v">${d.count || 0} dosya</span>
+      <span class="v">${plural('common.files', d.count || 0)}</span>
     </div>`).join('');
   invRememberedEl.innerHTML = `
     <div class="result-card">
       <div class="result-head">
-        <h3>🗄 Son ölçümün kaydı</h3><span class="when">${escapeHTML(when)} · yeni ölçüm bu kaydı günceller</span>
+        <h3>${t('rem.title')}</h3><span class="when">${t('rem.when', {when: escapeHTML(when)})}</span>
         <div class="stat-chips">${chips.join('')}</div>
       </div>
       ${dirRows}
@@ -1801,11 +1805,11 @@ btnScan.onclick = async () => {
   const tick = () => {
     const sec = Math.max(0, Math.floor((Date.now() - started) / 1000));
     const detail = progress ? ` · ${progress}` : '';
-    showStatus(`Sistem taranıyor… ${sec} sn${detail} · hiçbir dosya silinmez`, "running");
+    showStatus(t('status.scanRunning', {sec, detail}), "running");
   };
   tick();
   const scanTimer = setInterval(tick, 1000);
-  setOutput("Bekleyin...", 'sistem taraması', false);
+  setOutput(t('status.waiting'), 'sistem taraması', false);
 
   try {
     const scan = await ScanBloat();
@@ -1814,15 +1818,15 @@ btnScan.onclick = async () => {
     renderScan(scan);
     updateTabBadges({tarama: scan.spots?.length || 0});
     showStatus(
-      `Tarama tamamlandı (${elapsed} sn): ${scan.spots.length} konum, ölçülen toplam ${formatBytes(scan.totalBytes)}. Hiçbir dosya silinmedi.`,
+      t('status.scanDone', {sec: elapsed, count: scan.spots.length, bytes: formatBytes(scan.totalBytes)}),
       "success"
     );
   } catch (err) {
     setOutput(String(err), 'sistem taraması');
     if (String(err).includes('iptal edildi')) {
-      showStatus("Tarama iptal edildi. Hiçbir dosya silinmedi.", "");
+      showStatus(t('status.scanCancelled'), "");
     } else {
-      showRunFailure(err, "Sistem taraması yapılamadı (günlüğe bakın).");
+      showRunFailure(err, t('status.scanFailed'));
     }
   } finally {
     clearInterval(scanTimer);
@@ -1846,8 +1850,7 @@ btnScanCancel.onclick = async () => {
 // The home filesystem meter in the top bar follows the latest inventory.
 function updateFsMini(fs) {
   if (!fs || !fs.totalBytes) return;
-  fsTextEl.innerHTML =
-    `Ev · <b>${formatBytes(fs.totalBytes)}</b> toplam, <b>${formatBytes(fs.availableBytes)}</b> boş`;
+  fsTextEl.innerHTML = t('fs.text', {total: formatBytes(fs.totalBytes), free: formatBytes(fs.availableBytes)});
   const usedPct = barPercent(fs.usedBytes, fs.totalBytes);
   fsFillEl.style.width = `${usedPct}%`;
   const freeRatio = fs.availableBytes / fs.totalBytes;
@@ -1864,9 +1867,9 @@ function renderInventory(inv) {
   const growing = (inv.growing || []).filter((g) => (g.deltaDiskBytes || 0) > 0);
   const openDeleted = inv.openDeleted || [];
   if (dirs.length === 0 && files.length === 0 && growing.length === 0 && openDeleted.length === 0) {
-    invResultsEl.innerHTML = '<div class="result-empty">Henüz envanter ölçümü yok. Aşağıdan Envanter düğmesiyle ölçüm yapın.</div>';
-    invGrowEl.innerHTML = '<div class="result-empty">Henüz envanter ölçümü yok.</div>';
-    invFilesEl.innerHTML = '<div class="result-empty">Henüz envanter ölçümü yok.</div>';
+    invResultsEl.innerHTML = `<div class="result-empty">${t('inv.emptyNoMeasure')}</div>`;
+    invGrowEl.innerHTML = `<div class="result-empty">${t('inv.empty')}</div>`;
+    invFilesEl.innerHTML = `<div class="result-empty">${t('inv.empty')}</div>`;
     for (const name of INV_SUBTABS) {
       const b = document.querySelector(`.inv-subtab[data-subtab="${name}"]`);
       if (b) b.textContent = subtabLabel(name, 0);
@@ -1876,20 +1879,20 @@ function renderInventory(inv) {
   }
   updateFsMini(inv.filesystem);
 
-  const chips = [`<span class="stat"><b>${inv.trackedFiles || 0}</b> izlenen dosya</span>`,
-    `<span class="stat">diskte <b>${formatBytes(inv.totalDiskBytes)}</b></span>`];
+  const chips = [`<span class="stat">${plural('inv.tracked', inv.trackedFiles || 0)}</span>`,
+    `<span class="stat">${t('rem.onDisk', {size: formatBytes(inv.totalDiskBytes)})}</span>`];
   if (inv.changes?.hasPrevious && inv.changes.deltaDiskBytes != null) {
     const d = signedDelta(inv.changes.deltaDiskBytes);
-    chips.push(`<span class="stat">fark <span class="${d.kind}">${d.text}</span></span>`);
+    chips.push(`<span class="stat">${t('inv.delta')} <span class="${d.kind}">${d.text}</span></span>`);
   }
   if (growing.length > 0) {
-    chips.push(`<span class="stat warn">${growing.length} büyüyen</span>`);
+    chips.push(`<span class="stat warn">${plural('scan.growingBadge', growing.length)}</span>`);
   }
   if (inv.openDeletedBytes > 0) {
-    chips.push(`<span class="stat">silinmiş-açık <b>${formatBytes(inv.openDeletedBytes)}</b></span>`);
+    chips.push(`<span class="stat">${t('inv.deletedOpenChip', {size: formatBytes(inv.openDeletedBytes)})}</span>`);
   }
   if (!inv.complete) {
-    chips.push(`<span class="stat warn">KISMİ tarama</span>`);
+    chips.push(`<span class="stat warn">${t('inv.partialScan')}</span>`);
   }
 
   const maxDir = Math.max(1, dirs[0]?.diskBytes || 0);
@@ -1897,30 +1900,30 @@ function renderInventory(inv) {
     const sd = signedDelta(d.deltaDiskBytes);
     const deltaText = sd.text || '—';
     return `
-    <div class="scan-row inv-row" data-inv-kind="dir" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(d.path)} ayrıntısı">
+    <div class="scan-row inv-row" data-inv-kind="dir" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: d.path}))}">
       <span class="scan-main">
         <span class="p" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</span>
-        <span class="scan-desc">dizin · disk kullanımı</span>
+        <span class="scan-desc">${t('inv.dirMeta')}</span>
       </span>
       <div class="bar-track"><i style="width:${barPercent(d.diskBytes, maxDir)}%"></i></div>
       <span class="v">${formatBytes(d.diskBytes)} <span class="d ${sd.kind}">${deltaText}</span></span>
       <span class="scan-actions">
-        <button type="button" class="btn secondary tiny inv-browse-btn" data-path="${escapeHTML(d.path)}">İçeriği gör</button>
-        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(d.path)}">Yolu kopyala</button>
-        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(d.path)}">Klasörü aç</button>
+        <button type="button" class="btn secondary tiny inv-browse-btn" data-path="${escapeHTML(d.path)}">${t('inv.viewContents')}</button>
+        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(d.path)}">${t('scan.copyPath')}</button>
+        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(d.path)}">${t('scan.openFolder')}</button>
       </span>
       <div class="scan-detail" aria-hidden="true">
         <div class="scan-detail-grid">
-          <div><b>Yol</b><div class="mono" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</div></div>
-          <div><b>Diskte</b><div>${formatBytes(d.diskBytes)}</div></div>
-          <div><b>Öncekiye göre</b><div class="${sd.kind}">${deltaText}</div></div>
-          <div><b>İçerik</b><div>“İçeriği gör” Klasörler sekmesinde bu klasörü açar (salt okunur).</div></div>
+          <div><b>${t('scan.fPath')}</b><div class="mono" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</div></div>
+          <div><b>${t('inv.dOnDisk')}</b><div>${formatBytes(d.diskBytes)}</div></div>
+          <div><b>${t('inv.dPrev')}</b><div class="${sd.kind}">${deltaText}</div></div>
+          <div><b>${t('inv.dContent')}</b><div>${t('inv.dContentText')}</div></div>
         </div>
       </div>
     </div>`;
   }).join('');
   const moreDirs = dirs.length > 8
-    ? `<div class="more-note">+${dirs.length - 8} dizin daha — Klasörler sekmesinden tamamına bakılabilir</div>` : '';
+    ? `<div class="more-note">${plural('inv.moreDirs', dirs.length - 8)}</div>` : '';
 
   let trend = '';
   const history = inv.history || [];
@@ -1929,8 +1932,8 @@ function renderInventory(inv) {
     const growDir = dirs.reduce((best, d) =>
       (d.deltaDiskBytes || 0) > (best?.deltaDiskBytes || 0) ? d : best, null);
     const growText = growDir && growDir.deltaDiskBytes > 0
-      ? ` — artışın çoğu <span class="mono">${escapeHTML(growDir.path)}</span> altında.` : '.';
-    trend = `<div class="trend-note">İlk görüntüden bu yana toplam fark: <b class="${td.kind}">${td.text}</b>${growText}</div>`;
+      ? t('inv.growSuffix', {path: `<span class="mono">${escapeHTML(growDir.path)}</span>`}) : '.';
+    trend = `<div class="trend-note">${t('inv.trendLine')} <b class="${td.kind}">${td.text}</b>${growText}</div>`;
   }
 
   const histAll = (inv.history || []).filter((p) => p.createdEpoch > 0 && (p.totalDiskBytes || 0) > 0);
@@ -1940,9 +1943,9 @@ function renderInventory(inv) {
   if (hist.length >= 2) {
     const values = hist.map((p) => p.totalDiskBytes);
     const line = sparklinePoints(values, 100, 32);
-    const fmtDate = (epoch) => new Date(epoch * 1000).toLocaleDateString('tr-TR', {day: 'numeric', month: 'short'});
+    const fmtDate = (epoch) => formatDateShort(epoch * 1000);
     histBlock = `
-      <div class="mini-title">Takip geçmişi <span class="mini-note">${hist.length} kayıt · ${fmtDate(hist[0].createdEpoch)} → ${fmtDate(hist[hist.length - 1].createdEpoch)}</span></div>
+      <div class="mini-title">${t('inv.historyTitle')} <span class="mini-note">${plural('inv.historyNote', hist.length, {from: fmtDate(hist[0].createdEpoch), to: fmtDate(hist[hist.length - 1].createdEpoch)})}</span></div>
       <svg class="hist-svg" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
         <polygon class="hist-area" points="${line} 100,32 0,32"></polygon>
         <polyline class="hist-line" points="${line}" vector-effect="non-scaling-stroke"></polyline>
@@ -1952,11 +1955,11 @@ function renderInventory(inv) {
   invResultsEl.innerHTML = `
     <div class="result-card" id="invCard">
       <div class="result-head">
-        <h3>📊 Envanter</h3><span class="when">akıllı takip · önceki görüntüyle karşılaştırmalı</span>
+        <h3>${t('invCard.title')}</h3><span class="when">${t('invCard.when')}</span>
         <div class="stat-chips">${chips.join('')}</div>
       </div>
       ${trend}${histBlock}
-      ${dirRows ? `<div class="mini-title" style="margin-top:10px">Dizinler <span class="mini-note">${dirs.length} kayıt · en büyük üstte · “İçeriği gör” ile gezinin</span></div>${dirRows}${moreDirs}` : '<div class="result-empty">Dizin verisi yok.</div>'}
+      ${dirRows ? `<div class="mini-title" style="margin-top:10px">${t('inv.dirsBlockTitle')} <span class="mini-note">${plural('inv.dirsBlockNote', dirs.length)}</span></div>${dirRows}${moreDirs}` : `<div class="result-empty">${t('inv.noDirData')}</div>`}
     </div>`;
   updateTabBadges({envanter: dirs.length + growing.length + files.length});
 
@@ -1965,105 +1968,105 @@ function renderInventory(inv) {
   if (growing.length > 0) {
     const maxGrow = Math.max(1, ...growing.map((x) => x.deltaDiskBytes || 0));
     const growRows = growing.slice(0, 8).map((g, i) => `
-    <div class="scan-row inv-row" data-inv-kind="grow" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(g.path)} ayrıntısı">
+    <div class="scan-row inv-row" data-inv-kind="grow" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: g.path}))}">
       <span class="scan-main grow-main">
-        <label class="grow-pick" title="Plana almak için seç"><input type="checkbox" class="inv-grow-check" value="${escapeHTML(g.path)}"></label>
+        <label class="grow-pick" title="${t('inv.pickTitle')}"><input type="checkbox" class="inv-grow-check" value="${escapeHTML(g.path)}"></label>
         <span class="grow-text">
           <span class="p" title="${escapeHTML(g.path)}">${escapeHTML(g.path)}</span>
-          <span class="scan-desc">önceki görüntüye göre büyüme</span>
+          <span class="scan-desc">${t('inv.growMeta')}</span>
         </span>
       </span>
       <div class="bar-track"><i style="width:${barPercent(g.deltaDiskBytes, maxGrow)}%"></i></div>
       <span class="v"><span class="delta up">+${formatBytes(g.deltaDiskBytes)}</span></span>
       <span class="scan-actions">
-        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(g.path)}">Yolu kopyala</button>
-        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(parentDir(g.path))}">Klasörü aç</button>
+        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(g.path)}">${t('scan.copyPath')}</button>
+        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(parentDir(g.path))}">${t('scan.openFolder')}</button>
       </span>
       <div class="scan-detail" aria-hidden="true">
         <div class="scan-detail-grid">
-          <div><b>Yol</b><div class="mono" title="${escapeHTML(g.path)}">${escapeHTML(g.path)}</div></div>
-          <div><b>Büyüme</b><div class="delta up">+${formatBytes(g.deltaDiskBytes)}</div></div>
-          <div><b>Eylem</b><div>Seçip "Büyüyenleri plana al" ile temizleme planına ekleyin (silme onaylı)</div></div>
+          <div><b>${t('scan.fPath')}</b><div class="mono" title="${escapeHTML(g.path)}">${escapeHTML(g.path)}</div></div>
+          <div><b>${t('inv.dGrowth')}</b><div class="delta up">+${formatBytes(g.deltaDiskBytes)}</div></div>
+          <div><b>${t('inv.dAction')}</b><div>${t('inv.dActionText')}</div></div>
         </div>
       </div>
     </div>`).join('');
     const moreGrow = growing.length > 8
-      ? `<div class="more-note">+${growing.length - 8} büyüyen daha — tamamı çıktı günlüğünde</div>` : '';
+      ? `<div class="more-note">${plural('inv.moreGrow', growing.length - 8)}</div>` : '';
     growBlock = `
       ${growRows}${moreGrow}
-      <div style="margin-top:10px"><button id="btn-inv-plan" class="btn secondary small" disabled>Büyüyenleri plana al</button></div>`;
+      <div style="margin-top:10px"><button id="btn-inv-plan" class="btn secondary small" disabled>${t('inv.planGrowers')}</button></div>`;
   }
   invGrowEl.innerHTML = `
     <div class="result-card" id="invGrowCard">
       <div class="result-head">
-        <h3>📈 Büyüyenler</h3><span class="when">önceki görüntüye göre artan dosyalar</span>
-        <div class="stat-chips">${growing.length > 0 ? `<span class="stat warn">${growing.length} büyüyen</span>` : '<span class="stat">büyüme yok</span>'}</div>
+        <h3>${t('inv.growTitle')}</h3><span class="when">${t('inv.growWhen')}</span>
+        <div class="stat-chips">${growing.length > 0 ? `<span class="stat warn">${plural('scan.growingBadge', growing.length)}</span>` : `<span class="stat">${t('inv.noGrowthChip')}</span>`}</div>
       </div>
-      ${growBlock || '<div class="result-empty">Önceki görüntüye göre belirgin büyüyen dosya yok.</div>'}
+      ${growBlock || `<div class="result-empty">${t('inv.noGrowthEmpty')}</div>`}
     </div>`;
 
   // Büyük dosyalar + silinmiş-açık paneli
   const maxFile = Math.max(1, ...files.map((f) => f.diskBytes || 0));
   const fileRows = files.slice(0, 6).map((f, i) => `
-    <div class="scan-row inv-row" data-inv-kind="file" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(f.path)} ayrıntısı">
+    <div class="scan-row inv-row" data-inv-kind="file" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: f.path}))}">
       <span class="scan-main">
         <span class="p" title="${escapeHTML(f.path)}">${escapeHTML(f.path)}</span>
-        <span class="scan-desc">${(f.labels || []).length ? (f.labels || []).map((l) => escapeHTML(l)).join(', ') : 'büyük dosya'}</span>
+        <span class="scan-desc">${(f.labels || []).length ? (f.labels || []).map((l) => escapeHTML(inventoryLabel(l))).join(', ') : t('inv.bigFileMeta')}</span>
       </span>
       <div class="bar-track"><i style="width:${barPercent(f.diskBytes, maxFile)}%"></i></div>
       <span class="v">${formatBytes(f.diskBytes)}</span>
       <span class="scan-actions">
-        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(f.path)}">Yolu kopyala</button>
-        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(parentDir(f.path))}">Klasörü aç</button>
+        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(f.path)}">${t('scan.copyPath')}</button>
+        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(parentDir(f.path))}">${t('scan.openFolder')}</button>
       </span>
       <div class="scan-detail" aria-hidden="true">
         <div class="scan-detail-grid">
-          <div><b>Yol</b><div class="mono" title="${escapeHTML(f.path)}">${escapeHTML(f.path)}</div></div>
-          <div><b>Boyut</b><div>${formatBytes(f.diskBytes)}</div></div>
-          <div><b>Etiketler</b><div>${(f.labels || []).length ? (f.labels || []).map((l) => `<span class="${labelClass(l)}">${escapeHTML(l)}</span>`).join(' ') : '—'}</div></div>
+          <div><b>${t('scan.fPath')}</b><div class="mono" title="${escapeHTML(f.path)}">${escapeHTML(f.path)}</div></div>
+          <div><b>${t('scan.fSize')}</b><div>${formatBytes(f.diskBytes)}</div></div>
+          <div><b>${t('inv.dLabels')}</b><div>${(f.labels || []).length ? (f.labels || []).map((l) => `<span class="${labelClass(l)}">${escapeHTML(inventoryLabel(l))}</span>`).join(' ') : '—'}</div></div>
         </div>
       </div>
     </div>`).join('');
   const moreFiles = files.length > 6
-    ? `<div class="more-note">+${files.length - 6} dosya daha — tamamı çıktı günlüğünde</div>` : '';
+    ? `<div class="more-note">${plural('inv.moreFiles', files.length - 6)}</div>` : '';
 
   let openBlock = '';
   if (openDeleted.length > 0) {
     const odRows = openDeleted.slice(0, 5).map((o, i) => `
-    <div class="scan-row inv-row" data-inv-kind="open" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(o.path)} ayrıntısı">
+    <div class="scan-row inv-row" data-inv-kind="open" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: o.path}))}">
       <span class="scan-main">
         <span class="p" title="${escapeHTML(o.path)}">${escapeHTML(o.path)}</span>
-        <span class="scan-desc">silinmiş ama süreç açık tutuyor · PID ${escapeHTML(o.pid)}</span>
+        <span class="scan-desc">${t('inv.odMeta', {pid: escapeHTML(o.pid)})}</span>
       </span>
       <div class="bar-track"><i style="width:0%"></i></div>
       <span class="v">${formatBytes(o.sizeBytes)}</span>
       <span class="scan-actions">
-        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(o.path)}">Yolu kopyala</button>
+        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(o.path)}">${t('scan.copyPath')}</button>
       </span>
       <div class="scan-detail" aria-hidden="true">
         <div class="scan-detail-grid">
-          <div><b>Yol</b><div class="mono" title="${escapeHTML(o.path)}">${escapeHTML(o.path)}</div></div>
-          <div><b>Boyut</b><div>${formatBytes(o.sizeBytes)}</div></div>
-          <div><b>Süreç</b><div class="mono">PID ${escapeHTML(o.pid)} · ${escapeHTML(o.command)}</div></div>
-          <div><b>Not</b><div>Alan, süreç kapanınca/restart olunca geri kazanılır. Betik bu dosyaları silmez.</div></div>
+          <div><b>${t('scan.fPath')}</b><div class="mono" title="${escapeHTML(o.path)}">${escapeHTML(o.path)}</div></div>
+          <div><b>${t('scan.fSize')}</b><div>${formatBytes(o.sizeBytes)}</div></div>
+          <div><b>${t('inv.dProcess')}</b><div class="mono">PID ${escapeHTML(o.pid)} · ${escapeHTML(o.command)}</div></div>
+          <div><b>${t('scan.fNote')}</b><div>${t('inv.dNoteText')}</div></div>
         </div>
       </div>
     </div>`).join('');
     const moreOd = openDeleted.length > 5
-      ? `<div class="more-note">+${openDeleted.length - 5} dosya daha — tamamı çıktı günlüğünde</div>` : '';
+      ? `<div class="more-note">${plural('inv.moreFiles', openDeleted.length - 5)}</div>` : '';
     openBlock = `
-      <div class="mini-title" style="margin-top:10px">Silinmiş ama açık <span class="mini-note">${openDeleted.length} kayıt</span></div>
+      <div class="mini-title" style="margin-top:10px">${t('inv.odTitle')} <span class="mini-note">${plural('inv.recordsNote', openDeleted.length)}</span></div>
       ${odRows}${moreOd}
-      <div class="od-guide">Bu dosyalar diskten silinmiş görünse de süreçler hâlâ açık tutuyor; alan, ilgili süreç yeniden başlatıldığında ya da kapandığında geri kazanılır. Betik bu dosyaları silmez — süreci siz kapatın.</div>`;
+      <div class="od-guide">${t('inv.odGuide')}</div>`;
   }
 
   invFilesEl.innerHTML = `
     <div class="result-card" id="invFilesCard">
       <div class="result-head">
-        <h3>📄 Büyük dosyalar</h3><span class="when">izlenen en büyük dosyalar · silme önerisi yok</span>
-        <div class="stat-chips"><span class="stat"><b>${files.length}</b> dosya</span>${openDeleted.length > 0 ? `<span class="stat warn">${openDeleted.length} silinmiş-açık</span>` : ''}</div>
+        <h3>${t('inv.filesCardTitle')}</h3><span class="when">${t('inv.filesCardWhen')}</span>
+        <div class="stat-chips"><span class="stat">${plural('common.files', files.length)}</span>${openDeleted.length > 0 ? `<span class="stat warn">${plural('inv.odChip', openDeleted.length)}</span>` : ''}</div>
       </div>
-      ${fileRows ? `<div class="mini-title">Büyük dosyalar <span class="mini-note">${files.length} kayıt</span></div>${fileRows}${moreFiles}` : '<div class="result-empty">Büyük dosya kaydı yok.</div>'}
+      ${fileRows ? `<div class="mini-title">${t('inv.bigFilesTitle')} <span class="mini-note">${plural('inv.recordsNote', files.length)}</span></div>${fileRows}${moreFiles}` : `<div class="result-empty">${t('inv.noBigFiles')}</div>`}
       ${openBlock}
     </div>`;
 
@@ -2117,10 +2120,10 @@ function renderFolderEntries() {
   const q = folderState.query;
   const visible = sortBrowseEntries(filterBrowseEntries(info?.entries, q), folderState.sort);
   const sum = browseSummary(info);
-  const bits = [`<b>${sum.dirs}</b> klasör`, `<b>${sum.files}</b> dosya`];
-  if (q) bits.push(`süzme: “${escapeHTML(q)}” → ${visible.length}`);
-  if (sum.truncated) bits.push('<span class="warn">ilk 500 girdi gösteriliyor</span>');
-  if (sum.warnings) bits.push(`<span class="warn">${sum.warnings} uyarı</span>`);
+  const bits = [plural('folder.metaDirs', sum.dirs), plural('common.files', sum.files)];
+  if (q) bits.push(t('folder.filterNote', {q: escapeHTML(q), n: visible.length}));
+  if (sum.truncated) bits.push(`<span class="warn">${t('folder.truncatedNote')}</span>`);
+  if (sum.warnings) bits.push(`<span class="warn">${plural('folder.warningsNote', sum.warnings)}</span>`);
   folderMetaEl.innerHTML = bits.join(' · ');
 
   const selected = folderState.selected;
@@ -2128,14 +2131,14 @@ function renderFolderEntries() {
     const size = entry.sizeComplete
       ? formatBytes(entry.sizeBytes)
       : `≥ ${formatBytes(entry.sizeBytes)}`;
-    const type = entry.isSymlink ? 'sembolik bağlantı' : entry.isDir ? 'klasör' : 'dosya';
+    const type = entry.isSymlink ? t('folder.typeSymlink') : entry.isDir ? t('folder.typeDir') : t('folder.typeFile');
     const open = entry.isDir && !entry.isSymlink
-      ? `<button type="button" class="btn secondary tiny folder-go" data-path="${escapeHTML(entry.path)}">Aç</button>`
+      ? `<button type="button" class="btn secondary tiny folder-go" data-path="${escapeHTML(entry.path)}">${t('folder.open')}</button>`
       : '';
-    const sys = `<button type="button" class="btn secondary tiny folder-sys" data-path="${escapeHTML(entry.path)}" title="Sistem dosya yöneticisinde aç">↗</button>`;
+    const sys = `<button type="button" class="btn secondary tiny folder-sys" data-path="${escapeHTML(entry.path)}" title="${t('folder.openSystemTitle')}">↗</button>`;
     const pick = entry.isSymlink
       ? '<span class="folder-pick-gap" aria-hidden="true"></span>'
-      : `<input type="checkbox" class="folder-pick" data-path="${escapeHTML(entry.path)}" aria-label="${escapeHTML(entry.name)} seç" ${selected.has(entry.path) ? 'checked' : ''}>`;
+      : `<input type="checkbox" class="folder-pick" data-path="${escapeHTML(entry.path)}" aria-label="${escapeHTML(t('folder.pickAria', {name: entry.name}))}" ${selected.has(entry.path) ? 'checked' : ''}>`;
     return `
       <div class="inv-browser-entry folder-row" data-name="${escapeHTML(entry.name)}">
         ${pick}
@@ -2147,7 +2150,7 @@ function renderFolderEntries() {
   }).join('');
 
   folderEntriesEl.innerHTML = rows ||
-    `<div class="result-empty">${q ? 'Süzmeye uyan girdi yok.' : 'Klasör boş.'}</div>`;
+    `<div class="result-empty">${q ? t('folder.emptyFiltered') : t('folder.emptyDir')}</div>`;
   syncFolderPlanButton();
 }
 
@@ -2155,7 +2158,7 @@ function syncFolderPlanButton() {
   if (!folderPlanBtn) return;
   const n = folderState.selected.size;
   folderPlanBtn.disabled = busy || n === 0;
-  folderPlanBtn.textContent = n > 0 ? `Seçilen ${n} öğeyi plana al` : 'Seçilenleri plana al';
+  folderPlanBtn.textContent = n > 0 ? plural('folder.planSelectedCount', n) : t('folder.planIdle');
 }
 
 async function loadFolderBrowser(relPath) {
@@ -2165,14 +2168,14 @@ async function loadFolderBrowser(relPath) {
   syncFolderPlanButton();
   renderFolderCrumbs(path);
   renderFolderShortcuts();
-  folderEntriesEl.innerHTML = '<div class="result-empty">Yükleniyor…</div>';
+  folderEntriesEl.innerHTML = `<div class="result-empty">${t('folder.loadingShort')}</div>`;
   try {
     folderState.info = await BrowseInventoryDirectory(path);
     renderFolderEntries();
     folderOpenOsBtn.disabled = false;
   } catch (err) {
     folderState.info = null;
-    folderEntriesEl.innerHTML = `<div class="inv-browser-warning">${escapeHTML(String(err))}</div>`;
+    folderEntriesEl.innerHTML = `<div class="inv-browser-warning">${escapeHTML(translateKnownMessage(String(err)))}</div>`;
     folderMetaEl.textContent = '';
     folderOpenOsBtn.disabled = true;
   }
@@ -2228,9 +2231,9 @@ folderEntriesEl?.addEventListener('click', async (e) => {
   if (sys) {
     try {
       await OpenFolder(sys.dataset.path || '.');
-      showStatus('Sistem dosya yöneticisinde açıldı.', 'success');
+      showStatus(t('status.folderOpened'), 'success');
     } catch (err) {
-      showStatus(`Açılamadı: ${err}`, 'error');
+      showStatus(t('status.openFailedShort', {error: translateKnownMessage(err)}), 'error');
     }
   }
 });
@@ -2249,7 +2252,7 @@ folderPlanBtn?.addEventListener('click', async () => {
   const paths = [...folderState.selected];
   rememberRetry(() => document.getElementById('folder-plan')?.click());
   await createPlanFromPathsUi(paths, {
-    emptyPlanMessage: 'Planda öğe yok; seçilenler artık bulunamadı.',
+    emptyPlanMessage: t('plan.emptyFromFolder'),
   });
   syncFolderPlanButton();
 });
@@ -2272,9 +2275,9 @@ folderUpBtn?.addEventListener('click', () => {
 folderOpenOsBtn?.addEventListener('click', async () => {
   try {
     await OpenFolder(folderState.path);
-    showStatus('Klasör sistem dosya yöneticisinde açıldı.', 'success');
+    showStatus(t('status.folderOpenOsOk'), 'success');
   } catch (err) {
-    showStatus(`Klasör açılamadı: ${err}`, 'error');
+    showStatus(t('status.folderOpenFailed', {error: translateKnownMessage(err)}), 'error');
   }
 });
 
@@ -2291,15 +2294,15 @@ document.addEventListener('click', async (e) => {
   const openBtn = e.target.closest('.inv-open-btn');
   if (openBtn) {
     e.stopPropagation();
-    try { await OpenFolder(openBtn.dataset.path); } catch (err) { showStatus(`Klasör açılamadı: ${err}`, "error"); }
+    try { await OpenFolder(openBtn.dataset.path); } catch (err) { showStatus(t('status.folderOpenFailed', {error: translateKnownMessage(err)}), "error"); }
     return;
   }
   const copyBtn = e.target.closest('.inv-copy-btn');
   if (copyBtn) {
     e.stopPropagation();
     const text = copyBtn.dataset.path || '';
-    try { await navigator.clipboard.writeText(text); showStatus('Yol kopyalandı.', 'success'); }
-    catch { showStatus('Yol kopyalanamadı.', 'error'); }
+    try { await navigator.clipboard.writeText(text); showStatus(t('status.pathCopied'), 'success'); }
+    catch { showStatus(t('status.pathCopyFailed'), 'error'); }
     return;
   }
   const row = e.target.closest('.inv-row');
@@ -2330,7 +2333,7 @@ document.addEventListener('change', (e) => {
   if (!btn) return;
   const n = document.querySelectorAll('.inv-grow-check:checked').length;
   btn.disabled = busy || n === 0;
-  btn.textContent = n > 0 ? `Seçilen ${n} büyüyen dosyayı plana al` : 'Büyüyenleri plana al';
+  btn.textContent = n > 0 ? plural('inv.planGrowersSelected', n) : t('inv.planGrowers');
 });
 
 document.addEventListener('click', async (e) => {
@@ -2338,7 +2341,7 @@ document.addEventListener('click', async (e) => {
   const paths = [...document.querySelectorAll('.inv-grow-check:checked')].map((cb) => cb.value);
   rememberRetry(() => document.getElementById('btn-inv-plan')?.click());
   await createPlanFromPathsUi(paths, {
-    emptyPlanMessage: 'Planda dosya yok; seçilen dosyalar artık bulunamadı.',
+    emptyPlanMessage: t('plan.growersNotFound'),
   });
 });
 
@@ -2350,11 +2353,11 @@ btnInventory.onclick = async () => {
   const started = Date.now();
   const tick = () => {
     const sec = Math.max(0, Math.floor((Date.now() - started) / 1000));
-    showStatus(`Envanter çıkarılıyor… ${sec} sn · hiçbir dosya silinmez`, "running");
+    showStatus(t('status.invRunning', {sec}), "running");
   };
   tick();
   const invTimer = setInterval(tick, 1000);
-  setOutput("Bekleyin...", 'envanter', false);
+  setOutput(t('status.waiting'), 'envanter', false);
   try {
     const inv = await ScanInventory();
     const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
@@ -2362,16 +2365,15 @@ btnInventory.onclick = async () => {
     renderInventory(inv);
     renderRemembered(rememberedFromInfo(inv));
     showStatus(
-      `Envanter tamamlandı (${elapsed} sn): ${inv.trackedFiles || 0} izlenen dosya, diskte ${formatBytes(inv.totalDiskBytes)}.` +
-      (inv.complete ? '' : ' Tarama kısmi (süre aşımı); toplamlar eksik olabilir.'),
+      t('status.invDone', {sec: elapsed, count: inv.trackedFiles || 0, bytes: formatBytes(inv.totalDiskBytes), partialNote: inv.complete ? '' : t('status.invPartialNote')}),
       "success"
     );
   } catch (err) {
     setOutput(String(err), 'envanter');
     if (String(err).includes('iptal edildi')) {
-      showStatus("Envanter taraması iptal edildi. Hiçbir dosya silinmez.", "");
+      showStatus(t('status.invCancelled'), "");
     } else {
-      showRunFailure(err, "Envanter çıkarılamadı (günlüğe bakın).");
+      showRunFailure(err, t('status.invFailed'));
     }
   } finally {
     clearInterval(invTimer);
@@ -2400,8 +2402,8 @@ btnClear.onclick = () => {
     drawerHeadEl.setAttribute('aria-expanded', 'false');
   }
   if (currentPlan === null) {
-    showStatus("Hazır. Hiçbir dosya silinmez.");
+    showStatus(t('app.readyTitle'));
   } else {
-    showStatus('Uygulamak için “Uygula”ya basın.', 'success');
+    showStatus(t('status.pressApply'), 'success');
   }
 };

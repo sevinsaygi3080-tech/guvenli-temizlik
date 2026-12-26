@@ -61,7 +61,10 @@ export function tabLabel(base, count) {
   return n > 0 ? `${base} (${n})` : base;
 }
 
+import {t} from './i18n.mjs';
+
 // Alt sekme kimliği → görünen etiket (rozetli güncelleme tek kaynaktan).
+// Türkçe değerler sözlük anahtarı olarak korunur; görünüm i18n üzerinden.
 export const SUBTAB_LABELS = {
   ozet: 'Özet',
   buyuyen: 'Büyüyenler',
@@ -73,7 +76,19 @@ export const SUBTAB_LABELS = {
   ayarlar: 'Ayarlar',
 };
 
+const SUBTAB_I18N_KEYS = {
+  ozet: 'invTab.summary',
+  buyuyen: 'invTab.growing',
+  dosyalar: 'invTab.files',
+  klasorler: 'invTab.folders',
+  kesif: 'scanTab.explore',
+  uygulamalar: 'scanTab.apps',
+  sistem: 'scanTab.system',
+  ayarlar: 'scanTab.settings',
+};
+
 export function subtabLabel(id, count) {
-  const base = SUBTAB_LABELS[id] ?? id;
+  const key = SUBTAB_I18N_KEYS[id];
+  const base = key ? t(key) : (SUBTAB_LABELS[id] ?? id);
   return tabLabel(base, count);
 }
