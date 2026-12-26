@@ -35,3 +35,34 @@ satır içi [OK] metni işaret sayılmaz
 		t.Errorf("boş çıktı bulgu üretmemeli: %+v", got)
 	}
 }
+
+func TestDoctorHealthRunsScriptAndParses(t *testing.T) {
+	out := "[OK] Python bulundu\n" +
+		"Yapılandırma dökümü (işaretçisiz satır)\n" +
+		"[UYARI] eski önbellek büyüyor\n" +
+		"[BILGI] zamanlayıcı kurulu değil\n"
+	app := &App{scriptPath: writeStubScript(t, "", 0, out)}
+
+	findings, err := app.DoctorHealth()
+	if err != nil {
+		t.Fatalf("DoctorHealth hata verdi: %v", err)
+	}
+	if len(findings) != 3 {
+		t.Fatalf("bulgu sayısı yanlış: %+v", findings)
+	}
+	want := []DoctorFinding{
+		{Level: "OK", Text: "Python bulundu"},
+		{Level: "UYARI", Text: "eski önbellek büyüyor"},
+		{Level: "BILGI", Text: "zamanlayıcı kurulu değil"},
+	}
+	for i, w := range want {
+		if findings[i] != w {
+			t.Errorf("bulgu %d yanlış: %+v (beklenen %+v)", i, findings[i], w)
+		}
+	}
+
+	broken := &App{scriptPath: writeStubScript(t, "", 1, "")}
+	if findings, err := broken.DoctorHealth(); err == nil || findings != nil {
+		t.Errorf("betik hatası bulgusuz yansımalıydı, gelen: %+v err=%v", findings, err)
+	}
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -602,5 +603,181 @@ func TestReadPlanLifecycleSummary(t *testing.T) {
 	}
 	if !strings.Contains(pending.Output, "durumu: yarim") || !strings.Contains(pending.Output, "3 silinen") {
 		t.Errorf("pending çıktısı özeti içermiyor: %q", pending.Output)
+	}
+}
+
+func TestNewAppStartupRestoresPlan(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	dir := filepath.Join(state, "guvenli-temizlik-ui")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writePlan(t, dir, planLine("big", "-", filepath.Join(dir, "aday.bin"), 10))
+	temp := filepath.Join(dir, planTempName)
+	if err := os.WriteFile(temp, []byte("yarım"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp()
+	if app == nil {
+		t.Fatal("NewApp nil döndürdü")
+	}
+	ctx := context.Background()
+	app.startup(ctx)
+	if app.ctx != ctx {
+		t.Error("startup ctx saklamalıydı")
+	}
+	if app.planPath != filepath.Join(dir, planFileName) {
+		t.Errorf("bekleyen plan geri yüklenmeliydi, gelen planPath=%q", app.planPath)
+	}
+	if _, err := os.Stat(temp); !os.IsNotExist(err) {
+		t.Errorf("yarım plan geçicisi startup'ta silinmeliydi, stat err=%v", err)
+	}
+	if app.scriptPath == "" || filepath.Base(app.scriptPath) != "guvenli-temizlik.sh" {
+		t.Errorf("betik yolu çözülemedi: %q", app.scriptPath)
+	}
+}
+
+func TestResolveScriptPathFindsRepoScript(t *testing.T) {
+	p := resolveScriptPath()
+	if p == "" {
+		t.Fatal("repo düzeninde betik bulunmalıydı")
+	}
+	if !filepath.IsAbs(p) {
+		t.Errorf("mutlak yol bekleniyordu: %q", p)
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Errorf("çözülen betik yok: %v", err)
+	}
+}
+
+func TestRestorePlanWithoutPlanAndShutdownTempCleanup(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	dir := filepath.Join(state, "guvenli-temizlik-ui")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{}
+	app.restorePlan()
+	if app.planPath != "" {
+		t.Errorf("plan yokken planPath boş kalmalıydı: %q", app.planPath)
+	}
+
+	plan := writePlan(t, dir, planLine("big", "-", filepath.Join(dir, "aday.bin"), 10))
+	temp := filepath.Join(dir, planTempName)
+	if err := os.WriteFile(temp, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app.shutdown(context.Background())
+	if _, err := os.Stat(temp); !os.IsNotExist(err) {
+		t.Errorf("shutdown yalnızca geçici planı silmeliydi, stat err=%v", err)
+	}
+	if _, err := os.Stat(plan); err != nil {
+		t.Errorf("shutdown bekleyen planı silmemeliydi: %v", err)
+	}
+}
+
+func TestDryRunCleanupWrapperArgs(t *testing.T) {
+	app := &App{scriptPath: writeArgsStub(t)}
+	out, err := app.DryRunCleanup([]string{"apt"})
+	if err != nil {
+		t.Fatalf("DryRunCleanup hata verdi: %v", err)
+	}
+	flat := strings.Join(strings.Fields(out), " ")
+	if !strings.Contains(flat, "--dry-run --sadece apt") {
+		t.Errorf("sarmalayıcı --sadece geçmeliydi:\n%s", out)
+	}
+	if strings.Contains(flat, "--kategori") {
+		t.Errorf("sarmalayıcı kategori geçmemeliydi:\n%s", out)
+	}
+}
+
+func TestCreatePlanWrapperFlow(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	dir := t.TempDir()
+	victim := writeVictim(t, dir, "aday.bin", 1234)
+	app := &App{scriptPath: writePlanStub(t, victim, 1234)}
+
+	info, err := app.CreatePlan([]string{"big"})
+	if err != nil {
+		t.Fatalf("CreatePlan hata verdi: %v", err)
+	}
+	if info.FileCount != 1 || info.TotalBytes != 1234 {
+		t.Errorf("plan özeti yanlış: %+v", info)
+	}
+	if app.planPath == "" {
+		t.Fatal("plan yolu kaydedilmeliydi")
+	}
+}
+
+func TestApplyPlanSuccessDiscardsPlan(t *testing.T) {
+	dir := t.TempDir()
+	victim := writeVictim(t, dir, "aday.bin", 10)
+	plan := writePlan(t, dir, planLine("big", "-", victim, 10))
+	app := &App{scriptPath: writeArgsStub(t), planPath: plan}
+
+	out, err := app.ApplyPlan()
+	if err != nil {
+		t.Fatalf("ApplyPlan hata verdi: %v", err)
+	}
+	if !strings.Contains(out, "--apply") {
+		t.Errorf("betik --apply ile çağrılmalıydı:\n%s", out)
+	}
+	if app.planPath != "" {
+		t.Error("başarılı uygulamada plan bırakılmamalıydı")
+	}
+	if _, err := os.Stat(plan); !os.IsNotExist(err) {
+		t.Errorf("plan dosyası silinmeliydi, stat err=%v", err)
+	}
+}
+
+func TestApplyPlanMissingFileDiscards(t *testing.T) {
+	app := &App{scriptPath: writeArgsStub(t),
+		planPath: filepath.Join(t.TempDir(), "yok.tsv")}
+	_, err := app.ApplyPlan()
+	if err == nil || !strings.Contains(err.Error(), "bulunamadı") {
+		t.Fatalf("kayıp plan anlaşılır hatayla dönmeliydi, gelen: %v", err)
+	}
+	if app.planPath != "" {
+		t.Error("kayıp plan bırakılmamalıydı")
+	}
+}
+
+func TestReadIslemGunluguSummary(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "islem.tsv")
+	body := "# durum\tsuruyor\n" +
+		"# kaynak\tplan\n" +
+		"# baslangic\t2026-01-01 10:00:00\n" +
+		"secildi\tbig\t/ev/a\t\n" +
+		"basladi\tbig\t/ev/a\t\n" +
+		"bitti\tbig\t/ev/a\tok\n" +
+		"secildi\tbig\t/ev/b\t\n" +
+		"hata\tbig\t/ev/b\tizin yok\n" +
+		"secildi\tdup\t/ev/c\t\n" +
+		"basladi\tdup\t/ev/d\t\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	status, text := readIslemGunlugu(path)
+	if status != "suruyor" {
+		t.Errorf("durum yanlış: %q", status)
+	}
+	for _, want := range []string{
+		"Kaynak: plan",
+		"Günlük durumu: suruyor",
+		"Sayım: bitti=1 atlandi=0 hata=1 bekliyor=2 kesintide=1 toplam=4",
+		"UYARI: 1 adım 'başladı' durumunda kaldı",
+		"[HATA] big  /ev/b  izin yok",
+		"Tamamlanan: 1 yol.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("günlük metninde bulunamadı: %q\n--- metin ---\n%s", want, text)
+		}
+	}
+	if s2, t2 := readIslemGunlugu(filepath.Join(t.TempDir(), "yok.tsv")); s2 != "" || t2 != "" {
+		t.Errorf("kayıp günlük boş dönmeliydi: %q %q", s2, t2)
 	}
 }

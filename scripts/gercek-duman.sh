@@ -149,14 +149,14 @@ else
     fi
     if (( geri_al == 1 )) || du_izin; then
         if purge_izin; then
-            if [[ -r $SUDOERSD ]] && ! grep -v '^[[:space:]]*#' "$SUDOERSD" | grep -q 'apt-get purge'; then
+            if [[ -r $SUDOERSD ]] && ! grep -q 'apt-get purge' < <(grep -v '^[[:space:]]*#' "$SUDOERSD"); then
                 bad "EN AZ-YETKİ İHLALİ: kurulan dosya purge içermiyor ama purge parolasız geçti (genel NOPASSWD ALL?) — bu makine dar varsayılan iddiası için uygun değil"
             else
                 ok "mevcut kapsam GENİŞ: apt-get purge parolasız kabul (apt-snap-kaldirma opt-in davranışı)"
                 log "  Öneri: dara çekmek için scripts/sudoers-kur.sh kur apt-cache"
             fi
         else
-            if [[ -r $SUDOERSD ]] && grep -v '^[[:space:]]*#' "$SUDOERSD" | grep -q 'apt-get purge'; then
+            if [[ -r $SUDOERSD ]] && grep -q 'apt-get purge' < <(grep -v '^[[:space:]]*#' "$SUDOERSD"); then
                 bad "geniş kural satırı var ama purge parolasız reddediliyor (satır/kullanıcı uyuşmazlığı — visudo -c denetleyin)"
             else
                 ok "NEGATIVE: apt-get purge parolasız REDDEDİLDİ (en az-yetki kapsamı doğrulandı)"

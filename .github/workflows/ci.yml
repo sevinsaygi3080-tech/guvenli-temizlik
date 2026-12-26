@@ -38,13 +38,20 @@ jobs:
       - name: Shellcheck (main script)
         run: shellcheck -s bash -S warning guvenli-temizlik.sh install.sh
       - name: Shellcheck (packaging scripts)
-        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh scripts/ci-deb-roundtrip.sh scripts/ci-arm64-smoke.sh scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh scripts/packaging-test.sh scripts/restore-drill-test.sh scripts/release-imza-kur.sh scripts/surum-artir.sh
+        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh scripts/ci-deb-roundtrip.sh scripts/ci-arm64-smoke.sh scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh scripts/packaging-test.sh scripts/restore-drill-test.sh scripts/release-imza-kur.sh scripts/surum-artir.sh scripts/aur-yayin.sh scripts/ppa-yayin.sh
       - name: Run unit tests
         env:
           GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU: "1"
         run: bash guvenli-temizlik-test.sh
       - name: Packaging checks (RPM/AUR/PPA statik)
         run: bash scripts/packaging-test.sh
+      - name: Shellcheck (fixture scripts)
+        run: shellcheck -s bash -S warning scripts/doctor-check.sh scripts/budget-check.sh scripts/kaldir.sh scripts/kaldir-test.sh scripts/gercek-duman.sh scripts/sudoers-kur.sh scripts/check-appimage-tools.sh scripts/atspi-test.sh scripts/check.sh
+      - name: Doctor/bütçe/kaldırma fixture testleri
+        run: |
+          bash scripts/doctor-check.sh
+          bash scripts/budget-check.sh
+          bash scripts/kaldir-test.sh
       - name: Restore drill (byte-byte geri alma)
         run: bash scripts/restore-drill-test.sh
       - name: Build frontend (for Go embed)
@@ -90,6 +97,7 @@ jobs:
           python3 tests/fuzz_safe_delete.py 2000
           python3 tests/test_category_and_safety.py
           python3 tests/test_envanter.py
+          python3 tests/test_sbom.py
 
   # arm64 ikilisi native ARM koşucusunda derlenir; emülasyon dumanı ve
   # .deb turları ayrı işlerde koşulur (donanım beklemeden mimari/paket
