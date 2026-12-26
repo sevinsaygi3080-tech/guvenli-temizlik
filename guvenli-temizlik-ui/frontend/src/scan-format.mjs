@@ -1,5 +1,6 @@
 // Boyut ve ölçüm etiketi biçimlendirmesi. Tarama paneli bunları kullanır;
 // DOM'suz birim testi (scan-format.test.mjs) aynı fonksiyonları sınar.
+import {t} from './i18n.mjs';
 
 export function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) {
@@ -21,10 +22,10 @@ export function formatBytes(bytes) {
 // gösterilir ama "(kısmi)" etiketiyle eksik olabileceği belirtilir.
 export function spotSizeText(spot) {
   if (spot?.status === "partial") {
-    return `${formatBytes(spot.bytes)} (kısmi)`;
+    return t('common.partialSize', {size: formatBytes(spot.bytes)});
   }
   if (spot?.status !== "ok") {
-    return "ölçülemedi";
+    return t('common.unmeasured');
   }
   return formatBytes(spot.bytes);
 }

@@ -4,6 +4,8 @@
 // Uygula'ya basınca, özet doğrulamasıyla silinir). Bu ayrım kaldırma akışının
 // kendisinde uygulanır; AppImage seçimi "Seçilenleri kaldır"dan da sessizce
 // yok sayılmamalıdır.
+import {t} from './i18n.mjs';
+
 export function createPackagesRemover({checked, removePackages, removeApps, addImagesToPlan, setBusy, setOutput, showStatus, showFailure, reload}) {
   return async function removeSelected() {
     const aptNames = checked('apt');
@@ -11,7 +13,7 @@ export function createPackagesRemover({checked, removePackages, removeApps, addI
     const flatNames = checked('flatpak');
     const imageNames = checked('appimage');
     if (aptNames.length === 0 && snapNames.length === 0 && flatNames.length === 0 && imageNames.length === 0) {
-      showStatus('Kaldırmak için en az bir paket/uygulama ya da AppImage seçin.', 'error');
+      showStatus(t('pkgRemove.none'), 'error');
       return;
     }
     const outputs = [];
@@ -19,7 +21,7 @@ export function createPackagesRemover({checked, removePackages, removeApps, addI
     let failure;
     if (aptNames.length > 0 || snapNames.length > 0 || flatNames.length > 0) {
       setBusy(true);
-      showStatus('Kaldırma çalışıyor...', 'running');
+      showStatus(t('pkgRemove.running'), 'running');
       setOutput('Bekleyin...', 'paketler', false);
       try {
         // Simülasyon yok: simülasyon ayrı düğmededir; bu akış purge'tur.
@@ -31,15 +33,15 @@ export function createPackagesRemover({checked, removePackages, removeApps, addI
         failure = err;
         outputs.push(String(err));
       }
-      setOutput(outputs.join('\n\n') || '(çıktı yok)', 'paketler');
+      setOutput(outputs.join('\n\n') || t('log.noOutputParen'), 'paketler');
       setBusy(false);
     }
     if (failed) {
       showFailure(
         failure,
-        'Kaldırma tamamlanamadı (günlüğe bakın).' +
-          (imageNames.length > 0 ? " Seçilen AppImage'lar plana eklenmedi; yeniden deneyin." : ''),
-        'Meşgul: başka işlem kilidi tuttu. Kaldırma kısmen uygulanmış olabilir; günlüğü kontrol edip kilit kalkınca yeniden deneyin.'
+        t('pkgRemove.failed') +
+          (imageNames.length > 0 ? t('pkgRemove.failedImages') : ''),
+        t('pkgRemove.busy')
       );
       return;
     }
@@ -47,7 +49,7 @@ export function createPackagesRemover({checked, removePackages, removeApps, addI
       await addImagesToPlan(imageNames);
       return;
     }
-    showStatus('Seçilen uygulamalar kaldırıldı.', 'success');
+    showStatus(t('pkgRemove.done'), 'success');
     reload();
   };
 }

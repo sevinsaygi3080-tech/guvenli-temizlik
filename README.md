@@ -621,6 +621,8 @@ cp guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui ~/.local/bin/
 ```
 
 Etiket gereklidir: Debian trixie'de yalnızca `webkit2gtk-4.1` vardır.
+Arayüz varsayılan Türkçe açılır; üst bardaki seçiciyle İngilizce'ye
+geçilebilir (betik/CLI Türkçe kalır, plan biçimi değişmez).
 Başlatıcı kaydı `~/.local/share/applications/guvenli-temizlik.desktop`;
 kurulumda `guvenli-temizlik`, `guvenli-temizlik-envanter.py`,
 `guvenli-temizlik-safe-delete.py` ve `guvenli-temizlik-ui` birlikte durur.

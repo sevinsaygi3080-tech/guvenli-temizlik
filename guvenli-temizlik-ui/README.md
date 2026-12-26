@@ -48,6 +48,19 @@ guvenli-temizlik-ui/
 └── wails.json
 ```
 
+## Dil (Türkçe / English)
+
+Arayüz varsayılan olarak Türkçe açılır; üst bardaki dil seçiciyle
+**English**'e geçilebilir (seçim `localStorage`'da saklanır;
+`?lang=en` de aynı açılışı sağlar). Çeviri katmanı
+`frontend/src/i18n.mjs` içindedir: arayüzün kendi metinleri sözlükten
+gelir; Go/betikten gelen sabit sözlük (adım/kategori etiketleri, tarama
+noktası etiketleri, plan sinyalleri ve önerileri) kaynakta Türkçe kalır
+ve gösterimde çevrilir — plan biçimi ve shell↔Go paritesi değişmez.
+Yeni kullanıcı metni eklerken anahtarı iki sözlüğe de ekleyin;
+`src/i18n.test.mjs` sözlük paritesini ve backend etiket kapsamını sınar.
+Çıktı günlüğü (çekirdek betik çıktısı) iki dilde de Türkçe kalır.
+
 ## Sonraki adımlar
 
 1. Çöp kutusu ve geri alma arayüzü

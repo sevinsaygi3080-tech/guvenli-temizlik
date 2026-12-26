@@ -139,6 +139,17 @@
   transition: width 0.3s;
 }
 
+.locale-select {
+  background: rgba(30, 41, 59, 0.75);
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 0.78rem;
+  flex: none;
+  cursor: pointer;
+}
+
 .status-pill {
   display: flex;
   align-items: center;
