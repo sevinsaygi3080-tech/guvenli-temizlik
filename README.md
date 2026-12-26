@@ -628,9 +628,13 @@ kurulumda `guvenli-temizlik`, `guvenli-temizlik-envanter.py`,
 `guvenli-temizlik-safe-delete.py` ve `guvenli-temizlik-ui` birlikte durur.
 
 Arayüz tek pencerede sekmelidir: **Temizlik** (adımlar, kategoriler, plan),
-**Envanter** ve **Tarama** bölümleri üst barın altındaki sekme çubuğundan
-geçilir. Tarama sekmesi çalışan sistemin profilini (OS, çekirdek, CPU,
-RAM, diskler) anlık ölçümle gösterir; altında zamanlanmış görevler kartı
+**Envanter**, **Tarama** (keşif sonuçları ve harici uygulamalar) ve
+**Sistem** bölümleri üst barın altındaki sekme çubuğundan geçilir. Alt
+eylem çubuğu aktif sekmeye göre yalnız ilgili eylemleri gösterir
+(Temizlik'te plan/uygulama, Envanter'de ölçüm, Tarama'da sistem tarama;
+Sistem sekmesinde çubuk gizlidir). Sistem sekmesi çalışan sistemin
+profilini (OS, çekirdek, CPU, RAM, diskler) anlık ölçümle gösterir;
+zamanlanmış görevler kartı
 dört systemd kullanıcı zamanlayıcısının (çöp kutusu, envanter, haftalık
 temizlik, keşif) kurulu/etkin durumunu, son çalışma sonucunu ve zamanını,
 sonraki tetiklemeyi gösterir — başarısız görevde son günlük satırlarıyla

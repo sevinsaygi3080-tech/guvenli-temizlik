@@ -388,6 +388,7 @@ export const MESSAGES = {
     'tab.cleanup': 'Temizlik',
     'tab.inventory': 'Envanter',
     'tab.scan': 'Tarama',
+    'tab.system': 'Sistem',
     'tabs.aria': 'Bölümler',
     'inv.subtabsAria': 'Envanter alt bölümleri',
     'scan.subtabsAria': 'Tarama alt bölümleri',
@@ -397,8 +398,6 @@ export const MESSAGES = {
     'invTab.folders': 'Klasörler',
     'scanTab.explore': 'Keşif',
     'scanTab.apps': 'Uygulamalar',
-    'scanTab.system': 'Sistem',
-    'scanTab.settings': 'Ayarlar',
 
     'steps.title': 'Temizlik adımları',
     'steps.note': 'Sistem adımları doğrudan, dosya adımları plan ile çalışır',
@@ -867,6 +866,7 @@ export const MESSAGES = {
     'tab.cleanup': 'Cleanup',
     'tab.inventory': 'Inventory',
     'tab.scan': 'Scan',
+    'tab.system': 'System',
     'tabs.aria': 'Sections',
     'inv.subtabsAria': 'Inventory subsections',
     'scan.subtabsAria': 'Scan subsections',
@@ -876,8 +876,6 @@ export const MESSAGES = {
     'invTab.folders': 'Folders',
     'scanTab.explore': 'Explore',
     'scanTab.apps': 'Apps',
-    'scanTab.system': 'System',
-    'scanTab.settings': 'Settings',
 
     'steps.title': 'Cleanup steps',
     'steps.note': 'System steps run directly; file steps run through a plan',
