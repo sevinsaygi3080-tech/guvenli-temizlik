@@ -2,12 +2,12 @@
 // Saf yardımcılar: DOM işi main.js'de kalır, burası birim testle kilitlenir
 // (tabs.test.mjs).
 
-export const TAB_NAMES = ['temizlik', 'envanter', 'tarama'];
+export const TAB_NAMES = ['temizlik', 'envanter', 'tarama', 'sistem'];
 
 // Envanter ve tarama alt sekmeleri tek kaynaktan: HTML data-subtab
 // değerleriyle birebir aynı sıra (ok tuşu gezinmesi bu sırayı izler).
 export const INV_SUBTABS = ['ozet', 'buyuyen', 'dosyalar', 'klasorler'];
-export const TARAMA_SUBTABS = ['kesif', 'uygulamalar', 'sistem', 'ayarlar'];
+export const TARAMA_SUBTABS = ['kesif', 'uygulamalar'];
 
 // Hangi sonuç kartının hangi sekmede görüneceği. Bilinmeyen kartlar
 // (plan özeti dahil) varsayılan temizlik sekmesine düşer.
@@ -72,8 +72,6 @@ export const SUBTAB_LABELS = {
   klasorler: 'Klasörler',
   kesif: 'Keşif',
   uygulamalar: 'Uygulamalar',
-  sistem: 'Sistem',
-  ayarlar: 'Ayarlar',
 };
 
 const SUBTAB_I18N_KEYS = {
@@ -83,8 +81,6 @@ const SUBTAB_I18N_KEYS = {
   klasorler: 'invTab.folders',
   kesif: 'scanTab.explore',
   uygulamalar: 'scanTab.apps',
-  sistem: 'scanTab.system',
-  ayarlar: 'scanTab.settings',
 };
 
 export function subtabLabel(id, count) {

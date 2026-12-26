@@ -46,6 +46,7 @@ document.querySelector('#app').innerHTML = `
       <button class="tab active" data-tab="temizlik" role="tab" aria-selected="true">${t('tab.cleanup')}</button>
       <button class="tab" data-tab="envanter" role="tab" aria-selected="false">${t('tab.inventory')}</button>
       <button class="tab" data-tab="tarama" role="tab" aria-selected="false">${t('tab.scan')}</button>
+      <button class="tab" data-tab="sistem" role="tab" aria-selected="false">${t('tab.system')}</button>
     </nav>
 
     <div class="content-scroll" id="panel-temizlik">
@@ -81,14 +82,6 @@ document.querySelector('#app').innerHTML = `
     </div>
 
     <div class="content-scroll" id="panel-envanter" hidden>
-      <section>
-        <div class="step-title">
-          <h2>${t('inv.title')}</h2>
-          <span class="note">${t('inv.note')}</span>
-        </div>
-        <div id="inv-remembered"><div class="result-empty">${t('inv.loading')}</div></div>
-      </section>
-
       <nav class="subtabbar" id="inv-subtabs" role="tablist" aria-label="${t('inv.subtabsAria')}">
         <button class="inv-subtab active" data-subtab="ozet" type="button" role="tab" aria-selected="true">${t('invTab.summary')}</button>
         <button class="inv-subtab" data-subtab="buyuyen" type="button" role="tab" aria-selected="false">${t('invTab.growing')}</button>
@@ -97,6 +90,14 @@ document.querySelector('#app').innerHTML = `
       </nav>
 
       <div class="subpanel" id="inv-subpanel-ozet">
+        <section>
+          <div class="step-title">
+            <h2>${t('inv.title')}</h2>
+            <span class="note">${t('inv.note')}</span>
+          </div>
+          <div id="inv-remembered"><div class="result-empty">${t('inv.loading')}</div></div>
+        </section>
+
         <section class="section-compact">
           <div class="step-title">
             <h2>${t('inv.dirsTitle')}</h2>
@@ -168,8 +169,6 @@ document.querySelector('#app').innerHTML = `
       <nav class="subtabbar" id="tarama-subtabs" aria-label="${t('scan.subtabsAria')}">
         <button class="tarama-subtab active" data-subtab="kesif" type="button">${t('scanTab.explore')}</button>
         <button class="tarama-subtab" data-subtab="uygulamalar" type="button">${t('scanTab.apps')}</button>
-        <button class="tarama-subtab" data-subtab="sistem" type="button">${t('scanTab.system')}</button>
-        <button class="tarama-subtab" data-subtab="ayarlar" type="button">${t('scanTab.settings')}</button>
       </nav>
 
       <div class="subpanel" id="subpanel-kesif">
@@ -194,40 +193,41 @@ document.querySelector('#app').innerHTML = `
         </section>
       </div>
 
-      <div class="subpanel" id="subpanel-sistem" hidden>
-        <section class="section-compact">
-          <div class="step-title">
-            <h2>${t('scanPanel.systemTitle')}</h2>
-            <span class="note">${t('scanPanel.systemNote')}</span>
-          </div>
-          <div id="profile-card"><div class="result-empty">${t('scanPanel.profileLoading')}</div></div>
-          <div id="health-card"><div class="result-empty">${t('scanPanel.healthLoading')}</div></div>
-          <div id="scheduled-tasks-card"><div class="result-empty">${t('scanPanel.scheduledLoading')}</div></div>
-        </section>
-      </div>
-
-      <div class="subpanel" id="subpanel-ayarlar" hidden>
-        <section class="section-compact">
-          <div class="step-title">
-            <h2>${t('scanPanel.settingsTitle')}</h2>
-            <span class="note">${t('scanPanel.settingsNote')}</span>
-          </div>
-          <div id="kesif-ayar-card"><div class="result-empty">${t('scanPanel.kesifLoading')}</div></div>
-          <div id="trash-card"><div class="result-empty">${t('scanPanel.trashLoading')}</div></div>
-        </section>
-      </div>
     </div>
 
-    <div class="actionbar">
-      <div class="group">
+    <div class="content-scroll" id="panel-sistem" hidden>
+      <section class="section-compact">
+        <div class="step-title">
+          <h2>${t('scanPanel.systemTitle')}</h2>
+          <span class="note">${t('scanPanel.systemNote')}</span>
+        </div>
+        <div id="profile-card"><div class="result-empty">${t('scanPanel.profileLoading')}</div></div>
+        <div id="health-card"><div class="result-empty">${t('scanPanel.healthLoading')}</div></div>
+        <div id="scheduled-tasks-card"><div class="result-empty">${t('scanPanel.scheduledLoading')}</div></div>
+      </section>
+
+      <section class="section-compact">
+        <div class="step-title">
+          <h2>${t('scanPanel.settingsTitle')}</h2>
+          <span class="note">${t('scanPanel.settingsNote')}</span>
+        </div>
+        <div id="kesif-ayar-card"><div class="result-empty">${t('scanPanel.kesifLoading')}</div></div>
+        <div id="trash-card"><div class="result-empty">${t('scanPanel.trashLoading')}</div></div>
+      </section>
+    </div>
+
+    <div class="actionbar" id="actionbar">
+      <div class="group" data-tab-actions="tarama" hidden>
         <button id="btn-scan" class="btn secondary">${t('act.scan')}</button>
         <button id="btn-scan-cancel" class="btn secondary" hidden>${t('act.cancel')}</button>
+      </div>
+      <div class="group" data-tab-actions="envanter" hidden>
         <button id="btn-inventory" class="btn secondary">${t('act.inventory')}</button>
         <button id="btn-inventory-cancel" class="btn secondary" hidden>${t('act.cancel')}</button>
       </div>
       <div class="spacer"></div>
-      <span class="apply-note" id="apply-note">${t('act.applyNoteNone')}</span>
-      <div class="group">
+      <span class="apply-note" id="apply-note" data-tab-actions="temizlik">${t('act.applyNoteNone')}</span>
+      <div class="group" data-tab-actions="temizlik">
         <button id="btn-dryrun" class="btn secondary">${t('act.dryrun')}</button>
         <button id="btn-plan" class="btn primary">${t('act.plan')}</button>
         <button id="btn-apply" class="btn danger" disabled>${t('act.apply')}</button>
@@ -657,11 +657,18 @@ function activateTab(name) {
   for (const n of TAB_NAMES) {
     document.getElementById('panel-' + n).hidden = n !== name;
   }
+  // The action bar follows the active tab: each tab shows only its own
+  // actions; the system tab (dashboard + settings) hides the bar entirely.
+  document.querySelectorAll('[data-tab-actions]').forEach((el) => {
+    el.hidden = el.dataset.tabActions !== name;
+  });
+  const barEl = document.getElementById('actionbar');
+  if (barEl) barEl.hidden = name === 'sistem';
 }
 
 // Ana sekme rozetleri: sonuç sayısını başlıkta göster (0 → düz metin).
 function updateTabBadges(counts = {}) {
-  const labels = {temizlik: t('tab.cleanup'), envanter: t('tab.inventory'), tarama: t('tab.scan')};
+  const labels = {temizlik: t('tab.cleanup'), envanter: t('tab.inventory'), tarama: t('tab.scan'), sistem: t('tab.system')};
   for (const name of TAB_NAMES) {
     const btn = document.querySelector(`.tab[data-tab="${name}"]`);
     if (btn) btn.textContent = tabLabel(labels[name], counts[name]);
@@ -724,6 +731,7 @@ document.getElementById('inv-subtabs')?.addEventListener('keydown', (e) => {
   document.querySelector(`.inv-subtab[data-subtab="${next}"]`)?.focus();
 });
 activateInventorySubtab('ozet');
+activateTab('temizlik');
 document.querySelector('.tabbar')?.addEventListener('click', (e) => {
   const tab = e.target.closest('.tab');
   if (tab && isTabName(tab.dataset.tab)) activateTab(tab.dataset.tab);

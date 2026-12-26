@@ -7,7 +7,7 @@ import {
 } from './tabs.mjs';
 
 test('sekme adları ve kart eşlemesi', () => {
-  assert.deepEqual(TAB_NAMES, ['temizlik', 'envanter', 'tarama']);
+  assert.deepEqual(TAB_NAMES, ['temizlik', 'envanter', 'tarama', 'sistem']);
   assert.equal(tabForCard('invCard'), 'envanter');
   assert.equal(tabForCard('invGrowCard'), 'envanter');
   assert.equal(tabForCard('invFilesCard'), 'envanter');
@@ -19,10 +19,12 @@ test('sekme adları ve kart eşlemesi', () => {
 
 test('nextTabName ok/Home/End ile gezinir, geçersizde null döner', () => {
   assert.equal(nextTabName('temizlik', 'ArrowRight'), 'envanter');
-  assert.equal(nextTabName('tarama', 'ArrowRight'), 'temizlik');
-  assert.equal(nextTabName('temizlik', 'ArrowLeft'), 'tarama');
+  assert.equal(nextTabName('tarama', 'ArrowRight'), 'sistem');
+  assert.equal(nextTabName('sistem', 'ArrowRight'), 'temizlik');
+  assert.equal(nextTabName('tarama', 'ArrowLeft'), 'envanter');
+  assert.equal(nextTabName('temizlik', 'ArrowLeft'), 'sistem');
   assert.equal(nextTabName('tarama', 'Home'), 'temizlik');
-  assert.equal(nextTabName('temizlik', 'End'), 'tarama');
+  assert.equal(nextTabName('temizlik', 'End'), 'sistem');
   assert.equal(nextTabName('temizlik', 'Enter'), null);
   assert.equal(nextTabName('yok', 'ArrowRight'), null);
 });
@@ -35,7 +37,7 @@ test('isTabName yalnızca bilinen sekmeleri kabul eder', () => {
 
 test('alt sekme listeleri HTML ile aynı sırayı taşır', () => {
   assert.deepEqual(INV_SUBTABS, ['ozet', 'buyuyen', 'dosyalar', 'klasorler']);
-  assert.deepEqual(TARAMA_SUBTABS, ['kesif', 'uygulamalar', 'sistem', 'ayarlar']);
+  assert.deepEqual(TARAMA_SUBTABS, ['kesif', 'uygulamalar']);
   for (const n of INV_SUBTABS) assert.equal(isSubtab(INV_SUBTABS, n), true);
   assert.equal(isSubtab(INV_SUBTABS, 'kesif'), false);
   assert.equal(isSubtab(null, 'ozet'), false);
@@ -46,7 +48,9 @@ test('nextSubtab klasörler sekmesine de ulaşır', () => {
   assert.equal(nextSubtab(INV_SUBTABS, 'klasorler', 'ArrowRight'), 'ozet');
   assert.equal(nextSubtab(INV_SUBTABS, 'ozet', 'ArrowLeft'), 'klasorler');
   assert.equal(nextSubtab(INV_SUBTABS, 'buyuyen', 'End'), 'klasorler');
-  assert.equal(nextSubtab(TARAMA_SUBTABS, 'ayarlar', 'ArrowRight'), 'kesif');
+  assert.equal(nextSubtab(TARAMA_SUBTABS, 'uygulamalar', 'ArrowRight'), 'kesif');
+  assert.equal(nextSubtab(TARAMA_SUBTABS, 'kesif', 'End'), 'uygulamalar');
+  assert.equal(nextSubtab(TARAMA_SUBTABS, 'ayarlar', 'ArrowRight'), null);
   assert.equal(nextSubtab(INV_SUBTABS, 'yok', 'ArrowRight'), null);
   assert.equal(nextSubtab([], 'ozet', 'ArrowRight'), null);
   assert.equal(nextSubtab(null, 'ozet', 'ArrowRight'), null);
