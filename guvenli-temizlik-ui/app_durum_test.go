@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDurumAyarlariDefaultsConfEnv(t *testing.T) {
@@ -110,5 +111,51 @@ func TestPruneKesifHistoryByBytesKeepsNewest(t *testing.T) {
 	}
 	if len(got) > 1 && int64(len(data)) > 1500 {
 		t.Fatalf("budanmış geçmiş hâlâ bütçeyi aşıyor: %d bayt", len(data))
+	}
+}
+
+func TestPruneStateBudgetRemovesOnlyOldTmpFiles(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	dir := filepath.Join(state, "guvenli-temizlik-ui")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	write := func(name string, mt time.Time) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	stale := write("eski.tmp", old)
+	staleMid := write("ara.tmp.42", old)
+	fresh := write("yeni.tmp", time.Now())
+	plan := write(planFileName, old)
+	sub := filepath.Join(dir, "klasor.tmp")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	(&App{}).pruneStateBudget()
+
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("24 saatten eski .tmp silinmeliydi, stat err=%v", err)
+	}
+	if _, err := os.Stat(staleMid); !os.IsNotExist(err) {
+		t.Errorf("24 saatten eski .tmp. eki silinmeliydi, stat err=%v", err)
+	}
+	for _, keep := range []string{fresh, plan} {
+		if _, err := os.Stat(keep); err != nil {
+			t.Errorf("korunmalıydı: %s (%v)", keep, err)
+		}
+	}
+	if _, err := os.Stat(sub); err != nil {
+		t.Errorf("tmp uzantılı dizine dokunulmamalıydı: %v", err)
 	}
 }

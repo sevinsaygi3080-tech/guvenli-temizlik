@@ -38,7 +38,8 @@ if command -v shellcheck >/dev/null 2>&1; then
         scripts/gercek-duman.sh scripts/kaldir.sh scripts/kaldir-test.sh \
         scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh \
         scripts/packaging-test.sh scripts/restore-drill-test.sh scripts/release-imza-kur.sh \
-        scripts/aur-yayin.sh scripts/ppa-yayin.sh
+        scripts/aur-yayin.sh scripts/ppa-yayin.sh scripts/surum-artir.sh \
+        scripts/sudoers-kur.sh scripts/check-appimage-tools.sh scripts/atspi-test.sh
     export GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU=1
 else
     echo "== Shellcheck: atlandı (kurulu değil) =="
@@ -66,6 +67,7 @@ step "Erişilebilirlik (AT-SPI) odak denetimi" bash scripts/atspi-test.sh
 step "Python birim testleri" bash -c '
     python3 tests/test_category_and_safety.py
     python3 tests/test_envanter.py
+    python3 tests/test_sbom.py
     python3 tests/fuzz_safe_delete.py "${FUZZ_N:-2000}"
 '
 step "Frontend birim testleri" bash -c '
