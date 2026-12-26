@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Yayımlanmış bir GitHub Release'i doğrular: SHA256SUMS imzası, tüm varlıkların
 # özetleri ve AppImage'ın ISA notu + betik yolu. İndirdiği dosyaları çalışma
-# dizininde tutar.
+# dizininde tutar. GT_VERIFY_PROVENANCE=1 ise ayrıca her varlığın SLSA
+# provenance attestation'ını gh ile doğrular (gh gerekli).
 # Kullanım: verify-release.sh <vX.Y.Z> [çalışma-dizini]
 set -Eeuo pipefail
 
@@ -29,7 +30,7 @@ openssl pkeyutl -verify -pubin -inkey SHA256SUMS.pub -rawin \
     -in SHA256SUMS -sigfile SHA256SUMS.sig >/dev/null
 echo "PASS: SHA256SUMS imzası doğrulandı"
 
-while read -r hash name; do
+while read -r _hash name; do
     [[ -n ${name:-} ]] || continue
     curl -fsSL -o "$name" "$base/$name"
 done < SHA256SUMS
@@ -59,5 +60,20 @@ for img in Guvenli_Temizlik-*.AppImage; do
     echo "PASS: AppImage $img"
     rm -rf squashfs-root
 done
+
+if [[ ${GT_VERIFY_PROVENANCE:-0} == 1 ]]; then
+    command -v gh >/dev/null 2>&1 || { echo "FAIL: GT_VERIFY_PROVENANCE=1 ama gh yok" >&2; exit 1; }
+    prov_repo=${GT_PROVENANCE_REPO:-sevinsaygi3080-tech/guvenli-temizlik}
+    while read -r _hash _name; do
+        [[ -n ${_name:-} ]] || continue
+        gh attestation verify "$_name" --repo "$prov_repo" >/dev/null \
+            || { echo "FAIL: provenance doğrulanamadı: $_name" >&2; exit 1; }
+    done < SHA256SUMS
+    for _f in SHA256SUMS SHA256SUMS.pub SHA256SUMS.sig; do
+        gh attestation verify "$_f" --repo "$prov_repo" >/dev/null \
+            || { echo "FAIL: provenance doğrulanamadı: $_f" >&2; exit 1; }
+    done
+    echo "PASS: SLSA provenance attestation'ları doğrulandı"
+fi
 
 echo "PASS: $tag doğrulaması tamamlandı"

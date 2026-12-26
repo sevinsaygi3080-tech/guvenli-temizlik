@@ -215,6 +215,18 @@ grep -Fq "sbom.spdx.json" .github/workflows/release.yml || fail "release.yml SBO
 grep -Fq "scripts/sbom.py" .github/workflows/release.yml || fail "release.yml sbom.py çalıştırmıyor"
 echo "PASS: Release SBOM adımı (üretim + özet + varlık)"
 
+# Release işi SLSA provenance üretmeli: sabit SHA'lı action + OIDC yetkileri
+# yalnızca release işinde; doğrulama tarafı GT_VERIFY_PROVENANCE=1 ile koşulur.
+grep -Eq 'actions/attest-build-provenance@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+' .github/workflows/release.yml \
+    || fail "release.yml sabit SHA'lı attest-build-provenance adımı yok"
+grep -Fq "attestations: write" .github/workflows/release.yml \
+    || fail "release.yml attestations: write yetkisi yok"
+grep -Fq "id-token: write" .github/workflows/release.yml \
+    || fail "release.yml id-token: write yetkisi yok"
+grep -Fq "GT_VERIFY_PROVENANCE" scripts/verify-release.sh \
+    || fail "verify-release.sh provenance doğrulama seçeneği yok"
+echo "PASS: Release SLSA provenance adımı (sabit action + OIDC yetkileri)"
+
 # --- Sürüm artırma betiği (surum-artir.sh) -----------------------------------
 # surum-artir.sh doğrulama için bu betiği yeniden koşar; iç koşuda bölüm
 # atlanır (GT_SURUM_ARTIR_TEST_CHILD=1), yoksa özyineleme olur.
