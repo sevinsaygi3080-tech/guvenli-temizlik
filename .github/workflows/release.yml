@@ -213,13 +213,16 @@ jobs:
             aur-out/.SRCINFO
           if-no-files-found: error
       - name: AUR'a yayımla (AUR_SSH_PRIVATE_KEY tanımlıysa)
-        if: ${{ secrets.AUR_SSH_PRIVATE_KEY != '' }}
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           GT_AUR_COMMIT_NAME: ${{ vars.GT_AUR_COMMIT_NAME }}
           GT_AUR_COMMIT_EMAIL: ${{ vars.GT_AUR_COMMIT_EMAIL }}
         run: |
           set -euo pipefail
+          if [[ -z ${AUR_SSH_PRIVATE_KEY:-} ]]; then
+            echo "AUR_SSH_PRIVATE_KEY tanımlı değil; AUR yayımlaması atlanıyor."
+            exit 0
+          fi
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/id_aur
           chmod 600 ~/.ssh/id_aur
@@ -266,7 +269,6 @@ jobs:
           path: ppa-out
           if-no-files-found: error
       - name: PPA'ya imzala ve yükle (anahtarlar tanımlıysa)
-        if: ${{ secrets.GT_PPA_GPG_PRIVATE_KEY != '' && secrets.GT_PPA_SSH_PRIVATE_KEY != '' && vars.GT_PPA_ID != '' }}
         env:
           GT_PPA_GPG_PRIVATE_KEY: ${{ secrets.GT_PPA_GPG_PRIVATE_KEY }}
           GT_PPA_GPG_PASSPHRASE: ${{ secrets.GT_PPA_GPG_PASSPHRASE }}
@@ -274,6 +276,10 @@ jobs:
           GT_PPA_ID: ${{ vars.GT_PPA_ID }}
         run: |
           set -euo pipefail
+          if [[ -z ${GT_PPA_GPG_PRIVATE_KEY:-} || -z ${GT_PPA_SSH_PRIVATE_KEY:-} || -z ${GT_PPA_ID:-} ]]; then
+            echo "PPA anahtarları/GT_PPA_ID tanımlı değil; imza+yükleme atlanıyor."
+            exit 0
+          fi
           export GNUPGHOME="$RUNNER_TEMP/gnupg"
           mkdir -p "$GNUPGHOME" ~/.ssh
           chmod 700 "$GNUPGHOME" ~/.ssh

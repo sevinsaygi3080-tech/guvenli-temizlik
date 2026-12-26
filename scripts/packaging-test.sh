@@ -236,6 +236,11 @@ grep -Fq "scripts/ppa-yayin.sh hazirla" .github/workflows/release.yml \
     || fail "release.yml PPA hazırlık adımı yok"
 grep -Fq "secrets.GT_PPA_GPG_PRIVATE_KEY" .github/workflows/release.yml \
     || fail "release.yml PPA imza secret kapısı yok"
+# secrets context'i if: içinde kullanılamaz; GitHub workflow'u parse
+# aşamasında reddeder (0 iş, "workflow file issue"). Kapılar env + kabukta.
+if grep -Eq '^[[:space:]]*if:.*secrets\.' .github/workflows/release.yml; then
+    fail "release.yml if içinde secrets kullanımı var (parse hatasına yol açar)"
+fi
 echo "PASS: Etiketle AUR/PPA hazırlığı + secret kapılı yayımlama"
 
 # --- Sürüm artırma betiği (surum-artir.sh) -----------------------------------
