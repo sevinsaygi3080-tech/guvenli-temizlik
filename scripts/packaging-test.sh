@@ -227,6 +227,17 @@ grep -Fq "GT_VERIFY_PROVENANCE" scripts/verify-release.sh \
     || fail "verify-release.sh provenance doğrulama seçeneği yok"
 echo "PASS: Release SLSA provenance adımı (sabit action + OIDC yetkileri)"
 
+# Etiketle AUR/PPA hazırlığı ve secret kapılı yayımlama adımları.
+grep -Fq "scripts/aur-yayin.sh hazirla" .github/workflows/release.yml \
+    || fail "release.yml AUR hazırlık adımı yok"
+grep -Fq "secrets.AUR_SSH_PRIVATE_KEY" .github/workflows/release.yml \
+    || fail "release.yml AUR yayımlama secret kapısı yok"
+grep -Fq "scripts/ppa-yayin.sh hazirla" .github/workflows/release.yml \
+    || fail "release.yml PPA hazırlık adımı yok"
+grep -Fq "secrets.GT_PPA_GPG_PRIVATE_KEY" .github/workflows/release.yml \
+    || fail "release.yml PPA imza secret kapısı yok"
+echo "PASS: Etiketle AUR/PPA hazırlığı + secret kapılı yayımlama"
+
 # --- Sürüm artırma betiği (surum-artir.sh) -----------------------------------
 # surum-artir.sh doğrulama için bu betiği yeniden koşar; iç koşuda bölüm
 # atlanır (GT_SURUM_ARTIR_TEST_CHILD=1), yoksa özyineleme olur.

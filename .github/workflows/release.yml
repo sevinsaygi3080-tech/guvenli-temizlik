@@ -195,6 +195,103 @@ jobs:
           path: guvenli-temizlik-${{ github.ref_name }}-1.fc42.${{ matrix.rpm_arch }}.rpm
           if-no-files-found: error
 
+  # AUR: her etikette paket hazırlanır; yayımlama yalnızca
+  # AUR_SSH_PRIVATE_KEY tanımlıysa denenir (yoksa hazırlık artefaktı kalır).
+  # Bu iş release'i engellemez (needs dışında).
+  aur:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: AUR paketi hazırla
+        run: scripts/aur-yayin.sh hazirla --cikti aur-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guvenli-temizlik-aur-${{ github.ref_name }}
+          path: |
+            aur-out/PKGBUILD
+            aur-out/.SRCINFO
+          if-no-files-found: error
+      - name: AUR'a yayımla (AUR_SSH_PRIVATE_KEY tanımlıysa)
+        if: ${{ secrets.AUR_SSH_PRIVATE_KEY != '' }}
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          GT_AUR_COMMIT_NAME: ${{ vars.GT_AUR_COMMIT_NAME }}
+          GT_AUR_COMMIT_EMAIL: ${{ vars.GT_AUR_COMMIT_EMAIL }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/id_aur
+          chmod 600 ~/.ssh/id_aur
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone ssh://aur@aur.archlinux.org/guvenli-temizlik.git aur-repo
+          git -C aur-repo config user.name "${GT_AUR_COMMIT_NAME:-Güvenli Temizlik Maintainers}"
+          git -C aur-repo config user.email "${GT_AUR_COMMIT_EMAIL:-maintainers@example.invalid}"
+          git -C aur-repo config commit.gpgsign false
+          scripts/aur-yayin.sh yayinla --repo aur-repo --push
+
+  # PPA: Release ikilileriyle kaynak paketi hazırlanır; imza+yükleme yalnızca
+  # GPG/SSH anahtarları ve GT_PPA_ID tanımlıysa denenir. Release'i engellemez.
+  ppa:
+    needs: ui
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guvenli-temizlik-ui-${{ github.ref_name }}-linux-amd64
+          path: bin-amd64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guvenli-temizlik-ui-${{ github.ref_name }}-linux-arm64
+          path: bin-arm64
+      - name: PPA derleme bağımlılıkları
+        run: sudo apt-get update && sudo apt-get install -y debhelper devscripts dput gnupg
+      - name: PPA kaynak paketi hazırla
+        env:
+          GT_PPA_MAINTAINER: ${{ vars.GT_PPA_MAINTAINER }}
+          GT_PPA_UI_BIN_AMD64: ${{ github.workspace }}/bin-amd64/guvenli-temizlik-ui-${{ github.ref_name }}-linux-amd64
+          GT_PPA_UI_BIN_ARM64: ${{ github.workspace }}/bin-arm64/guvenli-temizlik-ui-${{ github.ref_name }}-linux-arm64
+        run: |
+          if [[ -z ${GT_PPA_MAINTAINER:-} ]]; then
+            GT_PPA_MAINTAINER="Güvenli Temizlik Maintainers <maintainers@example.invalid>"
+            export GT_PPA_MAINTAINER
+            echo "UYARI: GT_PPA_MAINTAINER değişkeni tanımlı değil; hazırlık örnek sürdürücüyle yapılıyor (yükleme için gerçek kimlik gerekli)."
+          fi
+          scripts/ppa-yayin.sh hazirla --seri noble --cikti ppa-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guvenli-temizlik-ppa-${{ github.ref_name }}
+          path: ppa-out
+          if-no-files-found: error
+      - name: PPA'ya imzala ve yükle (anahtarlar tanımlıysa)
+        if: ${{ secrets.GT_PPA_GPG_PRIVATE_KEY != '' && secrets.GT_PPA_SSH_PRIVATE_KEY != '' && vars.GT_PPA_ID != '' }}
+        env:
+          GT_PPA_GPG_PRIVATE_KEY: ${{ secrets.GT_PPA_GPG_PRIVATE_KEY }}
+          GT_PPA_GPG_PASSPHRASE: ${{ secrets.GT_PPA_GPG_PASSPHRASE }}
+          GT_PPA_SSH_PRIVATE_KEY: ${{ secrets.GT_PPA_SSH_PRIVATE_KEY }}
+          GT_PPA_ID: ${{ vars.GT_PPA_ID }}
+        run: |
+          set -euo pipefail
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME" ~/.ssh
+          chmod 700 "$GNUPGHOME" ~/.ssh
+          printf '%s\n' "$GT_PPA_GPG_PRIVATE_KEY" > "$RUNNER_TEMP/ppa-key.asc"
+          printf '%s' "$GT_PPA_GPG_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --import "$RUNNER_TEMP/ppa-key.asc"
+          rm -f "$RUNNER_TEMP/ppa-key.asc"
+          if [[ -n ${GT_PPA_GPG_PASSPHRASE:-} ]]; then
+            keygrip=$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^grp:/{print $10; exit}')
+            preset_bin=$(command -v gpg-preset-passphrase || echo /usr/lib/gnupg/gpg-preset-passphrase)
+            printf '%s' "$GT_PPA_GPG_PASSPHRASE" | "$preset_bin" --preset "$keygrip"
+          fi
+          printf '%s\n' "$GT_PPA_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          changes=$(compgen -G "ppa-out/*_source.changes" | head -n 1)
+          [[ -n $changes ]] || { echo ".changes bulunamadı" >&2; exit 1; }
+          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            bash scripts/ppa-yayin.sh imzala --changes "$changes" --ppa "$GT_PPA_ID"
+
   release:
     needs: [ui, deb, rpm, appimage]
     runs-on: ubuntu-24.04

@@ -5,8 +5,8 @@
 | `.deb` | Release'te yayımlanır; CI kur/kaldır turu var | `scripts/build-deb.sh` |
 | AppImage (x86_64/aarch64) | Release'te yayımlanır; CI içerik/ISA/betik dumanı var | `scripts/build-appimage.sh` |
 | Fedora RPM (`.rpm`) | Release'te yayımlanır; Fedora konteynerinde kur/kaldır turu var | `packaging/fedora/guvenli-temizlik.spec`, `scripts/build-rpm.sh`, `scripts/ci-rpm-roundtrip.sh` |
-| AUR (Arch) | `PKGBUILD` hazır; **yayın sürdürücünün AUR hesabını gerektirir** | `packaging/aur/PKGBUILD` |
-| Launchpad PPA (Ubuntu) | Kaynak paketi hazırlayıcı hazır; **imza+yükleme sürdürücünün Launchpad/GPG kimliğini gerektirir** | `packaging/ppa/debian/`, `scripts/build-ppa-source.sh` |
+| AUR (Arch) | Etiket itişinde hazırlanır; yayımlama `AUR_SSH_PRIVATE_KEY` tanımlıysa otomatik | `packaging/aur/PKGBUILD` |
+| Launchpad PPA (Ubuntu) | Etiket itişinde hazırlanır; imza+yükleme GPG/SSH anahtarları ve `GT_PPA_ID` tanımlıysa denenir | `packaging/ppa/debian/`, `scripts/build-ppa-source.sh` |
 
 Ortak kurulum düzeni (üçünde de aynı): betik ve Python yardımcıları
 `/usr/lib/guvenli-temizlik/`, komutlar `/usr/bin/guvenli-temizlik` ve
@@ -86,6 +86,13 @@ Ya da doğrudan: `scripts/aur-yayin.sh yayinla --repo ~/aur-repo` kopyalar
 ve commitler; ağa yalnızca `--push` ile çıkar. `hazirla` sürüm senkronunu
 doğrular ve `.SRCINFO`yu üretir (`makepkg` yoksa eşdeğer üreteç).
 
+Etiket (`v*`) itildiğinde release iş akışındaki `aur` işi paketi hazırlar
+ve koşu artefaktı olarak sunar. Depo secret'ı `AUR_SSH_PRIVATE_KEY`
+tanımlıysa aynı iş AUR deposunu klonlayıp `yayinla --push` ile yayımlar;
+commit kimliği `GT_AUR_COMMIT_NAME`/`GT_AUR_COMMIT_EMAIL` değişkenlerinden
+alınır (yoksa örnek sürdürücü adı kullanılır). Anahtar yoksa iş hazırlıkla
+sınırlı kalır ve GitHub Release'i engellemez.
+
 `pkgver` her sürümde etiketle güncellenir, ardından `.SRCINFO` yinelenir.
 
 ## Launchpad PPA (Ubuntu)
@@ -106,6 +113,13 @@ scripts/ppa-yayin.sh imzala --changes ./ppa-cikti/guvenli-temizlik_1.0.77~ppa1_s
 ```
 
 İmzala adımı sürüm senkronunu doğrular, `debsign` + `dput` koşar.
+
+Etiket itişinde `ppa` işi Release ikilileriyle kaynak paketini hazırlar
+ve koşu artefaktı olarak sunar (`GT_PPA_MAINTAINER` değişkeni yoksa örnek
+sürdürücüyle, yalnızca hazırlık doğrulaması için). İmza+yükleme yalnızca
+`GT_PPA_GPG_PRIVATE_KEY` ve `GT_PPA_SSH_PRIVATE_KEY` secret'ları ile
+`GT_PPA_ID` değişkeni tanımlıysa denenir; biri eksikse iş hazırlıkla
+sınırlı kalır ve GitHub Release'i engellemez.
 
 Arayüz ikilisi Launchpad builder'ları ağa erişemediğinden kaynakta
 önceden derlenmiş gelir (bkz. `packaging/ppa/debian/rules` üstbilgisi).
