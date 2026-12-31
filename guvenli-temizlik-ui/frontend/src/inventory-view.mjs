@@ -311,5 +311,5 @@ export function createInventoryView({
     refreshResultsEmpty();
   }
 
-  return {renderInventory, renderRemembered, updateFsMini};
+  return {renderInventory, renderRemembered};
 }

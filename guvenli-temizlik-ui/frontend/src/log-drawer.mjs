@@ -6,7 +6,7 @@
 
 import {filterLogLines, highlightHTML} from './log-filter.mjs';
 
-export function colorizeLog(escaped) {
+function colorizeLog(escaped) {
   return escaped
     .replace(/\[(TAMAM|OK|PASS)\]/g, '<span class="ok">[$1]</span>')
     .replace(/\[(DİKKAT|UYARI)\]/g, '<span class="warn">[$1]</span>')
@@ -139,5 +139,5 @@ export function createLogDrawer({
     renderLog();
   });
 
-  return {setOutput, renderLog, toggleDrawer};
+  return {setOutput};
 }
