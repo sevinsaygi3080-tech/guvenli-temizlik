@@ -69,3 +69,24 @@ test('görev listesi sonraki tetiklemeyi, son durumu ve escaped etiketleri göst
   assert.match(html, /Sonraki: <b>Mon 2026-12-14 00:00:00 \+03<\/b>/);
   assert.match(html, /Zamanlayıcı etkin/);
 });
+
+test('kurulu olmayana kur, kuruluya aç/kapat ve kaldır düğmeleri basılır', () => {
+  const html = renderScheduledTasks({available: true, tasks: [
+    {...task, id: 'kesif', timerInstalled: false, serviceInstalled: false, enabled: false, active: false},
+    {...task, id: 'envanter', enabled: true, active: false},
+    {...task, id: 'cop-kutusu', enabled: false, active: false},
+  ]});
+  assert.match(html, /data-action="install" data-task-id="kesif"/);
+  assert.match(html, /data-action="toggle" data-task-id="envanter" data-enabled="true"/);
+  assert.match(html, /Devre dışı bırak/);
+  assert.match(html, /data-action="toggle" data-task-id="cop-kutusu" data-enabled="false"/);
+  assert.match(html, /data-action="uninstall" data-task-id="envanter"/);
+  assert.match(html, /Kaldır/);
+});
+
+test('görev kimliği düğme özniteliklerinde kaçışlanır', () => {
+  const html = renderScheduledTasks({available: true, tasks: [
+    {...task, id: 'x"><b>', timerInstalled: false, serviceInstalled: false},
+  ]});
+  assert.ok(!html.includes('data-task-id="x"><b>"'));
+});

@@ -219,3 +219,170 @@ UnitFileState=enabled
 	}
 	t.Fatal("envanter görevi bulunamadı")
 }
+
+// --- Zamanlanmış görev yönetimi (kur/etkinleştir/kaldır) ---
+
+func fakeSystemctlLogger(t *testing.T, failVerb string) string {
+	t.Helper()
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "systemctl.log")
+	script := "#!/bin/sh\n" +
+		"printf '%s\\n' \"$*\" >> \"" + logPath + "\"\n"
+	if failVerb != "" {
+		script += "case \" $* \" in *\" " + failVerb + " \"*) echo 'fake systemctl hatası: " + failVerb + "' >&2; exit 1 ;; esac\n"
+	}
+	script += "exit 0\n"
+	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return logPath
+}
+
+func readFakeSystemctlLog(t *testing.T, logPath string) string {
+	t.Helper()
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func TestSetScheduledTaskEnabled(t *testing.T) {
+	logPath := fakeSystemctlLogger(t, "")
+	app := &App{}
+	if _, err := app.SetScheduledTaskEnabled("kesif", true); err != nil {
+		t.Fatalf("etkinleştirme hatası: %v", err)
+	}
+	if _, err := app.SetScheduledTaskEnabled("kesif", false); err != nil {
+		t.Fatalf("devre dışı bırakma hatası: %v", err)
+	}
+	log := readFakeSystemctlLog(t, logPath)
+	if !strings.Contains(log, "enable --now guvenli-temizlik-kesif.timer") {
+		t.Errorf("enable çağrısı yok:\n%s", log)
+	}
+	if !strings.Contains(log, "disable --now guvenli-temizlik-kesif.timer") {
+		t.Errorf("disable çağrısı yok:\n%s", log)
+	}
+}
+
+func TestScheduledTaskManagementRejectsUnknownID(t *testing.T) {
+	logPath := fakeSystemctlLogger(t, "")
+	app := &App{}
+	for name, call := range map[string]func() error{
+		"enable":    func() error { _, err := app.SetScheduledTaskEnabled("yok-gorev", true); return err },
+		"install":   func() error { _, err := app.InstallScheduledTask("yok-gorev"); return err },
+		"uninstall": func() error { _, err := app.UninstallScheduledTask("yok-gorev"); return err },
+	} {
+		if err := call(); err == nil {
+			t.Errorf("%s: bilinmeyen görev kabul edildi", name)
+		}
+	}
+	if log := readFakeSystemctlLog(t, logPath); strings.Contains(log, "yok-gorev") {
+		t.Errorf("bilinmeyen görev systemctl'e ulaştı:\n%s", log)
+	}
+}
+
+func TestSetScheduledTaskEnabledFailure(t *testing.T) {
+	fakeSystemctlLogger(t, "enable")
+	app := &App{}
+	got, err := app.SetScheduledTaskEnabled("envanter", true)
+	if err == nil {
+		t.Fatal("systemctl hatası yutulmamalıydı")
+	}
+	if !strings.Contains(err.Error(), "fake systemctl hatası") {
+		t.Errorf("hata çıktısı içermiyor: %v", err)
+	}
+	if !got.Available {
+		t.Errorf("hata durumunda da güncel liste dönmeliydi: %+v", got)
+	}
+}
+
+func writeUnitFixtures(t *testing.T, root string) {
+	t.Helper()
+	dir := filepath.Join(root, "systemd")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"guvenli-temizlik-kesif.service", "guvenli-temizlik-kesif.timer", "guvenli-temizlik-bildirim.service"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("# fikstür: "+name+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "guvenli-temizlik.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstallScheduledTask(t *testing.T) {
+	root := t.TempDir()
+	writeUnitFixtures(t, root)
+	configHome := filepath.Join(root, "config")
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	logPath := fakeSystemctlLogger(t, "")
+	app := &App{scriptPath: filepath.Join(root, "guvenli-temizlik.sh")}
+	if _, err := app.InstallScheduledTask("kesif"); err != nil {
+		t.Fatalf("kurulum hatası: %v", err)
+	}
+	destDir := filepath.Join(configHome, "systemd", "user")
+	for _, name := range []string{"guvenli-temizlik-kesif.service", "guvenli-temizlik-kesif.timer", "guvenli-temizlik-bildirim.service"} {
+		data, err := os.ReadFile(filepath.Join(destDir, name))
+		if err != nil {
+			t.Fatalf("%s kopyalanmadı: %v", name, err)
+		}
+		if !strings.Contains(string(data), "# fikstür:") {
+			t.Errorf("%s içeriği bozuk: %q", name, data)
+		}
+	}
+	log := readFakeSystemctlLog(t, logPath)
+	reloadAt := strings.Index(log, "daemon-reload")
+	enableAt := strings.Index(log, "enable --now guvenli-temizlik-kesif.timer")
+	if reloadAt < 0 || enableAt < 0 || reloadAt > enableAt {
+		t.Errorf("daemon-reload enable'dan önce gelmeliydi:\n%s", log)
+	}
+}
+
+func TestInstallScheduledTaskMissingSource(t *testing.T) {
+	if _, err := os.Stat("/usr/lib/systemd/user/guvenli-temizlik-kesif.timer"); err == nil {
+		t.Skip("birimler sistemde kurulu")
+	}
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	fakeSystemctlLogger(t, "")
+	app := &App{scriptPath: filepath.Join(root, "guvenli-temizlik.sh")}
+	if _, err := app.InstallScheduledTask("kesif"); err == nil {
+		t.Fatal("kaynak yokken kurulum başarılı sayılmamalıydı")
+	}
+}
+
+func TestUninstallScheduledTask(t *testing.T) {
+	root := t.TempDir()
+	configHome := filepath.Join(root, "config")
+	destDir := filepath.Join(configHome, "systemd", "user")
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"guvenli-temizlik-envanter.service", "guvenli-temizlik-envanter.timer"} {
+		if err := os.WriteFile(filepath.Join(destDir, name), []byte("# fikstür\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	logPath := fakeSystemctlLogger(t, "")
+	app := &App{}
+	if _, err := app.UninstallScheduledTask("envanter"); err != nil {
+		t.Fatalf("kaldırma hatası: %v", err)
+	}
+	for _, name := range []string{"guvenli-temizlik-envanter.service", "guvenli-temizlik-envanter.timer"} {
+		if _, err := os.Stat(filepath.Join(destDir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s kaldırılmalıydı (stat err: %v)", name, err)
+		}
+	}
+	log := readFakeSystemctlLog(t, logPath)
+	if !strings.Contains(log, "disable --now guvenli-temizlik-envanter.timer") {
+		t.Errorf("disable çağrısı yok:\n%s", log)
+	}
+	if !strings.Contains(log, "daemon-reload") {
+		t.Errorf("daemon-reload yok:\n%s", log)
+	}
+}

@@ -28,6 +28,17 @@ function timerState(task) {
   return t('sched.timerDisabled');
 }
 
+function taskActions(task) {
+  const id = escapeHTML(task.id || '');
+  if (!task.timerInstalled && !task.serviceInstalled) {
+    return `<div class="scheduled-actions"><button type="button" class="btn small scheduled-action" data-action="install" data-task-id="${id}">${t('sched.install')}</button></div>`;
+  }
+  const isOn = Boolean(task.enabled || task.active);
+  const toggle = `<button type="button" class="btn small scheduled-action" data-action="toggle" data-task-id="${id}" data-enabled="${isOn}">${isOn ? t('sched.disable') : t('sched.enable')}</button>`;
+  const remove = `<button type="button" class="btn small scheduled-action" data-action="uninstall" data-task-id="${id}">${t('sched.uninstall')}</button>`;
+  return `<div class="scheduled-actions">${toggle}${remove}</div>`;
+}
+
 export function renderScheduledTasks(data) {
   const refresh = `<button id="scheduled-task-refresh" class="btn secondary scheduled-refresh" type="button">${t('sched.refresh')}</button>`;
   if (!data?.available) {
@@ -49,6 +60,7 @@ export function renderScheduledTasks(data) {
         ${nextTimestamp ? `<span>${t('sched.nextRun')}: <b>${escapeHTML(nextTimestamp)}</b></span>` : ''}
       </div>
       ${task.failureDetail ? `<div class="scheduled-detail">${escapeHTML(task.failureDetail)}</div>` : ''}
+      ${taskActions(task)}
     </div>`;
   }).join('');
 

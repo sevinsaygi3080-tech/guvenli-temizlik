@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -149,7 +150,9 @@ func scheduledTasksFromShow(output string) []ScheduledTask {
 }
 
 // ScheduledTasks reads user timer and service metadata in one bounded,
-// read-only systemctl call. It never starts, enables, disables, or edits units.
+// read-only systemctl call. Management (install/enable/remove) lives in
+// the SetScheduledTaskEnabled/InstallScheduledTask/UninstallScheduledTask
+// methods below.
 func (a *App) ScheduledTasks() ScheduledTasks {
 	if runtime.GOOS != "linux" {
 		return ScheduledTasks{Message: "Zamanlanmış görevler yalnızca Linux systemd ortamında izlenebilir."}
@@ -179,6 +182,160 @@ func (a *App) ScheduledTasks() ScheduledTasks {
 		}
 	}
 	return ScheduledTasks{Available: true, Tasks: tasks}
+}
+
+// --- Zamanlanmış görev yönetimi (kur / etkinleştir / kaldır) ---
+// Okuyucunun (ScheduledTasks) aksine bunlar systemctl --user üzerinde yazar;
+// yalnızca kullanıcı birimlerine dokunur, sudo gerekmez. Her çağrı güncel
+// listeyi döndürür ki arayüz tek yenilemeyle son durumu göstersin.
+
+func validScheduledTaskID(id string) bool {
+	for _, def := range scheduledTaskDefinitions {
+		if def.id == id {
+			return true
+		}
+	}
+	return false
+}
+
+func runSystemctlUser(args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "systemctl", append([]string{"--user"}, args...)...).CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("%s", msg)
+	}
+	return nil
+}
+
+func scheduledTaskBase(id string) string { return "guvenli-temizlik-" + id }
+
+func (a *App) checkScheduledTask(id string) error {
+	if runtime.GOOS != "linux" {
+		return fmt.Errorf("zamanlanmış görevler yalnızca Linux systemd ortamında yönetilir")
+	}
+	if !validScheduledTaskID(id) {
+		return fmt.Errorf("bilinmeyen görev: %s", id)
+	}
+	return nil
+}
+
+// SetScheduledTaskEnabled enables or disables (and starts/stops) a task timer.
+func (a *App) SetScheduledTaskEnabled(id string, enabled bool) (ScheduledTasks, error) {
+	if err := a.checkScheduledTask(id); err != nil {
+		return a.ScheduledTasks(), err
+	}
+	verb := "disable"
+	if enabled {
+		verb = "enable"
+	}
+	if err := runSystemctlUser(verb, "--now", scheduledTaskBase(id)+".timer"); err != nil {
+		return a.ScheduledTasks(), err
+	}
+	return a.ScheduledTasks(), nil
+}
+
+// scheduledUnitSourceDir finds the directory holding the packaged unit
+// files for a task, mirroring install.sh's search order.
+func (a *App) scheduledUnitSourceDir(id string) (string, bool) {
+	base := scheduledTaskBase(id)
+	var dirs []string
+	if a.scriptPath != "" {
+		scriptDir := filepath.Dir(a.scriptPath)
+		dirs = append(dirs, filepath.Join(scriptDir, "systemd"), filepath.Join(scriptDir, "..", "systemd", "user"))
+	}
+	dirs = append(dirs, "/usr/lib/systemd/user")
+	for _, dir := range dirs {
+		if _, err := os.Stat(filepath.Join(dir, base+".service")); err == nil {
+			if _, err := os.Stat(filepath.Join(dir, base+".timer")); err == nil {
+				return dir, true
+			}
+		}
+	}
+	return "", false
+}
+
+func userSystemdDir() (string, error) {
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cfg, "systemd", "user"), nil
+}
+
+func copyUnitFile(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0o644)
+}
+
+// InstallScheduledTask copies a task's units into the user unit dir (like
+// install.sh), reloads, and enables the timer.
+func (a *App) InstallScheduledTask(id string) (ScheduledTasks, error) {
+	if err := a.checkScheduledTask(id); err != nil {
+		return a.ScheduledTasks(), err
+	}
+	srcDir, ok := a.scheduledUnitSourceDir(id)
+	if !ok {
+		return a.ScheduledTasks(), fmt.Errorf("birim dosyaları bulunamadı: %s (.service/.timer)", scheduledTaskBase(id))
+	}
+	destDir, err := userSystemdDir()
+	if err != nil {
+		return a.ScheduledTasks(), err
+	}
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return a.ScheduledTasks(), err
+	}
+	base := scheduledTaskBase(id)
+	for _, ext := range []string{".service", ".timer"} {
+		if err := copyUnitFile(filepath.Join(srcDir, base+ext), filepath.Join(destDir, base+ext)); err != nil {
+			return a.ScheduledTasks(), fmt.Errorf("%s kopyalanamadı: %w", base+ext, err)
+		}
+	}
+	// OnFailure hedefi bildirim birimi görevler arası ortaktır; yoksa kur,
+	// varsa kullanıcının kopyasına dokunma.
+	bildirimSrc := filepath.Join(srcDir, "guvenli-temizlik-bildirim.service")
+	bildirimDst := filepath.Join(destDir, "guvenli-temizlik-bildirim.service")
+	if _, err := os.Stat(bildirimSrc); err == nil {
+		if _, err := os.Stat(bildirimDst); os.IsNotExist(err) {
+			_ = copyUnitFile(bildirimSrc, bildirimDst)
+		}
+	}
+	if err := runSystemctlUser("daemon-reload"); err != nil {
+		return a.ScheduledTasks(), err
+	}
+	if err := runSystemctlUser("enable", "--now", base+".timer"); err != nil {
+		return a.ScheduledTasks(), err
+	}
+	return a.ScheduledTasks(), nil
+}
+
+// UninstallScheduledTask disables the timer and removes the user-local unit
+// copies. System-wide units (packaged installs) are only disabled, never
+// deleted without root.
+func (a *App) UninstallScheduledTask(id string) (ScheduledTasks, error) {
+	if err := a.checkScheduledTask(id); err != nil {
+		return a.ScheduledTasks(), err
+	}
+	base := scheduledTaskBase(id)
+	_ = runSystemctlUser("disable", "--now", base+".timer")
+	destDir, err := userSystemdDir()
+	if err != nil {
+		return a.ScheduledTasks(), err
+	}
+	for _, ext := range []string{".service", ".timer"} {
+		if err := os.Remove(filepath.Join(destDir, base+ext)); err != nil && !os.IsNotExist(err) {
+			return a.ScheduledTasks(), err
+		}
+	}
+	_ = runSystemctlUser("daemon-reload")
+	return a.ScheduledTasks(), nil
 }
 
 // scheduledTaskFailed mirrors the UI's failure rule: an installed service
