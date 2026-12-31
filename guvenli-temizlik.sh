@@ -1418,7 +1418,10 @@ measure_npm() {
 # XDG önbellek kökünü doğrular: HOME yoksa ya da kök göreliyse 1 döner.
 xdg_cache_base() {
     local base=${XDG_CACHE_HOME:-${HOME:-}/.cache}
-    if [[ -z ${HOME:-} || $base != /* ]]; then
+    # Satır sonu içeren kökler reddedilir: çağıranlar $(...) ile okuyup
+    # satır-ayraçlı listeler ürettiği için sonlardaki newline kırpılır ve
+    # yol başka bir dizine kayar.
+    if [[ -z ${HOME:-} || $base != /* || $base == *$'\n'* ]]; then
         return 1
     fi
     printf '%s' "$base"
