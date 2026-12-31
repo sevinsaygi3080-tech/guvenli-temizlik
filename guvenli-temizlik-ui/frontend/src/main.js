@@ -2,7 +2,7 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, GetScriptVersion, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SystemProfile, TrashStatus, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
 import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime';
 import {barPercent, escapeHTML, formatBytes, growingSpots, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
@@ -1561,6 +1561,51 @@ function loadScheduledTasks() {
     scheduledTasksEl.innerHTML = `<div class="result-empty">${t('sched.failed')}</div>`;
   });
 }
+
+// Zamanlanmış görev yönetimi: kur / etkinleştir-devre dışı / kaldır.
+// Kaldırma iki tıklama ister (ikinci tıklama 4 sn içinde onay sayılır);
+// işlem sürerken düğmeler kilitlidir, bitince liste tazelenir.
+let scheduledBusy = false;
+let scheduledArmTimer = 0;
+scheduledTasksEl.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-action][data-task-id]');
+  if (!btn || scheduledBusy) return;
+  const {action, taskId} = btn.dataset;
+  if (action === 'uninstall' && btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = t('sched.confirmUninstall');
+    btn.classList.add('danger');
+    clearTimeout(scheduledArmTimer);
+    scheduledArmTimer = setTimeout(() => {
+      if (btn.isConnected) {
+        btn.dataset.armed = '';
+        btn.textContent = t('sched.uninstall');
+        btn.classList.remove('danger');
+      }
+    }, 4000);
+    return;
+  }
+  scheduledBusy = true;
+  scheduledTasksEl.querySelectorAll('button[data-action]').forEach((b) => { b.disabled = true; });
+  btn.textContent = t('sched.busy');
+  const done = (key) => { showStatus(t(key), 'success'); announcer.announce(t(key)); };
+  const fail = (err) => {
+    const message = t('sched.actionFailed', {error: String(err?.message || err)});
+    showStatus(message, 'error');
+    announcer.announce(message, true);
+  };
+  const finish = () => { scheduledBusy = false; loadScheduledTasks(); };
+  if (action === 'install') {
+    InstallScheduledTask(taskId).then(() => done('sched.doneInstalled')).catch(fail).finally(finish);
+  } else if (action === 'uninstall') {
+    UninstallScheduledTask(taskId).then(() => done('sched.doneUninstalled')).catch(fail).finally(finish);
+  } else if (action === 'toggle') {
+    const enable = btn.dataset.enabled !== 'true';
+    SetScheduledTaskEnabled(taskId, enable)
+      .then(() => done(enable ? 'sched.doneEnabled' : 'sched.doneDisabled'))
+      .catch(fail).finally(finish);
+  }
+});
 
 // Keşif büyüme uyarı eşikleri: zamanlanan keşfin büyüme karşılaştırmasında
 // kullandığı KESIF_ALERT_BYTES/PCT değerleri; yapılandırma dosyasına yazılır

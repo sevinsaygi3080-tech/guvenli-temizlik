@@ -36,6 +36,8 @@ export function GetCategories():Promise<Array<main.CategoryInfo>>;
 
 export function GetScriptVersion():Promise<string>;
 
+export function InstallScheduledTask(arg1:string):Promise<main.ScheduledTasks>;
+
 export function KesifAyarlari():Promise<main.KesifAyarlari>;
 
 export function KesifAyarlariKaydet(arg1:number,arg2:number):Promise<void>;
@@ -64,6 +66,10 @@ export function ScanPackages():Promise<main.PackageGroups>;
 
 export function ScheduledTasks():Promise<main.ScheduledTasks>;
 
+export function SetScheduledTaskEnabled(arg1:string,arg2:boolean):Promise<main.ScheduledTasks>;
+
 export function SystemProfile():Promise<main.SystemProfile>;
 
 export function TrashStatus():Promise<main.TrashStatusInfo>;
+
+export function UninstallScheduledTask(arg1:string):Promise<main.ScheduledTasks>;

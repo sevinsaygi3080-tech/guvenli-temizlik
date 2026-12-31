@@ -70,6 +70,10 @@ export function GetScriptVersion() {
   return window['go']['main']['App']['GetScriptVersion']();
 }
 
+export function InstallScheduledTask(arg1) {
+  return window['go']['main']['App']['InstallScheduledTask'](arg1);
+}
+
 export function KesifAyarlari() {
   return window['go']['main']['App']['KesifAyarlari']();
 }
@@ -126,10 +130,18 @@ export function ScheduledTasks() {
   return window['go']['main']['App']['ScheduledTasks']();
 }
 
+export function SetScheduledTaskEnabled(arg1, arg2) {
+  return window['go']['main']['App']['SetScheduledTaskEnabled'](arg1, arg2);
+}
+
 export function SystemProfile() {
   return window['go']['main']['App']['SystemProfile']();
 }
 
 export function TrashStatus() {
   return window['go']['main']['App']['TrashStatus']();
+}
+
+export function UninstallScheduledTask(arg1) {
+  return window['go']['main']['App']['UninstallScheduledTask'](arg1);
 }
