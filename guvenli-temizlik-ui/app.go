@@ -237,33 +237,20 @@ func (a *App) GetCategories() []CategoryInfo {
 	}
 }
 
-// stepRunJournalPath, betiğin düzenli adımlar için tuttuğu koşum günlüğüdür
-// (islem_gunlugu_olay biçimi: durum, adım, zaman damgası, ayrıntı). GUI adım
-// kartlarında "son koşum" bilgisini buradan gösterir.
-func stepRunJournalPath() (string, error) {
-	dir, err := xdgDir("XDG_STATE_HOME", ".local", "state")
-	if err != nil {
-		return "", err
-	}
-	md := filepath.Join(dir, "guvenli-temizlik")
-	if err := os.MkdirAll(md, 0o700); err != nil {
-		return "", err
-	}
-	return filepath.Join(md, "islem-gunlugu-adimlar.tsv"), nil
-}
-
-type StepRunInfo struct {
-	StepID string `json:"stepId"`
-	Status string `json:"status"` // bitti | hata | atlandi | basladi (kesinti)
-	When   string `json:"when"`   // YYYY-MM-DD HH:MM:SS (betik yerel saati)
-	Detail string `json:"detail"`
+// stepRunInfo, adım günlüğündeki (islem-gunlugu-adimlar.tsv) tek koşum
+// kaydıdır: durum, adım, zaman damgası, ayrıntı. GUI adım kartlarındaki
+// "son koşum" bilgisi buradan beslenir.
+type stepRunInfo struct {
+	Status string // bitti | hata | atlandi | basladi (kesinti)
+	When   string // YYYY-MM-DD HH:MM:SS (betik yerel saati)
+	Detail string
 }
 
 // readStepRuns, adım günlüğünü okuyup adım başına SON terminal olayı (ya da
 // kesintide takılı kalan "basladi") döndürür. Bozuk kayıtlar sessizce atlanır;
 // günlük yoksa boş harita döner.
-func readStepRuns(path string) map[string]StepRunInfo {
-	out := map[string]StepRunInfo{}
+func readStepRuns(path string) map[string]stepRunInfo {
+	out := map[string]stepRunInfo{}
 	f, err := os.Open(path)
 	if err != nil {
 		return out
@@ -286,12 +273,12 @@ func readStepRuns(path string) map[string]StepRunInfo {
 		detail := strings.TrimSpace(parts[3])
 		switch status {
 		case "bitti", "hata", "atlandi":
-			out[step] = StepRunInfo{StepID: step, Status: status, When: when, Detail: detail}
+			out[step] = stepRunInfo{Status: status, When: when, Detail: detail}
 		case "basladi":
 			// Kesinti olayı: yalnızca adın hiç terminali yoksa kalır; bulunan
 			// terminal "basladi"yı ezmemelidir ama yeni koşumun "basladi"sı ezmeli.
 			if cur, ok := out[step]; !ok || cur.Status == "basladi" {
-				out[step] = StepRunInfo{StepID: step, Status: status, When: when, Detail: detail}
+				out[step] = stepRunInfo{Status: status, When: when, Detail: detail}
 			}
 		}
 	}
@@ -317,8 +304,8 @@ func (a *App) GetAvailableSteps() []StepInfo {
 		{ID: "dup", Label: "Birebir aynı dosyalar", Semantics: SemanticsUserFile},
 		{ID: "big", Label: "Büyük dosyalar", Semantics: SemanticsUserFile},
 	}
-	if jp, err := stepRunJournalPath(); err == nil {
-		runs := readStepRuns(jp)
+	if dir, err := scriptStateDir(); err == nil {
+		runs := readStepRuns(filepath.Join(dir, "islem-gunlugu-adimlar.tsv"))
 		for i := range infos {
 			if r, ok := runs[infos[i].ID]; ok {
 				infos[i].LastStatus = r.Status

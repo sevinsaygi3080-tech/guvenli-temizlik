@@ -1581,8 +1581,27 @@ function loadProfile() {
   });
 }
 
+// Kaldırma onayı görev başına tutulur; düğmeler yeniden çizildiğinde
+// getButton canlı DOM'dan bulur. Liste tazelenirken bekleyen onaylar düşer.
+const schedGuards = new Map();
+function schedUninstallGuard(taskId) {
+  let guard = schedGuards.get(taskId);
+  if (!guard) {
+    guard = createArmGuard({
+      getButton: () => scheduledTasksEl.querySelector(
+        `button[data-action="uninstall"][data-task-id="${taskId}"]`),
+      idleLabel: () => t('sched.uninstall'),
+      armedLabel: () => t('sched.confirmUninstall'),
+    });
+    schedGuards.set(taskId, guard);
+  }
+  return guard;
+}
+
 function loadScheduledTasks() {
   ScheduledTasks().then((data) => {
+    schedGuards.forEach((g) => g.disarm());
+    schedGuards.clear();
     scheduledTasksEl.innerHTML = renderScheduledTasks(data);
     document.getElementById('scheduled-task-refresh')?.addEventListener('click', loadScheduledTasks);
   }).catch((err) => {
@@ -1595,25 +1614,11 @@ function loadScheduledTasks() {
 // Kaldırma iki tıklama ister (ikinci tıklama 4 sn içinde onay sayılır);
 // işlem sürerken düğmeler kilitlidir, bitince liste tazelenir.
 let scheduledBusy = false;
-let scheduledArmTimer = 0;
 scheduledTasksEl.addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-action][data-task-id]');
   if (!btn || scheduledBusy) return;
   const {action, taskId} = btn.dataset;
-  if (action === 'uninstall' && btn.dataset.armed !== '1') {
-    btn.dataset.armed = '1';
-    btn.textContent = t('sched.confirmUninstall');
-    btn.classList.add('danger');
-    clearTimeout(scheduledArmTimer);
-    scheduledArmTimer = setTimeout(() => {
-      if (btn.isConnected) {
-        btn.dataset.armed = '';
-        btn.textContent = t('sched.uninstall');
-        btn.classList.remove('danger');
-      }
-    }, 4000);
-    return;
-  }
+  if (action === 'uninstall' && !schedUninstallGuard(taskId).handleClick()) return;
   scheduledBusy = true;
   scheduledTasksEl.querySelectorAll('button[data-action]').forEach((b) => { b.disabled = true; });
   btn.textContent = t('sched.busy');
