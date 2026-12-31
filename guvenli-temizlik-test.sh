@@ -1384,6 +1384,179 @@ else
     echo "SKIP: sinyal testi (python3 yok)" >&2
 fi
 
+# Kontrol: kesinti, adım günlüğünü ve yarım kalan işi bozmamalı.
+#  T-A: onay sorusunda SIGINT — adım hiç çalışmamalı; asılı basladi kaydı ve
+#       zincir bütünlüğü kalmalı, fixture silinmemeli.
+#  T-B: temizlik sürerken SIGINT (docker stub temizlik komutunda uyur) —
+#       basladi asılı kalmalı, terminal olay uydurulmamalı.
+# Sürücü: PTY + yeni oturum + süreç grubuna sinyal (check_signal ile aynı desen).
+if command -v python3 >/dev/null 2>&1; then
+cat > "$TEST_HOME/drive_interrupt.py" <<'DRVPYEOF'
+import os, pty, select, signal, subprocess, sys, time
+
+out_path, signame, mark, send, settle = sys.argv[1:6]
+cmd = sys.argv[6:]
+master, slave = pty.openpty()
+p = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave,
+                     start_new_session=True)
+os.close(slave)
+buf = b""
+
+def pump(seconds, until=None):
+    global buf
+    end = time.time() + seconds
+    while time.time() < end:
+        r, _, _ = select.select([master], [], [], 0.2)
+        if master in r:
+            try:
+                chunk = os.read(master, 65536)
+            except OSError:
+                return False
+            if not chunk:
+                return False
+            buf += chunk
+            if until and until.encode() in buf:
+                return True
+    return until is not None and until.encode() in buf
+
+pump(25, mark)
+if send != "-":
+    os.write(master, send.encode())
+if float(settle) > 0:
+    time.sleep(float(settle))
+try:
+    os.killpg(os.getpgid(p.pid), getattr(signal, "SIG" + signame))
+except (ProcessLookupError, PermissionError):
+    pass
+rc = p.wait()
+pump(3)
+try:
+    os.close(master)
+except OSError:
+    pass
+with open(out_path, "wb") as f:
+    f.write(buf)
+sys.stdout.write(str(rc))
+DRVPYEOF
+
+drive_sig() {
+    local out=$1 sig=$2 mark=$3 send=$4 settle=$5
+    shift 5
+    python3 "$TEST_HOME/drive_interrupt.py" "$out" "$sig" "$mark" "$send" "$settle" "$@"
+}
+
+# Günlük zinciri: her olay satırının ardından # zincir satırı gelmeli ve
+# dosya zincir satırıyla bitmelidir (yarım yazılmış kayıt kalmadığının kanıtı).
+journal_chain_paired() {
+    local f=$1 ev zinc
+    ev=$(grep -vc '^# zincir' "$f" || true)
+    zinc=$(grep -c '^# zincir' "$f" || true)
+    [[ -n $ev && $ev == "$zinc" ]] || return 1
+    [[ $(tail -n 1 "$f") == '# zincir'* ]]
+}
+
+step_journal_count() {
+    # $1: dosya, $2: durum, $3: adım kimliği
+    grep -Ec "^$2"$'\t'"$3"$'\t' "$1" || true
+}
+
+# --- T-A: onay sorusunda kesinti -------------------------------------------
+SIGINT_HOME="$TEST_HOME/sigint-home"
+mkdir -p "$SIGINT_HOME/proj/__pycache__" "$SIGINT_HOME/.config" "$SIGINT_HOME/.local/state"
+printf 'xxxxxx\n' > "$SIGINT_HOME/proj/__pycache__/a.pyc"
+SIGINT_JOURNAL="$SIGINT_HOME/.local/state/guvenli-temizlik/islem-gunlugu-adimlar.tsv"
+rc=$(
+    export HOME="$SIGINT_HOME" XDG_CONFIG_HOME="$SIGINT_HOME/.config" \
+        XDG_STATE_HOME="$SIGINT_HOME/.local/state"
+    drive_sig "$TEST_HOME/sigint-prompt.out" INT '[e/H]' - 0 \
+        "$TEST_HOME/guvenli-temizlik.sh" --sadece pycache
+)
+if [[ $rc != 130 ]]; then
+    echo "FAIL: onayda SIGINT çıkış kodu 130 olmalı (bulunan: $rc)" >&2
+    tail -20 "$TEST_HOME/sigint-prompt.out" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/sigint-prompt.out" "kesilen adım: Python __pycache__ dizinleri" || exit 1
+if [[ ! -f $SIGINT_HOME/proj/__pycache__/a.pyc ]]; then
+    echo "FAIL: onay aşamasında kesilen adım fixture'ı sildi" >&2
+    exit 1
+fi
+if [[ $(step_journal_count "$SIGINT_JOURNAL" basladi pycache) != 1 ]]; then
+    echo "FAIL: kesintide tek basladi kaydı beklenirdi" >&2
+    cat "$SIGINT_JOURNAL" >&2
+    exit 1
+fi
+for st in bitti hata atlandi; do
+    if [[ $(step_journal_count "$SIGINT_JOURNAL" "$st" pycache) != 0 ]]; then
+        echo "FAIL: kesintide $st kaydı uydurulmamalı" >&2
+        cat "$SIGINT_JOURNAL" >&2
+        exit 1
+    fi
+done
+journal_chain_paired "$SIGINT_JOURNAL" || { echo "FAIL: kesinti sonrası zincir bütünlüğü bozuldu" >&2; exit 1; }
+require_text "$SIGINT_HOME/.local/state/guvenli-temizlik/temizlik.log" "Kesildi (SIGINT); adım: Python __pycache__ dizinleri" || exit 1
+echo "PASS: onayda kesinti (130, asılı basladi, zincir sağlam, fixture sağlam)" >&2
+rm -rf "$SIGINT_HOME"
+
+# --- T-B: temizlik sürerken kesinti (yavaş docker temizliği) ----------------
+SIGD_BIN="$TEST_HOME/sigd-bin"
+SIGD_HOME="$TEST_HOME/sigd-home"
+mkdir -p "$SIGD_BIN" "$SIGD_HOME/.config" "$SIGD_HOME/.local/state"
+cat > "$SIGD_BIN/df.txt" <<'EOF'
+Images space usage:
+
+REPOSITORY   TAG   IMAGE ID   CREATED   SIZE   SHARED SIZE   UNIQUE SIZE   CONTAINERS
+
+Containers space usage:
+
+CONTAINER ID   IMAGE   COMMAND   LOCAL VOLUMES   SIZE   CREATED   STATUS   NAMES
+
+Build cache usage: 1.5GB
+
+CACHE ID    CACHE TYPE   SIZE     CREATED        LAST USED      USAGE   SHARED
+aaaa        regular      500MB    2 weeks ago    3 days ago     0       true
+EOF
+cat > "$SIGD_BIN/docker" <<STUBEOF
+#!/bin/sh
+case "\$*" in
+    *"builder prune"*) sleep 30 ;;
+    *"system df -v"*) cat "$SIGD_BIN/df.txt" ;;
+esac
+exit 0
+STUBEOF
+chmod +x "$SIGD_BIN/docker"
+SIGD_JOURNAL="$SIGD_HOME/.local/state/guvenli-temizlik/islem-gunlugu-adimlar.tsv"
+rc=$(
+    export HOME="$SIGD_HOME" XDG_CONFIG_HOME="$SIGD_HOME/.config" \
+        XDG_STATE_HOME="$SIGD_HOME/.local/state" PATH="$SIGD_BIN:$PATH"
+    drive_sig "$TEST_HOME/sigd-clean.out" INT '[e/H]' "$(printf 'e\n')" 2 \
+        "$TEST_HOME/guvenli-temizlik.sh" --sadece docker
+)
+if [[ $rc != 130 ]]; then
+    echo "FAIL: temizlikte SIGINT çıkış kodu 130 olmalı (bulunan: $rc)" >&2
+    tail -20 "$TEST_HOME/sigd-clean.out" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/sigd-clean.out" "kesilen adım: Docker kullanılmayan imajlar ve build cache" || exit 1
+if [[ $(step_journal_count "$SIGD_JOURNAL" basladi docker) != 1 ]]; then
+    echo "FAIL: kesintide tek basladi (docker) kaydı beklenirdi" >&2
+    cat "$SIGD_JOURNAL" >&2
+    exit 1
+fi
+for st in bitti hata atlandi; do
+    if [[ $(step_journal_count "$SIGD_JOURNAL" "$st" docker) != 0 ]]; then
+        echo "FAIL: kesintide $st (docker) kaydı uydurulmamalı" >&2
+        cat "$SIGD_JOURNAL" >&2
+        exit 1
+    fi
+done
+journal_chain_paired "$SIGD_JOURNAL" || { echo "FAIL: kesinti sonrası zincir bütünlüğü bozuldu (docker)" >&2; exit 1; }
+echo "PASS: temizlik sürerken kesinti (130, asılı basladi, zincir sağlam)" >&2
+rm -rf "$SIGD_BIN" "$SIGD_HOME"
+else
+    echo "SKIP: kesinti dayanıklılığı testi (python3 yok)" >&2
+fi
+
 # --- Eşikler, journal ölçümü ve örnek okuma azaltması -----------------------
 TH="$TEST_HOME/thresh"
 mkdir -p "$TH"
@@ -2739,6 +2912,95 @@ require_text "$PLAN_A" "kosu=2" || exit 1
 require_text "$PLAN_A" "eski=2" || exit 1
 require_text "$TEST_HOME/plan-apply2.out" "Plan yaşam döngüsü: durum=eskimis koşu=2 satır=2 silinen=0 eski=2 atlanan=0 hatalı=0" || exit 1
 echo "PASS: plan yaşam döngüsü özeti yazılıyor (yazildi > uygulandi > eskimis)" >&2
+
+# Kontrol: --apply ortasında kesinti planı ve günlüğü bozmamalı; yeniden
+# uygulama, önceki günlüğün hash zincirini doğrulayıp tamamlamalı. Silme
+# yardımcısı ilk çağrısında uyuyan python3 stub'ı kesinti noktasını
+# deterministik yapar (sinyal tüm süreç grubuna gider, uyku da kesilir).
+if command -v python3 >/dev/null 2>&1; then
+PLAN_C_HOME=$(mktemp -d)
+PLAN_C_STATE=$(mktemp -d)
+PLAN_C="$TEST_HOME/plan-c.txt"
+PLAN_C_JOURNAL="$PLAN_C.islem.tsv"
+SLOWPY_BIN="$TEST_HOME/slowpy-bin"
+mkdir -p "$SLOWPY_BIN" "$PLAN_C_HOME/kesinti"
+head -c 4096 /dev/zero | tr '\0' 'd' > "$PLAN_C_HOME/kesinti/buyuk-c1.bin"
+head -c 8192 /dev/zero | tr '\0' 'e' > "$PLAN_C_HOME/kesinti/buyuk-c2.bin"
+plan_c_run() {
+    local out=$1
+    shift
+    env HOME="$PLAN_C_HOME" XDG_STATE_HOME="$PLAN_C_STATE" MIN_FILE_BYTES=1024 \
+        "$SRC" "$@" </dev/null >"$out" 2>&1
+}
+if ! plan_c_run "$TEST_HOME/plan-c.out" --plan "$PLAN_C"; then
+    echo "FAIL: kesinti testi planı oluşturulamadı" >&2
+    cat "$TEST_HOME/plan-c.out" >&2
+    exit 1
+fi
+cat > "$SLOWPY_BIN/python3" <<STUBEOF
+#!/bin/sh
+# Yalnızca gerçek silme çağrısında uyu; snapshot doğrulaması anında geçmeli
+# (yoksa basladi hiç yazılmadan kesinti olur ve nokta kaybolur).
+case "\$2" in
+    trash|delete)
+        if [ ! -e "$TEST_HOME/slowpy-done" ]; then
+            : > "$TEST_HOME/slowpy-done"
+            sleep 10
+        fi
+        ;;
+esac
+exec "$(command -v python3)" "\$@"
+STUBEOF
+chmod +x "$SLOWPY_BIN/python3"
+rm -f "$TEST_HOME/slowpy-done"
+rc=$(
+    export HOME="$PLAN_C_HOME" XDG_STATE_HOME="$PLAN_C_STATE" MIN_FILE_BYTES=1024 \
+        PATH="$SLOWPY_BIN:$PATH"
+    drive_sig "$TEST_HOME/plan-c-int.out" INT 'PLAN UYGULANMASI' - 2 \
+        "$SRC" --apply "$PLAN_C"
+)
+if [[ $rc != 130 ]]; then
+    echo "FAIL: apply ortasında SIGINT çıkış kodu 130 olmalı (bulunan: $rc)" >&2
+    tail -20 "$TEST_HOME/plan-c-int.out" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/plan-c-int.out" "Kesildi (SIGINT)" || exit 1
+require_text "$PLAN_C" "# durum: yarim" || exit 1
+if [[ ! -f $PLAN_C_HOME/kesinti/buyuk-c1.bin || ! -f $PLAN_C_HOME/kesinti/buyuk-c2.bin ]]; then
+    echo "FAIL: kesintiye uğrayan apply dosyaları silmemeliydi" >&2
+    exit 1
+fi
+grep -Eq $'^# durum\tsuruyor$' "$PLAN_C_JOURNAL" || { echo "FAIL: kesinti sonrası günlük durumu suruyor olmalı" >&2; exit 1; }
+if grep -Eq $'^# sonuc\t' "$PLAN_C_JOURNAL"; then
+    echo "FAIL: kesintide sonuc mührü basılmamalı" >&2
+    exit 1
+fi
+if [[ $(grep -c $'^basladi\t' "$PLAN_C_JOURNAL" || true) != 1 ]]; then
+    echo "FAIL: kesintide tek basladi (silme) kaydı beklenirdi" >&2
+    cat "$PLAN_C_JOURNAL" >&2
+    exit 1
+fi
+journal_chain_paired "$PLAN_C_JOURNAL" || { echo "FAIL: apply kesintisi sonrası zincir bütünlüğü bozuldu" >&2; exit 1; }
+if ! plan_c_run "$TEST_HOME/plan-c-resume.out" --apply "$PLAN_C"; then
+    echo "FAIL: kesinti sonrası devam uygulaması çalışmadı" >&2
+    cat "$TEST_HOME/plan-c-resume.out" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/plan-c-resume.out" "Önceki işlem günlüğü yarım kalmış görünüyor" || exit 1
+require_text "$TEST_HOME/plan-c-resume.out" "hash zinciri doğrulandı (" || exit 1
+if [[ -e $PLAN_C_HOME/kesinti/buyuk-c1.bin || -e $PLAN_C_HOME/kesinti/buyuk-c2.bin ]]; then
+    echo "FAIL: devam uygulaması dosyaları silmeliydi" >&2
+    exit 1
+fi
+require_text "$PLAN_C" "# durum: uygulandi" || exit 1
+require_text "$PLAN_C" "kosu=2" || exit 1
+require_text "$PLAN_C" "silinen=2" || exit 1
+grep -Eq $'^# sonuc\tuygulandi' "$PLAN_C_JOURNAL" || { echo "FAIL: tamamlanan uygulamada sonuc mührü yok" >&2; exit 1; }
+echo "PASS: apply kesintisi sonrası zincir doğrulandı, uygulama tamamlandı" >&2
+rm -rf "$PLAN_C_HOME" "$PLAN_C_STATE" "$SLOWPY_BIN"
+else
+    echo "SKIP: apply kesinti testi (python3 yok)" >&2
+fi
 
 # Bozuk satır içeren uygulama yarim durumuyla mühürlenir ve 1 ile çıkar.
 printf 'bozuk\tsatir\n' >> "$PLAN_A"
