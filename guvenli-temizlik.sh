@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.81"
+SCRIPT_VERSION="1.0.82"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
 # keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN) ve işlem günlüğü
@@ -140,6 +140,11 @@ STEP_TABLE=(
     "docker:Docker kullanılmayan imajlar ve build cache"
     "pip:pip ve uv paket önbellekleri"
     "pycache:Python __pycache__ dizinleri"
+    "cache:Yeniden oluşan kullanıcı önbellekleri"
+    "crash:Çökme raporları"
+    "coredump:Çekirdek dökümleri"
+    "oldlogs:Eski (rotasyonlu) günlük dosyaları"
+    "aptlists:APT paket listeleri"
     "dup:Birebir aynı dosyalar"
     "big:Büyük dosyalar"
 )
@@ -163,6 +168,11 @@ SEMANTICS_TABLE=(
     "docker:komut-kaldırma"
     "pip:yeniden-indirilebilir"
     "pycache:yeniden-indirilebilir"
+    "cache:yeniden-indirilebilir"
+    "crash:gerçek-silme"
+    "coredump:gerçek-silme"
+    "oldlogs:gerçek-silme"
+    "aptlists:yeniden-indirilebilir"
     "dup:kullanıcı-dosya"
     "big:kullanıcı-dosya"
 )
@@ -1438,6 +1448,46 @@ do_python_cache() {
             fi
         fi
     done < <(python_cache_dirs)
+    return $status
+}
+
+# Yeniden oluşan kullanıcı önbellekleri: küçük resimler, yazı tipi önbelleği,
+# Mesa gölgelendiricileri ve Go derleme önbelleği. İçerikleri kendiliğinden
+# yeniden üretilir; parola, oturum ya da ayar barındırmazlar. Uygulama durum
+# dizinleri (~/.config, ~/.local/share) bu adımın kapsamı dışındadır.
+regenerable_cache_dirs() {
+    local base
+    base=${XDG_CACHE_HOME:-${HOME:-}/.cache}
+    if [[ -z ${HOME:-} || $base != /* ]]; then
+        return 1
+    fi
+    printf '%s\n' "$base/thumbnails" "$base/fontconfig" "$base/mesa_shader_cache" "$base/go-build"
+}
+
+measure_cache() {
+    local dirs=() dir
+    while IFS= read -r dir; do
+        if [[ -d $dir ]]; then
+            dirs+=("$dir")
+        fi
+    done < <(regenerable_cache_dirs)
+
+    if (( ${#dirs[@]} == 0 )); then
+        echo 0
+        return 0
+    fi
+    size_of_paths "${dirs[@]}"
+}
+
+do_cache() {
+    local status=0 dir
+    while IFS= read -r dir; do
+        if [[ -d $dir ]]; then
+            if ! rm -rf -- "$dir"; then
+                status=1
+            fi
+        fi
+    done < <(regenerable_cache_dirs)
     return $status
 }
 
@@ -4356,6 +4406,114 @@ do_npm() {
     npm cache clean --force
 }
 
+# Sistem tanılama artıkları: çökme raporları ve çekirdek dökümleri.
+# Yalnızca bu dizinlerin içeriği silinir; dizinlerin kendileri korunur.
+measure_crash() {
+    if [[ -d /var/crash ]]; then
+        size_of_paths /var/crash
+    else
+        echo 0
+    fi
+}
+
+do_crash() {
+    require_sudo || return 1
+    [[ -d /var/crash ]] || return 0
+    local status=0 f
+    local -a items=()
+    shopt -s nullglob
+    items=(/var/crash/*)
+    shopt -u nullglob
+    for f in "${items[@]}"; do
+        if [[ -e $f || -L $f ]]; then
+            sudo rm -rf -- "$f" || status=1
+        fi
+    done
+    return $status
+}
+
+measure_coredump() {
+    if [[ -d /var/lib/systemd/coredump ]]; then
+        size_of_paths /var/lib/systemd/coredump
+    else
+        echo 0
+    fi
+}
+
+do_coredump() {
+    require_sudo || return 1
+    [[ -d /var/lib/systemd/coredump ]] || return 0
+    local status=0 f
+    local -a items=()
+    shopt -s nullglob
+    items=(/var/lib/systemd/coredump/*)
+    shopt -u nullglob
+    for f in "${items[@]}"; do
+        if [[ -e $f || -L $f ]]; then
+            sudo rm -rf -- "$f" || status=1
+        fi
+    done
+    return $status
+}
+
+# Rotasyonlu eski günlükler: sıkışık arşivler (.gz/.xz/.bz2), numaralı kopyalar
+# (.1, .2.gz) ve tarihli kopyalar (-YYYYAAAAGGG[.gz]). Güncel günlük dosyalarına
+# ve journald kayıtlarına (journal adımı) dokunulmaz.
+old_log_files() {
+    [[ -d /var/log ]] || return 0
+    find /var/log -maxdepth 1 -type f \( \
+        -name '*.gz' -o -name '*.xz' -o -name '*.bz2' -o \
+        -name '*.[0-9]' -o -name '*.[0-9].gz' -o \
+        -name '*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]' -o \
+        -name '*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].gz' \
+    \) -print0 2>/dev/null
+}
+
+measure_oldlogs() {
+    local path total=0 bytes found=0
+    while IFS= read -r -d '' path; do
+        bytes=$(du_bytes "$path") || bytes=""
+        if [[ $bytes =~ ^[0-9]+$ ]]; then
+            total=$((total + bytes))
+            found=1
+        fi
+    done < <(old_log_files)
+    if (( found == 0 )); then
+        echo 0
+        return 0
+    fi
+    echo "$total"
+}
+
+do_oldlogs() {
+    require_sudo || return 1
+    local status=0 path
+    local -a files=()
+    while IFS= read -r -d '' path; do
+        files+=("$path")
+    done < <(old_log_files)
+    if (( ${#files[@]} == 0 )); then
+        return 0
+    fi
+    sudo rm -f -- "${files[@]}" || status=1
+    return $status
+}
+
+# APT paket listeleri: kurulu paketler etkilenmez, apt update yeniler.
+measure_aptlists() {
+    if [[ -d /var/lib/apt/lists ]]; then
+        size_of_paths /var/lib/apt/lists
+    else
+        echo 0
+    fi
+}
+
+do_aptlists() {
+    require_sudo || return 1
+    [[ -d /var/lib/apt/lists ]] || return 0
+    sudo find /var/lib/apt/lists -mindepth 1 -delete
+}
+
 # Silme öncesi imaj envanteri: yerelde üretilmiş imajlar geri getirilemez;
 # kayıt, hangi imajların silindiğini sonradan görünür kılar.
 docker_imaj_envanter_kaydet() {
@@ -5008,18 +5166,24 @@ apply_plan() {
 # /var/log satırı du ile ölçülür ama journald dizinini dışlar: kalıcı günlük
 # (/var/log/journal) zaten journalctl satırında sayılıyor, iki kez sayılmasın.
 KESIF_SPOTS=(
-    "/var/lib/systemd/coredump|Çekirdek dökümleri (crash core)|coredump.conf: MaxUse/KeepFree ile sınırla|du|"
+    "/var/lib/systemd/coredump|Çekirdek dökümleri (crash core)|betik adımı: coredump; üst sınır için coredump.conf MaxUse/KeepFree|du|coredump"
     "/var/lib/docker|Docker imajları, konteynerleri ve build cache|docker image prune -a; betik kullanılmayan imajları siler (DOCKER_KORU_IMAJLAR hariç), build cache'in tamamını temizler|docker|docker"
     "journalctl --disk-usage|systemd günlükleri (kalıcı + geçici)|betik adımı: journal|journal|journal"
     "/var/cache/apt/archives|APT paket önbelleği|betik adımı: apt|du|apt"
-    "/var/lib/apt/lists|APT paket listeleri|apt update ile yenilenir; gerekirse elle silinir|du|"
+    "/var/lib/apt/lists|APT paket listeleri|betik adımı: aptlists|du|aptlists"
     "/var/lib/flatpak|Flatpak uygulamaları ve depoları|flatpak uninstall --unused|du|"
     "/var/tmp|Süresi dolmuş geçici dosyalar|betik adımı: tmpfiles|du|tmpfiles"
-    "/var/log|Eski günlük dosyaları (rotasyonlu, journald hariç)|logrotate ayarını sıkılaştır; eski *.gz dosyaları elle silinir|logs|"
-    "$HOME/.cache|Kullanıcı önbellekleri|uygulama bazında elle incele|du|"
+    "/tmp|Geçici dosyalar|betik adımı: tmpfiles|du|tmpfiles"
+    "/var/log|Eski günlük dosyaları (rotasyonlu, journald hariç)|betik adımı: oldlogs|logs|oldlogs"
+    "$HOME/.cache/thumbnails|Küçük resim önbelleği|betik adımı: cache|du|cache"
+    "$HOME/.cache/fontconfig|Yazı tipi önbelleği|betik adımı: cache|du|cache"
+    "$HOME/.cache/mesa_shader_cache|Gölgelendirici (shader) önbelleği|betik adımı: cache|du|cache"
+    "$HOME/.cache/go-build|Go derleme önbelleği|betik adımı: cache|du|cache"
+    "$HOME/.cache/pip|pip indirme önbelleği|betik adımı: pip|du|pip"
+    "$HOME/.cache/uv|uv indirme önbelleği|betik adımı: pip|du|pip"
     "$HOME/.npm|NPM indirme önbelleği|betik adımı: npm|du|npm"
     "$HOME/.local/share/Trash|Masaüstü çöp kutusu|elle boşalt|du|"
-    "/var/crash|Çökme raporları|eski raporları elle incele ve sil|du|"
+    "/var/crash|Çökme raporları|betik adımı: crash|du|crash"
     "/var/lib/snapd/snaps|Snap paket revizyonları|snap list --all ile eski revizyonları gör|du|"
     "$HOME/.local/share/containers/storage|Podman depolama (kök kullanıcısız)|podman system prune|du|"
     "/var/lib/libvirt/images|Sanal makine diskleri (libvirt)|kullanılmayanları virt-manager ya da virsh üzerinden sil|du|"
@@ -5065,6 +5229,12 @@ unset _kesif_path _kesif_rel _kesif_parts _kesif_depth
 kesif_covered() {
     local candidate=$1 spot
     for spot in "${KESIF_PATHS[@]}"; do
+        # Ev dizini bir sabit noktanın altında ise (ör. ev /tmp altında: test
+        # fikstürleri, konteynerler) o nokta ev adaylarını kapatmamalı; ev
+        # ağacının kendi sabit noktaları zaten ayrıca çakışma denetimi yapar.
+        if [[ $candidate == "$HOME"/* && $HOME == "$spot"/* ]]; then
+            continue
+        fi
         if [[ $candidate == "$spot" || $candidate == "$spot"/* || $spot == "$candidate"/* ]]; then
             return 0
         fi
@@ -6690,8 +6860,65 @@ else
     skip_step pycache
 fi
 
+if step_wanted cache; then
+    section "8. YENİDEN OLUŞAN KULLANICI ÖNBELLEKLERİ"
+    # SC2088 yanlış pozitif: dize ekranda gösterilir, yol olarak genişletilmez.
+    # shellcheck disable=SC2088
+    clean_step "Yeniden oluşan kullanıcı önbellekleri" measure_cache \
+        "Yeniden oluşan kullanıcı önbelleklerini (küçük resimler, yazı tipi, shader, Go derleme) temizleyelim mi?" \
+        "Yalnızca kendiliğinden yeniden oluşan önbellekler silinir (thumbnails, fontconfig, mesa_shader_cache, go-build); uygulama durumu, parolalar ve oturumlar etkilenmez." \
+        "~/.cache altındaki yeniden oluşan önbelleklerin boyutu" \
+        do_cache
+else
+    skip_step cache
+fi
+
+if step_wanted crash; then
+    section "9. ÇÖKME RAPORLARI"
+    clean_step "Çökme raporları" measure_crash \
+        "/var/crash altındaki çökme raporlarını temizleyelim mi?" \
+        "Çökme raporları kalıcı silinir ve geri getirilemez (sorun ayıklama bilgisi kaybolur)." \
+        "/var/crash boyutu" \
+        do_crash
+else
+    skip_step crash
+fi
+
+if step_wanted coredump; then
+    section "10. ÇEKİRDEK DÖKÜMLERİ"
+    clean_step "Çekirdek dökümleri" measure_coredump \
+        "/var/lib/systemd/coredump altındaki çekirdek dökümlerini temizleyelim mi?" \
+        "Çekirdek dökümleri kalıcı silinir ve geri getirilemez." \
+        "/var/lib/systemd/coredump boyutu" \
+        do_coredump
+else
+    skip_step coredump
+fi
+
+if step_wanted oldlogs; then
+    section "11. ESKİ (ROTASYONLU) GÜNLÜKLER"
+    clean_step "Eski (rotasyonlu) günlük dosyaları" measure_oldlogs \
+        "Rotasyonlu eski günlük dosyalarını (.gz/.xz/.bz2 ve numaralı/tarihli kopyaları) temizleyelim mi?" \
+        "Yalnızca rotasyonlu eski günlükler kalıcı silinir; güncel günlük dosyaları ve systemd journal kayıtları korunur." \
+        "rotasyonlu eski günlük dosyalarının boyutu" \
+        do_oldlogs
+else
+    skip_step oldlogs
+fi
+
+if step_wanted aptlists; then
+    section "12. APT PAKET LİSTELERİ"
+    clean_step "APT paket listeleri" measure_aptlists \
+        "APT paket listelerini temizleyelim mi?" \
+        "Paket listeleri kalıcı silinir; apt update ile yeniden indirilir. Kurulu paketler etkilenmez." \
+        "/var/lib/apt/lists boyutu" \
+        do_aptlists
+else
+    skip_step aptlists
+fi
+
 if step_wanted dup; then
-    section "8. BİREBİR AYNI DOSYALAR"
+    section "13. BİREBİR AYNI DOSYALAR"
 
     echo "  10 MB ve üzeri, aynı içerikli dosyalar listelenir; her grupta tutulacak kopya ve silinecekler seçilir."
     echo "  Gizli dizinler, .git, node_modules ve sanal ortamlar taranmaz."
@@ -6702,7 +6929,7 @@ else
 fi
 
 if step_wanted big; then
-    section "9. BÜYÜK DOSYALAR"
+    section "14. BÜYÜK DOSYALAR"
 
     echo "  Ev dizinindeki en büyük dosyalar bilgi amaçlı listelenir."
     echo "  10 MB ve üzeri, en fazla 15 dosya; gizli dizinler, .git, node_modules ve sanal ortamlar hariç."

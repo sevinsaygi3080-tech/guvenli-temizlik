@@ -116,6 +116,11 @@ indirilemez, onay bunu kabul eder.
 | `docker` | Komutla kaldırma | İmajlar yeniden çekilir; yerel imajlar geri getirilemez |
 | `pip` | Gerçek silme (önbellek) | Yeniden indirilir |
 | `pycache` | Gerçek silme (derleme artığı) | Yeniden üretilir |
+| `cache` | Gerçek silme (önbellek) | Yeniden üretilir (küçük resimler, yazı tipi, shader, Go derleme) |
+| `aptlists` | Gerçek silme (önbellek) | Yeniden indirilir (`apt update`) |
+| `crash` | Gerçek silme | Geri getirilemez (çökme raporları) |
+| `coredump` | Gerçek silme | Geri getirilemez (çekirdek dökümleri) |
+| `oldlogs` | Gerçek silme | Geri getirilemez (rotasyonlu eski günlükler) |
 | `dup`, `big` | Onaylı KALICI silme (varsayılan) | Geri indirilemez; çöp kutusu açıksa geçici karantinaya alınır, boşaltınca kalıcı olur |
 | korunan yollar | Asla dokunma | Sistem dizinleri, yapılandırma/durum dizinleri ve dışlanan yollar envanterde ölçülür ama silinmez |
 | `--paket-kaldir` (arayüz) | Komutla kaldırma | Paket yeniden kurulabilir |
@@ -124,7 +129,7 @@ indirilemez, onay bunu kabul eder.
 Sistem önbellek adımları çöp kutusunu kullanmaz: yeniden üretilebilir
 içerik kalıcı silinir. Çöp kutusu yalnızca ev dizini dosya silmelerinde
 (`dup`/`big` ve plan uygulama) geçerlidir; diğer adımlar (apt, journal,
-tmpfiles, npm, pip, pycache) kalıcı siler, docker/paket kaldırma ise
+tmpfiles, npm, pip, pycache, cache, aptlists, crash, coredump, oldlogs) kalıcı siler, docker/paket kaldırma ise
 ilgili komutlarla yapılır.
 
 Etkileşimli mod onayları stdin'den okunur ve bir uçbirim (TTY) ister; `--dry-run`,
