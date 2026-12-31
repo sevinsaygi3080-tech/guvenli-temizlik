@@ -66,6 +66,10 @@ export function GetCategories() {
   return window['go']['main']['App']['GetCategories']();
 }
 
+export function GetScriptVersion() {
+  return window['go']['main']['App']['GetScriptVersion']();
+}
+
 export function KesifAyarlari() {
   return window['go']['main']['App']['KesifAyarlari']();
 }

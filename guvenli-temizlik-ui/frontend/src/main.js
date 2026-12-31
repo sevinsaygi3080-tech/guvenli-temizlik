@@ -2,14 +2,17 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
-import {EventsOn} from '../wailsjs/runtime/runtime';
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, GetScriptVersion, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SystemProfile, TrashStatus, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
+import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime';
 import {barPercent, escapeHTML, formatBytes, growingSpots, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
 import {createPackagesRemover} from './packages-remove.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {createArmGuard} from './arm-guard.mjs';
+import {UPDATE_CACHE_KEY, UPDATE_DISMISSED_KEY, LATEST_RELEASE_URL, shouldCheckNow, updateCardVisible} from './update-check.mjs';
+import {buildErrorReport} from './error-report.mjs';
+import {diskWarnings} from './insights.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
 import {createAnnouncer} from './announce.mjs';
@@ -202,8 +205,14 @@ document.querySelector('#app').innerHTML = `
           <h2>${t('scanPanel.systemTitle')}</h2>
           <span class="note">${t('scanPanel.systemNote')}</span>
         </div>
+        <div id="update-card" hidden></div>
         <div id="profile-card"><div class="result-empty">${t('scanPanel.profileLoading')}</div></div>
         <div id="health-card"><div class="result-empty">${t('scanPanel.healthLoading')}</div></div>
+        <div class="result-card" id="report-card">
+          <div class="result-head"><h3>${t('report.title')}</h3></div>
+          <div class="scan-desc">${t('report.note')}</div>
+          <button id="btn-error-report" class="btn small">${t('report.button')}</button>
+        </div>
         <div id="scheduled-tasks-card"><div class="result-empty">${t('scanPanel.scheduledLoading')}</div></div>
       </section>
 
@@ -357,6 +366,7 @@ loadScheduledTasks();
 loadKesifAyarlar();
 loadTrashStatus();
 loadDoctorHealth();
+checkForUpdates();
 LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
 // Show the last stored scan at startup; no new measurement runs.
 // renderScan keeps the placeholder when the stored scan has no spots.
@@ -1516,6 +1526,9 @@ function renderProfile(p) {
   if (p.cpu) chips.push(`<span class="stat">CPU <b>${escapeHTML(p.cpu)}</b>${p.cores ? plural('profile.cores', p.cores) : ''}</span>`);
   if (p.ramTotalBytes > 0) chips.push(`<span class="stat">RAM <b>${formatBytes(p.ramTotalBytes)}</b>${p.ramAvailableBytes > 0 ? t('profile.ramFree', {size: formatBytes(p.ramAvailableBytes)}) : ''}</span>`);
   if (p.hostname) chips.push(`<span class="stat mono">${escapeHTML(p.hostname)}</span>`);
+  for (const w of diskWarnings(p)) {
+    chips.push(`<span class="stat warn">${t('insights.diskLow', {path: escapeHTML(w.path), free: formatBytes(w.availableBytes)})}</span>`);
+  }
   const diskRows = (p.disks || []).map((d) => `
     <div class="scan-row">
       <span class="scan-main"><span class="p" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</span></span>
@@ -1693,6 +1706,85 @@ function renderDoctorHealth(findings) {
     `${t('health.donePrefix')}: ${oks.length} ${t('health.okWord')}, ${plural('health.warnWord', warns.length)}, ${infos.length} ${t('health.infoWord')}.`,
     warns.length > 0);
 }
+
+// --- Akıllı farkındalık: güncelleme bildirimi + tek tık teknik rapor ---
+function renderUpdateCard(current, latest) {
+  const el = document.getElementById('update-card');
+  if (!el) return;
+  el.hidden = false;
+  el.innerHTML = `
+    <div class="result-card">
+      <div class="result-head"><h3>${t('update.title')}</h3></div>
+      <div class="scan-desc">${t('update.body', {current: escapeHTML(current), latest: escapeHTML(latest)})}</div>
+      <button id="update-open" class="btn small primary">${t('update.open')}</button>
+      <button id="update-dismiss" class="btn small">${t('update.dismiss')}</button>
+    </div>`;
+  document.getElementById('update-open')?.addEventListener('click', () => {
+    BrowserOpenURL('https://github.com/sevinsaygi3080-tech/guvenli-temizlik/releases/tag/v' + latest);
+  });
+  document.getElementById('update-dismiss')?.addEventListener('click', () => {
+    try { localStorage.setItem(UPDATE_DISMISSED_KEY, latest); } catch { /* ignore */ }
+    el.hidden = true;
+  });
+}
+
+async function checkForUpdates() {
+  try {
+    const current = await GetScriptVersion();
+    if (!current) return;
+    let cache = null;
+    try { cache = JSON.parse(localStorage.getItem(UPDATE_CACHE_KEY) || 'null'); } catch { cache = null; }
+    let dismissed = null;
+    try { dismissed = localStorage.getItem(UPDATE_DISMISSED_KEY); } catch { /* ignore */ }
+    if (updateCardVisible({current, latest: cache?.latest, dismissed})) {
+      renderUpdateCard(current, cache.latest);
+    }
+    if (!shouldCheckNow(cache, Date.now())) return;
+    const res = await fetch(LATEST_RELEASE_URL, {headers: {Accept: 'application/vnd.github+json'}});
+    if (!res.ok) return;
+    const data = await res.json();
+    const latest = String(data.tag_name || '').replace(/^v/, '');
+    if (!latest) return;
+    try { localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({at: Date.now(), latest})); } catch { /* ignore */ }
+    if (updateCardVisible({current, latest, dismissed})) renderUpdateCard(current, latest);
+  } catch { /* güncelleme denetimi sessizdir; açılış akışını asla bozma */ }
+}
+
+async function copyErrorReport() {
+  const btn = document.getElementById('btn-error-report');
+  if (btn) btn.disabled = true;
+  try {
+    const settle = (p) => Promise.resolve(p).catch(() => null);
+    const [version, profile, findings] = await Promise.all([
+      settle(GetScriptVersion()), settle(SystemProfile()), settle(DoctorHealth()),
+    ]);
+    const text = buildErrorReport({
+      version, profile, findings,
+      journalText: currentPlan?.journalText || '',
+      generatedAt: new Date(),
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      showStatus(t('report.copied'), 'success');
+    } catch {
+      const blob = new Blob([text], {type: 'text/plain;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'guvenli-temizlik-teknik-rapor.txt';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showStatus(t('report.saved'), 'success');
+    }
+  } catch {
+    showStatus(t('report.failed'), 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+document.getElementById('btn-error-report')?.addEventListener('click', copyErrorReport);
 
 function loadDoctorHealth() {
   const el = document.getElementById('health-card');
