@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.84"
+SCRIPT_VERSION="1.0.85"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
 # keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN) ve işlem günlüğü
@@ -1497,18 +1497,29 @@ do_cache() {
 # Chromium ailesinin (Chromium, Chrome, Brave, Edge, Vivaldi) Cache/Code Cache
 # dizinleri. Parolalar, çerezler, geçmiş ve oturumlar profil/ayar dizinlerinde
 # tutulur; bu adım yalnızca önbellek dizinlerine dokunur.
+# browser_cache_dirs [üretici]: önbellek dizinlerini listeler. Üretici
+# verilirse (firefox ya da Chromium ailesinden biri) yalnızca onunkiler;
+# verilmezse tümü. Keşif ölçümü üretici başına hassas ölçüm için bunu kullanır.
 browser_cache_dirs() {
     local base d vendor
     base=${XDG_CACHE_HOME:-${HOME:-}/.cache}
     if [[ -z ${HOME:-} || $base != /* ]]; then
         return 1
     fi
-    for d in "$base"/mozilla/firefox/*/cache2 "$base"/mozilla/firefox/*/startupCache; do
-        if [[ -d $d ]]; then
-            printf '%s\n' "$d"
-        fi
-    done
-    for vendor in chromium google-chrome BraveSoftware/Brave-Browser microsoft-edge vivaldi; do
+    if [[ -z ${1:-} || $1 == firefox ]]; then
+        for d in "$base"/mozilla/firefox/*/cache2 "$base"/mozilla/firefox/*/startupCache; do
+            if [[ -d $d ]]; then
+                printf '%s\n' "$d"
+            fi
+        done
+    fi
+    local -a vendors=()
+    if [[ -n ${1:-} && $1 != firefox ]]; then
+        vendors=("$1")
+    else
+        vendors=(chromium google-chrome BraveSoftware/Brave-Browser microsoft-edge vivaldi)
+    fi
+    for vendor in "${vendors[@]}"; do
         for d in "$base/$vendor"/*/Cache "$base/$vendor"/*/"Code Cache" \
                  "$base/$vendor/ShaderCache" "$base/$vendor/GrShaderCache"; do
             if [[ -d $d ]]; then
@@ -5235,12 +5246,12 @@ KESIF_SPOTS=(
     "$HOME/.cache/go-build|Go derleme önbelleği|betik adımı: cache|du|cache"
     "$HOME/.cache/pip|pip indirme önbelleği|betik adımı: pip|du|pip"
     "$HOME/.cache/uv|uv indirme önbelleği|betik adımı: pip|du|pip"
-    "$HOME/.cache/mozilla/firefox|Firefox önbellekleri|betik adımı: browsercache|du|browsercache"
-    "$HOME/.cache/chromium|Chromium önbellekleri|betik adımı: browsercache|du|browsercache"
-    "$HOME/.cache/google-chrome|Chrome önbellekleri|betik adımı: browsercache|du|browsercache"
-    "$HOME/.cache/BraveSoftware/Brave-Browser|Brave önbellekleri|betik adımı: browsercache|du|browsercache"
-    "$HOME/.cache/microsoft-edge|Edge önbellekleri|betik adımı: browsercache|du|browsercache"
-    "$HOME/.cache/vivaldi|Vivaldi önbellekleri|betik adımı: browsercache|du|browsercache"
+    "$HOME/.cache/mozilla/firefox|Firefox önbellekleri|betik adımı: browsercache|browser:firefox|browsercache"
+    "$HOME/.cache/chromium|Chromium önbellekleri|betik adımı: browsercache|browser:chromium|browsercache"
+    "$HOME/.cache/google-chrome|Chrome önbellekleri|betik adımı: browsercache|browser:google-chrome|browsercache"
+    "$HOME/.cache/BraveSoftware/Brave-Browser|Brave önbellekleri|betik adımı: browsercache|browser:BraveSoftware/Brave-Browser|browsercache"
+    "$HOME/.cache/microsoft-edge|Edge önbellekleri|betik adımı: browsercache|browser:microsoft-edge|browsercache"
+    "$HOME/.cache/vivaldi|Vivaldi önbellekleri|betik adımı: browsercache|browser:vivaldi|browsercache"
     "$HOME/.npm|NPM indirme önbelleği|betik adımı: npm|du|npm"
     "$HOME/.local/share/Trash|Masaüstü çöp kutusu|elle boşalt|du|"
     "/var/crash|Çökme raporları|betik adımı: crash|du|crash"
@@ -5263,7 +5274,7 @@ KESIF_PARALLEL=4
 KESIF_PATHS=()
 for _kesif_spot in "${KESIF_SPOTS[@]}"; do
     IFS='|' read -r _kesif_path _kesif_label _kesif_hint _kesif_source _kesif_step <<<"$_kesif_spot"
-    if [[ $_kesif_source == "du" || $_kesif_source == "logs" ]]; then
+    if [[ $_kesif_source == "du" || $_kesif_source == "logs" || $_kesif_source == browser:* ]]; then
         KESIF_PATHS+=("$_kesif_path")
     fi
 done
@@ -5454,6 +5465,36 @@ kesif_measure_spot() {
             bytes=$(docker_disk_usage_bytes 2>/dev/null) || bytes=""
             [[ $bytes =~ ^[0-9]+$ ]] || { printf 'error 0 -'; return 0; }
             printf 'ok %s -' "$bytes"; return 0 ;;
+        browser:*)
+            # Tarayıcı önbellek noktası: üretici dizinin tamamı değil yalnızca
+            # adımın sileceği önbellek alt dizinleri ölçülür; boyut ile
+            # temizlenebilir alan aynı şeydir (profil/ayar dosyaları hariç).
+            local vendor=${source#browser:} vdir="" total=0 found=0 partial=0 dir="" bytes="" errfile="" errtext=""
+            case $vendor in
+                firefox) vdir="${XDG_CACHE_HOME:-$HOME/.cache}/mozilla/firefox" ;;
+                *) vdir="${XDG_CACHE_HOME:-$HOME/.cache}/$vendor" ;;
+            esac
+            [[ -d $vdir ]] || { printf 'missing 0 -'; return 0; }
+            while IFS= read -r dir; do
+                [[ -d $dir ]] || continue
+                errfile=$(mktemp 2>/dev/null) || { printf 'error 0 -'; return 0; }
+                bytes=$(timeout "$KESIF_SPOT_TIMEOUT" du -sbx -- "$dir" 2>"$errfile" | cut -f1) || true
+                errtext=$(cat -- "$errfile" 2>/dev/null || true)
+                rm -f -- "$errfile"
+                [[ -z $errtext ]] || partial=1
+                if [[ $bytes =~ ^[0-9]+$ ]]; then
+                    total=$((total + bytes))
+                    found=1
+                fi
+            done < <(browser_cache_dirs "$vendor")
+            if (( found == 0 )); then
+                printf 'ok 0 -'
+            elif (( partial )); then
+                printf 'partial %s -' "$total"
+            else
+                printf 'ok %s -' "$total"
+            fi
+            return 0 ;;
         # journald dizini journalctl satırında sayıldığı için buradan çıkarılır.
         logs) du_args+=(--exclude=journal) ;;
     esac
