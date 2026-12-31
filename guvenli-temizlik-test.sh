@@ -987,6 +987,63 @@ if ! grep -Fq "| \`dup\`, \`big\` | Onaylı KALICI silme" "$TEST_HOME/semantics-
 fi
 echo "PASS: silme semantiği matrisi README/man senkronu" >&2
 
+# Kontrol: CLI yüzeyi senkronu — ayrıştırıcı ↔ --help ↔ README.
+# Kaynak gerçek: parse_args case etiketleridir. Yardım/man senkronu yukarıda
+# kilitli; burada kod ile belgeler arasındaki iki halka denetlenir:
+#  - ayrıştırıcıdaki her seçenek yardımda olmalı (--evet hariç: yalnızca
+#    arayüzün ayarladığı katılım bayrağı, bilinçli olarak gizli);
+#  - yardımda olup ayrıştırıcıda olmayan seçenek hayalet demektir;
+#  - yardımda olup README'de hiç geçmeyen seçenek keşfedilemez;
+#  - README 'Kullanım' bölümünde olup ayrıştırıcıda olmayan seçenek de
+#    hayalet demektir (izin listesi: --disk-usage journalctl metninde geçer,
+#    --zamanlayicilar/--kaldır install.sh'e iletilen seçeneklerdir).
+# Ayrıca STEP_TABLE kimlikleri README 'Adım adları' satırıyla aynı olmalıdır.
+CLI_DIR="$TEST_HOME/cli-sync"
+mkdir -p "$CLI_DIR"
+# Harfle başlayan belirteçler: README tablolarındaki --- ayırıcıları
+# seçenek sayılmaz.
+CLI_RE='--[A-Za-zçğıöşüÇĞİÖŞÜ][A-Za-z0-9_çğıöşüÇĞİÖŞÜ-]*'
+sed -n '/^parse_args() {$/,/^parse_args /p' "$SRC_DIR/guvenli-temizlik.sh" \
+    | grep -E '^[[:space:]]+--[a-z-]+([[:space:]]*\|[[:space:]]*--[a-z-]+)*\)' \
+    | LC_ALL=C.UTF-8 grep -oE -- "$CLI_RE" | sort -u > "$CLI_DIR/parser.txt"
+LC_ALL=C.UTF-8 grep -oE -- "$CLI_RE" "$HELP_OUT" | sort -u > "$CLI_DIR/help.txt"
+sed -n '/^## Kullanım$/,/^## Birebir/p' "$SRC_DIR/README.md" \
+    | LC_ALL=C.UTF-8 grep -oE -- "$CLI_RE" | sort -u > "$CLI_DIR/readme.txt"
+for opt in $(comm -23 "$CLI_DIR/parser.txt" "$CLI_DIR/help.txt"); do
+    if [[ $opt != --evet ]]; then
+        echo "FAIL: ayrıştırıcı seçeneği yardımda yok: $opt" >&2
+        exit 1
+    fi
+done
+for opt in $(comm -13 "$CLI_DIR/parser.txt" "$CLI_DIR/help.txt"); do
+    echo "FAIL: yardımda olup ayrıştırıcıda olmayan (hayalet) seçenek: $opt" >&2
+    exit 1
+done
+while read -r opt; do
+    [[ -n $opt ]] || continue
+    if ! grep -Fq -e "$opt" "$SRC_DIR/README.md"; then
+        echo "FAIL: yardım seçeneği README'de hiç geçmiyor: $opt" >&2
+        exit 1
+    fi
+done < "$CLI_DIR/help.txt"
+for opt in $(comm -23 "$CLI_DIR/readme.txt" "$CLI_DIR/parser.txt"); do
+    case $opt in
+        --disk-usage | --zamanlayicilar | --kaldır) continue ;;
+    esac
+    echo "FAIL: README 'Kullanım' bölümünde olup ayrıştırıcıda olmayan seçenek: $opt" >&2
+    exit 1
+done
+sed -n '/^STEP_TABLE=(/,/^)/p' "$SRC_DIR/guvenli-temizlik.sh" \
+    | grep -oE '"[a-z]+:' | tr -d '":' | sort -u > "$CLI_DIR/steps-table.txt"
+sed -n '/^Adım adları:/,/^$/p' "$SRC_DIR/README.md" \
+    | grep -oE '`[a-z]+`' | tr -d '`' | sort -u > "$CLI_DIR/steps-readme.txt"
+if ! diff -q "$CLI_DIR/steps-table.txt" "$CLI_DIR/steps-readme.txt" >/dev/null; then
+    echo "FAIL: README 'Adım adları' listesi STEP_TABLE ile uyumsuz:" >&2
+    diff "$CLI_DIR/steps-table.txt" "$CLI_DIR/steps-readme.txt" >&2 || true
+    exit 1
+fi
+echo "PASS: CLI yüzeyi senkronu (ayrıştırıcı/yardım/README + adım adları)" >&2
+
 # Kontrol: betik sembolik bağlantı üzerinden (.deb düzeni:
 # /usr/bin/guvenli-temizlik -> ../lib/guvenli-temizlik/guvenli-temizlik.sh)
 # çalışınca SCRIPT_DIR gerçek dizini bulmalı; bulunmazsa yardımcılar

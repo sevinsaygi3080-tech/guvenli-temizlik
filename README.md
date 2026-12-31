@@ -92,9 +92,10 @@ eden test betikleri.
   doğrulanmış boşaltma makbuzu basar. Arayüzdeki “Çöp kutusunu tamamen
   boşalt” düğmesi aynı akışı kullanır.
 - `--help`, `--yardim` — yardım metnini stdout'a yazar (çıkış 0).
+  `--version`, `--surum` — sürümü gösterir.
 
 Adım adları: `apt`, `journal`, `tmpfiles`, `npm`, `docker`, `pip`, `pycache`,
-`dup`, `big`.
+`cache`, `crash`, `coredump`, `oldlogs`, `aptlists`, `browsercache`, `dup`, `big`.
 
 ### Silme semantiği matrisi
 
