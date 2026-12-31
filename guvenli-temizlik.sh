@@ -4470,15 +4470,15 @@ old_log_files() {
 }
 
 measure_oldlogs() {
-    local path total=0 bytes seen=0
+    local path total=0 bytes found=0
     while IFS= read -r -d '' path; do
         bytes=$(du_bytes "$path") || bytes=""
         if [[ $bytes =~ ^[0-9]+$ ]]; then
             total=$((total + bytes))
-            seen=1
+            found=1
         fi
     done < <(old_log_files)
-    if (( seen == 0 )); then
+    if (( found == 0 )); then
         echo 0
         return 0
     fi
@@ -6862,6 +6862,8 @@ fi
 
 if step_wanted cache; then
     section "8. YENİDEN OLUŞAN KULLANICI ÖNBELLEKLERİ"
+    # SC2088 yanlış pozitif: dize ekranda gösterilir, yol olarak genişletilmez.
+    # shellcheck disable=SC2088
     clean_step "Yeniden oluşan kullanıcı önbellekleri" measure_cache \
         "Yeniden oluşan kullanıcı önbelleklerini (küçük resimler, yazı tipi, shader, Go derleme) temizleyelim mi?" \
         "Yalnızca kendiliğinden yeniden oluşan önbellekler silinir (thumbnails, fontconfig, mesa_shader_cache, go-build); uygulama durumu, parolalar ve oturumlar etkilenmez." \
