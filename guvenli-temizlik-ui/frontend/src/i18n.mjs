@@ -8,28 +8,28 @@
 // string the frontend builds goes through t(), and backend-provided Turkish
 // display strings are translated here by ID or by exact value.
 //
-// Default locale is Turkish (tr). The user can switch to English from the
-// top bar; the choice is stored in localStorage ('gt-ui-locale') and
-// ?lang=en on the URL also selects English for that load.
+// Locale resolution order: ?lang= on the URL, then the stored choice
+// (localStorage 'gt-ui-locale'), then the browser language, then the Turkish
+// default. The user can switch locale from the top bar at any time.
 //
-// Maintainers: adding ANY user-visible text means adding the key to BOTH
-// dictionaries below (en may use '{key}.one' / '{key}.other' plural forms
-// where Turkish has a single invariant form). i18n.test.mjs enforces the
-// parity and that backend-owned labels (Go steps/categories, shell scan
-// spots) have English entries.
+// Maintainers: adding ANY user-visible text means adding the key to ALL
+// dictionaries below (non-Turkish dictionaries may use '{key}.one' /
+// '{key}.other' plural forms where Turkish has a single invariant form).
+// i18n.test.mjs enforces the parity and that backend-owned labels (Go
+// steps/categories, shell scan spots) have entries in every non-Turkish
+// table.
 
 export const DEFAULT_LOCALE = 'tr';
-export const SUPPORTED_LOCALES = ['tr', 'en'];
+export const SUPPORTED_LOCALES = ['tr', 'en', 'de'];
 export const LOCALE_STORAGE_KEY = 'gt-ui-locale';
 
-const LOCALE_TAGS = {tr: 'tr-TR', en: 'en-US'};
+const LOCALE_TAGS = {tr: 'tr-TR', en: 'en-US', de: 'de-DE'};
 
 let currentLocale = DEFAULT_LOCALE;
 
 export function normalizeLocale(value) {
-  const v = String(value ?? '').trim().toLowerCase();
-  if (v === 'en' || v.startsWith('en-') || v.startsWith('en_')) return 'en';
-  return DEFAULT_LOCALE;
+  const primary = String(value ?? '').trim().toLowerCase().split(/[-_]/)[0];
+  return SUPPORTED_LOCALES.includes(primary) ? primary : DEFAULT_LOCALE;
 }
 
 export function getLocale() {
@@ -46,8 +46,10 @@ export function localeTag(locale) {
 }
 
 // Pure resolution for tests: URL ?lang= wins over the stored choice, which
-// wins over the Turkish default.
-export function detectInitialLocale(storage, search) {
+// wins over the browser language (third argument, e.g. navigator.language),
+// which wins over the Turkish default. An explicit URL/storage value always
+// goes through normalizeLocale, so an unknown tag lands on the default.
+export function detectInitialLocale(storage, search, navigatorLanguage) {
   try {
     const params = new URLSearchParams(search || '');
     const fromUrl = params.get('lang');
@@ -57,6 +59,10 @@ export function detectInitialLocale(storage, search) {
     const stored = storage?.getItem?.(LOCALE_STORAGE_KEY);
     if (stored) return normalizeLocale(stored);
   } catch { /* storage unavailable (privacy mode): fall through */ }
+  try {
+    const primary = String(navigatorLanguage ?? '').trim().toLowerCase().split(/[-_]/)[0];
+    if (SUPPORTED_LOCALES.includes(primary)) return primary;
+  } catch { /* malformed browser language: fall through */ }
   return DEFAULT_LOCALE;
 }
 
@@ -72,6 +78,7 @@ export function initBrowserLocale() {
   const loc = detectInitialLocale(
     (() => { try { return globalThis.localStorage; } catch { return null; } })(),
     globalThis.location?.search || '',
+    globalThis.navigator?.language || '',
   );
   setLocale(loc);
   try { globalThis.document.documentElement.lang = loc; } catch { /* ignore */ }
@@ -132,7 +139,8 @@ export function formatDateShort(ms) {
 // ---------------------------------------------------------------------------
 // Backend-owned display strings (translated by ID or exact Turkish value).
 // The Turkish source of truth stays in Go / the shell script; these tables
-// only carry the English renderings. Coverage is enforced by i18n.test.mjs.
+// only carry the English and German renderings. Coverage is enforced by
+// i18n.test.mjs.
 // ---------------------------------------------------------------------------
 
 const STEP_LABELS_EN = {
@@ -153,12 +161,38 @@ const STEP_LABELS_EN = {
   big: 'Large files',
 };
 
+const STEP_LABELS_DE = {
+  apt: 'APT-Paket-Cache',
+  journal: 'systemd-Journale älter als 14 Tage',
+  tmpfiles: 'Abgelaufene temporäre Dateien',
+  npm: 'npm-Download-Cache',
+  docker: 'Ungenutzte Docker-Images und Build-Cache',
+  pip: 'pip- und uv-Paket-Caches',
+  pycache: 'Python-__pycache__-Verzeichnisse',
+  cache: 'Regenerierbare Benutzer-Caches',
+  crash: 'Absturzberichte',
+  coredump: 'Kernspeicherauszüge',
+  oldlogs: 'Alte (rotierte) Protokolldateien',
+  aptlists: 'APT-Paketlisten',
+  browsercache: 'Browser-Caches',
+  dup: 'Identische Dateien',
+  big: 'Große Dateien',
+};
+
 const CATEGORY_LABELS_EN = {
   belgeler: 'Documents',
   gorseller: 'Images',
   arsivler: 'Archives',
   video: 'Video',
   diger: 'Other',
+};
+
+const CATEGORY_LABELS_DE = {
+  belgeler: 'Dokumente',
+  gorseller: 'Bilder',
+  arsivler: 'Archive',
+  video: 'Video',
+  diger: 'Sonstige',
 };
 
 const SHORTCUT_LABELS_EN = {
@@ -175,11 +209,32 @@ const SHORTCUT_LABELS_EN = {
   yerel: 'Local data',
 };
 
+const SHORTCUT_LABELS_DE = {
+  home: 'Start',
+  indirilenler: 'Downloads',
+  belgeler: 'Dokumente',
+  masaustu: 'Desktop',
+  gorseller: 'Bilder',
+  muzik: 'Musik',
+  videolar: 'Videos',
+  genel: 'Öffentlich',
+  onbellek: 'Cache',
+  yapilandirma: 'Konfiguration',
+  yerel: 'Lokale Daten',
+};
+
 const SCHEDULED_TASK_LABELS_EN = {
   'cop-kutusu': 'Trash cleanup',
   envanter: 'Smart inventory',
   'haftalik-temizlik': 'Weekly low-risk cleanup',
   kesif: 'Scheduled discovery',
+};
+
+const SCHEDULED_TASK_LABELS_DE = {
+  'cop-kutusu': 'Papierkorb-Bereinigung',
+  envanter: 'Smarte Bestandsaufnahme',
+  'haftalik-temizlik': 'Wöchentliche Niedrig-Risiko-Bereinigung',
+  kesif: 'Geplante Erkennung',
 };
 
 const SPOT_LABELS_EN = {
@@ -213,6 +268,37 @@ const SPOT_LABELS_EN = {
   'Listede olmayan büyük dizin': 'Large directory not in the list',
 };
 
+const SPOT_LABELS_DE = {
+  'Çekirdek dökümleri (crash core)': 'Kernspeicherauszüge (Abstürze)',
+  'Docker imajları, konteynerleri ve build cache': 'Docker-Images, Container und Build-Cache',
+  'systemd günlükleri (kalıcı + geçici)': 'systemd-Journale (persistent + temporär)',
+  'APT paket önbelleği': 'APT-Paket-Cache',
+  'APT paket listeleri': 'APT-Paketlisten',
+  'Flatpak uygulamaları ve depoları': 'Flatpak-Apps und -Repositorys',
+  'Süresi dolmuş geçici dosyalar': 'Abgelaufene temporäre Dateien',
+  'Eski günlük dosyaları (rotasyonlu, journald hariç)': 'Alte Protokolldateien (rotiert, ohne journald)',
+  'Küçük resim önbelleği': 'Vorschaubild-Cache',
+  'Yazı tipi önbelleği': 'Schriftarten-Cache',
+  'Gölgelendirici (shader) önbelleği': 'Shader-Cache',
+  'Go derleme önbelleği': 'Go-Build-Cache',
+  'pip indirme önbelleği': 'pip-Download-Cache',
+  'uv indirme önbelleği': 'uv-Download-Cache',
+  'Firefox önbellekleri': 'Firefox-Caches',
+  'Chromium önbellekleri': 'Chromium-Caches',
+  'Chrome önbellekleri': 'Chrome-Caches',
+  'Brave önbellekleri': 'Brave-Caches',
+  'Edge önbellekleri': 'Edge-Caches',
+  'Vivaldi önbellekleri': 'Vivaldi-Caches',
+  'Geçici dosyalar': 'Temporäre Dateien',
+  'NPM indirme önbelleği': 'npm-Download-Cache',
+  'Masaüstü çöp kutusu': 'Desktop-Papierkorb',
+  'Çökme raporları': 'Absturzberichte',
+  'Snap paket revizyonları': 'Snap-Paket-Revisionen',
+  'Podman depolama (kök kullanıcısız)': 'Podman-Speicher (rootless)',
+  'Sanal makine diskleri (libvirt)': 'Festplatten virtueller Maschinen (libvirt)',
+  'Listede olmayan büyük dizin': 'Großes Verzeichnis außerhalb der Liste',
+};
+
 const SPOT_HINTS_EN = {
   'betik adımı: coredump; üst sınır için coredump.conf MaxUse/KeepFree': 'script step: coredump; cap it with coredump.conf MaxUse/KeepFree',
   "docker image prune -a; betik kullanılmayan imajları siler (DOCKER_KORU_IMAJLAR hariç), build cache'in tamamını temizler": "docker image prune -a; the script deletes unused images (except DOCKER_KORU_IMAJLAR) and clears the whole build cache",
@@ -234,6 +320,27 @@ const SPOT_HINTS_EN = {
   'listede yok; elle temizlenir — silmeden önce içeriğe bak': 'not in the list; cleaned manually — check the contents before deleting',
 };
 
+const SPOT_HINTS_DE = {
+  'betik adımı: coredump; üst sınır için coredump.conf MaxUse/KeepFree': 'Skript-Schritt: coredump; Begrenzung über coredump.conf MaxUse/KeepFree',
+  "docker image prune -a; betik kullanılmayan imajları siler (DOCKER_KORU_IMAJLAR hariç), build cache'in tamamını temizler": "docker image prune -a; das Skript löscht ungenutzte Images (außer DOCKER_KORU_IMAJLAR) und leert den gesamten Build-Cache",
+  'betik adımı: journal': 'Skript-Schritt: journal',
+  'betik adımı: apt': 'Skript-Schritt: apt',
+  'betik adımı: aptlists': 'Skript-Schritt: aptlists',
+  'flatpak uninstall --unused': 'flatpak uninstall --unused',
+  'betik adımı: tmpfiles': 'Skript-Schritt: tmpfiles',
+  'betik adımı: oldlogs': 'Skript-Schritt: oldlogs',
+  'betik adımı: cache': 'Skript-Schritt: cache',
+  'betik adımı: pip': 'Skript-Schritt: pip',
+  'betik adımı: crash': 'Skript-Schritt: crash',
+  'betik adımı: browsercache': 'Skript-Schritt: browsercache',
+  'betik adımı: npm': 'Skript-Schritt: npm',
+  'elle boşalt': 'Manuell leeren',
+  'snap list --all ile eski revizyonları gör': 'Alte Revisionen mit snap list --all ansehen',
+  'podman system prune': 'podman system prune',
+  'kullanılmayanları virt-manager ya da virsh üzerinden sil': 'Ungenutzte über virt-manager oder virsh entfernen',
+  'listede yok; elle temizlenir — silmeden önce içeriğe bak': 'nicht in der Liste; wird manuell bereinigt — vor dem Löschen den Inhalt prüfen',
+};
+
 const LOG_LABELS_EN = {
   'plan': 'plan',
   'plan oluşturuldu': 'plan created',
@@ -248,7 +355,23 @@ const LOG_LABELS_EN = {
   'genel': 'general',
 };
 
+const LOG_LABELS_DE = {
+  'plan': 'Plan',
+  'plan oluşturuldu': 'Plan erstellt',
+  'plan oluşturulamadı': 'Planerstellung fehlgeschlagen',
+  'uygulama': 'Anwenden',
+  'dry-run': 'Dry-Run',
+  'sistem taraması': 'Systemscan',
+  'paketler': 'Pakete',
+  'paket taraması': 'Paketscan',
+  'envanter': 'Bestand',
+  'temizlik': 'Bereinigung',
+  'genel': 'Allgemein',
+};
+
 const DOCTOR_LEVELS_EN = {OK: 'OK', UYARI: 'WARNING', BILGI: 'INFO'};
+
+const DOCTOR_LEVELS_DE = {OK: 'OK', UYARI: 'WARNUNG', BILGI: 'INFO'};
 
 // Plan signal tokens (backend vocabulary; see app_plan_signals.go and the
 // trailing-newline contract in the parity test). Only the rendering changes.
@@ -269,6 +392,23 @@ const SIGNAL_TOKENS_EN = {
   'yeniden indirilebilir olabilir': 'may be re-downloadable',
 };
 
+const SIGNAL_TOKENS_DE = {
+  'sistem': 'System',
+  'sistemle-ilgisiz': 'ohne Systembezug',
+  'dış': 'extern',
+  'ev': 'Home',
+  'önbellek': 'Cache',
+  'indirme': 'Downloads',
+  'proje': 'Projekt',
+  'kullanıcı yükleme': 'Benutzer-Upload',
+  'paket izi': 'Paketspur',
+  'aynı klasör': 'gleicher Ordner',
+  'hardlink': 'Hardlink',
+  'başka sahip': 'anderer Eigentümer',
+  'yetki yok': 'keine Schreibrechte',
+  'yeniden indirilebilir olabilir': 'möglicherweise erneut herunterladbar',
+};
+
 const RECOMMENDATIONS_EN = {
   'sistem yolu — temizleme önerilmez': 'system path — cleaning not recommended',
   'yetki gerekli — silmeden önce incele': 'permission needed — inspect before deleting',
@@ -279,53 +419,69 @@ const RECOMMENDATIONS_EN = {
   'incele — öneri belirsiz': 'inspect — no clear recommendation',
 };
 
-function enOnly(table, key, fallback) {
-  if (currentLocale !== 'en') return fallback;
-  return table[key] ?? fallback;
+const RECOMMENDATIONS_DE = {
+  'sistem yolu — temizleme önerilmez': 'Systempfad — Bereinigung nicht empfohlen',
+  'yetki gerekli — silmeden önce incele': 'Erlaubnis nötig — vor dem Löschen prüfen',
+  'aynı klasörde çokluk — kopya temizliği önerilir': 'Mehrfachkopien im selben Ordner — Kopienbereinigung empfohlen',
+  'kullanıcı yüklemesi / yeniden indirilebilir — silinebilir': 'Benutzer-Upload / erneut herunterladbar — kann gelöscht werden',
+  'sistemle etkileşimi olmayan — yer kaplayan silinebilir': 'ohne Systembezug — platzbelegend, kann gelöscht werden',
+  'proje dosyası — yedeklemeden silme': 'Projektdatei — nicht ohne Backup löschen',
+  'incele — öneri belirsiz': 'prüfen — Empfehlung unklar',
+};
+
+function localized(tableEn, tableDe, key, fallback) {
+  if (currentLocale === 'en') return tableEn[key] ?? fallback;
+  if (currentLocale === 'de') return tableDe[key] ?? fallback;
+  return fallback;
 }
 
 export function stepLabel(id, fallback) {
-  return enOnly(STEP_LABELS_EN, id, fallback ?? id);
+  return localized(STEP_LABELS_EN, STEP_LABELS_DE, id, fallback ?? id);
 }
 
 export function categoryLabel(id, fallback) {
-  return enOnly(CATEGORY_LABELS_EN, id, fallback ?? id);
+  return localized(CATEGORY_LABELS_EN, CATEGORY_LABELS_DE, id, fallback ?? id);
 }
 
 export function shortcutLabel(id, fallback) {
-  return enOnly(SHORTCUT_LABELS_EN, id, fallback ?? id);
+  return localized(SHORTCUT_LABELS_EN, SHORTCUT_LABELS_DE, id, fallback ?? id);
 }
 
 export function scheduledTaskLabel(id, fallback) {
-  return enOnly(SCHEDULED_TASK_LABELS_EN, id, fallback ?? id);
+  return localized(SCHEDULED_TASK_LABELS_EN, SCHEDULED_TASK_LABELS_DE, id, fallback ?? id);
 }
 
 export function spotLabel(text) {
   const s = String(text ?? '');
-  return enOnly(SPOT_LABELS_EN, s, s);
+  return localized(SPOT_LABELS_EN, SPOT_LABELS_DE, s, s);
 }
 
 export function spotHint(text) {
   const s = String(text ?? '');
-  return enOnly(SPOT_HINTS_EN, s, s);
+  return localized(SPOT_HINTS_EN, SPOT_HINTS_DE, s, s);
 }
 
 export function logLabel(label) {
   const s = String(label ?? '');
-  return enOnly(LOG_LABELS_EN, s, s);
+  return localized(LOG_LABELS_EN, LOG_LABELS_DE, s, s);
 }
 
 export function doctorLevel(level) {
   const s = String(level ?? '');
-  return enOnly(DOCTOR_LEVELS_EN, s, s);
+  return localized(DOCTOR_LEVELS_EN, DOCTOR_LEVELS_DE, s, s);
 }
 
 // Inventory file labels come from the inventory script (korumali / cache /
 // cop / sparse / eski-Ng). They stay Turkish in the data; translate here.
 export function inventoryLabel(text) {
   const s = String(text ?? '');
-  if (currentLocale !== 'en') return s;
+  if (currentLocale === 'tr') return s;
   const m = /^eski-(\d+)g$/.exec(s);
+  if (currentLocale === 'de') {
+    if (m) return `alt-${m[1]}T`;
+    const tableDe = {korumali: 'geschützt', cache: 'Cache', cop: 'Papierkorb', sparse: 'dünn'};
+    return tableDe[s] ?? s;
+  }
   if (m) return `old-${m[1]}d`;
   const table = {korumali: 'protected', cache: 'cache', cop: 'trash', sparse: 'sparse'};
   return table[s] ?? s;
@@ -335,25 +491,30 @@ export function inventoryLabel(text) {
 // unknown (future vocabulary) pass through unchanged rather than vanishing.
 export function translateSignalText(text) {
   const s = String(text ?? '');
-  if (!s || currentLocale !== 'en') return s;
+  if (!s || currentLocale === DEFAULT_LOCALE) return s;
+  const de = currentLocale === 'de';
+  const tokens = de ? SIGNAL_TOKENS_DE : SIGNAL_TOKENS_EN;
   return s.split(' · ').map((token) => {
-    if (SIGNAL_TOKENS_EN[token]) return SIGNAL_TOKENS_EN[token];
+    if (tokens[token]) return tokens[token];
     let m = /^yaş (\d+)g$/.exec(token);
-    if (m) return `age ${m[1]}d`;
+    if (m) return de ? `Alter ${m[1]} T.` : `age ${m[1]}d`;
     m = /^erişim (\d+)g$/.exec(token);
-    if (m) return `accessed ${m[1]}d`;
+    if (m) return de ? `Zugriff vor ${m[1]} T.` : `accessed ${m[1]}d`;
     m = /^(\d+) kopya$/.exec(token);
-    if (m) return m[1] === '1' ? '1 copy' : `${m[1]} copies`;
+    if (m) return de ? (m[1] === '1' ? '1 Kopie' : `${m[1]} Kopien`)
+      : (m[1] === '1' ? '1 copy' : `${m[1]} copies`);
     m = /^(\d+) aynı boyutta aday$/.exec(token);
-    if (m) return m[1] === '1' ? '1 same-size candidate' : `${m[1]} same-size candidates`;
+    if (m) return de ? (m[1] === '1' ? '1 Kandidat gleicher Größe' : `${m[1]} Kandidaten gleicher Größe`)
+      : (m[1] === '1' ? '1 same-size candidate' : `${m[1]} same-size candidates`);
     return token;
   }).join(' · ');
 }
 
 export function translateRecommendation(text) {
   const s = String(text ?? '');
-  if (!s || currentLocale !== 'en') return s;
-  return RECOMMENDATIONS_EN[s] ?? s;
+  if (!s || currentLocale === DEFAULT_LOCALE) return s;
+  const table = currentLocale === 'de' ? RECOMMENDATIONS_DE : RECOMMENDATIONS_EN;
+  return table[s] ?? s;
 }
 
 // Known Go error messages that the UI surfaces verbatim (status lines, the
@@ -369,10 +530,22 @@ const KNOWN_MESSAGE_PREFIXES_EN = [
   ['kaldırılacak uygulama yok', 'no applications to remove'],
 ];
 
+const KNOWN_MESSAGE_PREFIXES_DE = [
+  ['işlem iptal edildi', 'Vorgang abgebrochen'],
+  ['betik zaman aşımına uğradı', 'Skript-Zeitüberschreitung'],
+  ['Zamanlanmış görevler yalnızca Linux systemd ortamında izlenebilir.', 'Geplante Aufgaben können nur in einer Linux-systemd-Umgebung angezeigt werden.'],
+  ['Uygulanacak plan yok. Önce plan oluşturun.', 'Kein Plan zum Anwenden. Erstellen Sie zuerst einen Plan.'],
+  ['Bekleyen plan dosyası bulunamadı; planı yeniden oluşturun.', 'Keine ausstehende Plandatei gefunden; erstellen Sie den Plan erneut.'],
+  ['Plana alınacak geçerli dosya ya da klasör yok.', 'Keine gültige Datei oder kein gültiger Ordner für den Plan.'],
+  ['kaldırılacak paket yok', 'keine zu entfernenden Pakete'],
+  ['kaldırılacak uygulama yok', 'keine zu entfernenden Anwendungen'],
+];
+
 export function translateKnownMessage(text) {
   const s = String(text ?? '');
-  if (!s || currentLocale !== 'en') return s;
-  for (const [prefix, replacement] of KNOWN_MESSAGE_PREFIXES_EN) {
+  if (!s || currentLocale === DEFAULT_LOCALE) return s;
+  const prefixes = currentLocale === 'de' ? KNOWN_MESSAGE_PREFIXES_DE : KNOWN_MESSAGE_PREFIXES_EN;
+  for (const [prefix, replacement] of prefixes) {
     if (s.startsWith(prefix)) return replacement + s.slice(prefix.length);
   }
   return s;
@@ -388,11 +561,20 @@ export const BACKEND_LABEL_TABLES = {
   spotHintsEn: SPOT_HINTS_EN,
   recommendationsEn: RECOMMENDATIONS_EN,
   signalTokensEn: SIGNAL_TOKENS_EN,
+  stepsDe: STEP_LABELS_DE,
+  categoriesDe: CATEGORY_LABELS_DE,
+  shortcutsDe: SHORTCUT_LABELS_DE,
+  scheduledTasksDe: SCHEDULED_TASK_LABELS_DE,
+  spotLabelsDe: SPOT_LABELS_DE,
+  spotHintsDe: SPOT_HINTS_DE,
+  recommendationsDe: RECOMMENDATIONS_DE,
+  signalTokensDe: SIGNAL_TOKENS_DE,
 };
 
 // ---------------------------------------------------------------------------
 // Dictionaries. Turkish is the authoring language; every key must exist in
-// both. English plural forms use '.one' / '.other' suffixes (see plural()).
+// every dictionary. Non-Turkish plural forms use '.one' / '.other' suffixes
+// (see plural()).
 // ---------------------------------------------------------------------------
 
 export const MESSAGES = {
@@ -1376,5 +1558,479 @@ export const MESSAGES = {
     'report.copied': 'Technical report copied to clipboard',
     'report.saved': 'Technical report downloaded',
     'report.failed': 'Could not build the technical report',
+  },
+  de: {
+    'app.title': 'Güvenli Temizlik',
+    'app.subtitle': 'Messen → planen → prüfen → anwenden. Gelöscht wird nur aus einem freigegebenen Plan.',
+    'app.language': 'Sprache',
+    'app.homeWaiting': 'Start · wartet auf Messung',
+    'app.ready': 'Bereit',
+    'app.readyTitle': 'Bereit. Es wird nichts gelöscht.',
+    'app.retry': 'Erneut versuchen',
+
+    'tab.cleanup': 'Bereinigung',
+    'tab.inventory': 'Bestand',
+    'tab.scan': 'Durchsuchen',
+    'tab.system': 'System',
+    'tabs.aria': 'Abschnitte',
+    'inv.subtabsAria': 'Bestands-Unterabschnitte',
+    'scan.subtabsAria': 'Scan-Unterabschnitte',
+    'invTab.summary': 'Übersicht',
+    'invTab.growing': 'Wachsend',
+    'invTab.files': 'Dateien',
+    'invTab.folders': 'Ordner',
+    'scanTab.explore': 'Erkunden',
+    'scanTab.apps': 'Apps',
+
+    'steps.lastRunOk': 'Letzter Lauf {when}: erfolgreich',
+    'steps.lastRunError': 'Letzter Lauf {when}: fehlgeschlagen',
+    'steps.lastRunSkipped': 'Letzter Lauf {when}: übersprungen',
+    'steps.lastRunInterrupted': 'Letzter Lauf {when}: abgebrochen',
+    'steps.title': 'Bereinigungsschritte',
+    'steps.note': 'Systemschritte laufen direkt; Dateischritte laufen über einen Plan',
+    'steps.selectAll': 'Alle auswählen',
+    'steps.selectNone': 'Keine auswählen',
+    'steps.hint': 'Plan/Anwenden umfasst nur Dateischritte (<code>dup</code>, <code>big</code>). Systemschritte wie APT, Journal und npm laufen über das Terminal-Skript; der Dry-Run berichtet über alle.',
+    'steps.tagPlan': 'PER PLAN',
+    'steps.tagSystem': 'SYSTEM',
+    'steps.loadError': 'Schritte konnten nicht geladen werden.',
+    'cats.title': 'Kategorien',
+    'cats.noteDim': 'nur dup / big — aktiv, wenn ein Dateischritt ausgewählt ist',
+    'cats.noteOn': 'nur dup / big — aktiv',
+    'results.title': 'Ergebnisse',
+    'results.note': 'Messen löscht nichts — Übersichtskarten und Rohprotokoll',
+    'results.empty': 'Noch keine Ergebnisse. Die Übersicht eines erstellten Plans erscheint hier; Bestands- und Scan-Ergebnisse stehen in ihren Tabs.',
+
+    'inv.title': 'Gemerkter Bestand',
+    'inv.note': 'die letzte gespeicherte Messung des Skripts — Plattenübersicht ohne neuen Scan; ein neuer Scan aktualisiert sie',
+    'inv.loading': 'Gemerkter Bestand wird geladen…',
+    'inv.emptyNoMeasure': 'Noch keine Bestandsmessung. Führen Sie unten mit der Schaltfläche Bestand eine aus.',
+    'inv.empty': 'Noch keine Bestandsmessung.',
+    'inv.dirsTitle': 'Ordnerübersicht',
+    'inv.dirsNote': 'wo der Platz belegt ist; Zeile für Details und Kopieren anklicken',
+    'inv.growingTitle': 'Wachsende Dateien',
+    'inv.growingNote': 'gewachsen seit dem letzten Snapshot — zum Hinzufügen zu einem Plan auswählen',
+    'inv.filesTitle': 'Große Dateien und gelöscht-aber-offen',
+    'inv.filesNote': 'große Dateien werden verfolgt; gelöscht-aber-offener Platz wird frei, wenn der Prozess beendet wird',
+    'inv.folderTitle': 'Ordner-Browser',
+    'inv.folderNote': 'Ordner unter dem Home-Verzeichnis durchsuchen; Ihre Auswahl geht zuerst in einen Plan, gelöscht wird erst nach Freigabe',
+
+    'folder.shortcutsAria': 'Schnellordner',
+    'folder.crumbsAria': 'Pfad',
+    'folder.searchLabel': 'Im Ordner suchen',
+    'folder.searchPlaceholder': 'Diesen Ordner durchsuchen…',
+    'folder.sortLabel': 'Sortieren',
+    'folder.sortName': 'Name (Ordner zuerst)',
+    'folder.sortSize': 'Größe (größte zuerst)',
+    'folder.up': 'Nach oben',
+    'folder.planIdle': 'Ausgewählte zum Plan hinzufügen',
+    'folder.planSelectedCount.one': '{count} ausgewähltes Element zum Plan hinzufügen',
+    'folder.planSelectedCount.other': '{count} ausgewählte Elemente zum Plan hinzufügen',
+    'folder.openOs': 'Im Dateimanager öffnen',
+    'folder.loading': 'Ordner wird geladen…',
+    'folder.loadingShort': 'Wird geladen…',
+    'folder.home': 'Home',
+    'folder.metaDirs.one': '{count} Ordner',
+    'folder.metaDirs.other': '{count} Ordner',
+    'folder.filterNote': 'Filter: „{q}“ → {n}',
+    'folder.truncatedNote': 'zeige die ersten 500 Einträge',
+    'folder.warningsNote.one': '{count} Warnung',
+    'folder.warningsNote.other': '{count} Warnungen',
+    'folder.typeSymlink': 'symbolischer Link',
+    'folder.typeDir': 'Ordner',
+    'folder.typeFile': 'Datei',
+    'folder.open': 'Öffnen',
+    'folder.openSystemTitle': 'Im System-Dateimanager öffnen',
+    'folder.pickAria': '{name} auswählen',
+    'folder.emptyFiltered': 'Keine Einträge entsprechen dem Filter.',
+    'folder.emptyDir': 'Der Ordner ist leer.',
+
+    'scanPanel.title': 'Systemerkennung',
+    'scanPanel.note': 'wachsende Quellen kommen zuerst; „Bereinigen“ startet zuerst einen Dry-Run',
+    'scanPanel.empty': 'Noch keine Scan-Ergebnisse. Führen Sie unten mit der Schaltfläche System scannen einen aus.',
+    'scanPanel.appsTitle': 'Externe Anwendungen',
+    'scanPanel.appsNote': 'manuell oder aus externen Quellen installiert — zur gezielten Entfernung bereitgehalten',
+    'scanPanel.appsLoading': 'Pakete werden gescannt…',
+    'scanPanel.systemTitle': 'Systemprofil und Zustand',
+    'scanPanel.systemNote': 'Sofortmessung, ändert nichts',
+    'scanPanel.profileLoading': 'Systemprofil wird geladen…',
+    'scanPanel.healthLoading': 'Zustandsprüfung läuft…',
+    'scanPanel.scheduledLoading': 'Geplante Aufgaben werden geladen…',
+    'scanPanel.settingsTitle': 'Einstellungen und Papierkorb',
+    'scanPanel.settingsNote': 'Schwellenwerte werden in die Konfiguration geschrieben; der Papierkorb wird separat verwaltet',
+    'scanPanel.kesifLoading': 'Erkennungsschwellen werden geladen…',
+    'scanPanel.trashLoading': 'Papierkorb-Status wird geladen…',
+
+    'act.scan': 'System scannen',
+    'act.cancel': 'Abbrechen',
+    'act.inventory': 'Bestand',
+    'act.applyNoteNone': 'Erstellen Sie zuerst einen Plan zum Anwenden',
+    'act.applyNoteReady': 'Plan ausstehend — jeder Pfad wird vor dem Löschen erneut geprüft',
+    'act.dryrun': 'Dry-Run',
+    'act.plan': 'Plan erstellen',
+    'act.apply': 'Anwenden',
+
+    'drawer.title': 'Ausgabeprotokoll',
+    'drawer.empty': 'Die Ausgabe erscheint hier...',
+    'drawer.noOutputYet': 'noch keine Ausgabe',
+    'drawer.lastOp.one': 'letzte Aktion: {label} · {lines} Zeile',
+    'drawer.lastOp.other': 'letzte Aktion: {label} · {lines} Zeilen',
+    'drawer.copy': 'Kopieren',
+    'drawer.clear': 'Leeren',
+    'drawer.searchPh': 'Protokoll durchsuchen…',
+    'drawer.searchAria': 'Protokollsuche',
+    'drawer.errorsOnly': 'Nur Fehler/Warnungen',
+    'drawer.linesShown': '{shown}/{total} Zeilen',
+    'log.copied': 'Kopiert ✓',
+    'log.copiedMsg': 'Ausgabe in die Zwischenablage kopiert.',
+    'log.copyUnsupported': 'Kopieren wird nicht unterstützt; wählen Sie das Protokoll aus und kopieren Sie es manuell.',
+    'log.emptyOutput': '(Keine Ausgabe)',
+    'log.noOutputParen': '(keine Ausgabe)',
+
+    'modal.planTitle': 'Bereinigung anwenden?',
+    'modal.planDesc': 'Die Dateien im Plan werden dauerhaft gelöscht. Dies kann nicht rückgängig gemacht werden.',
+    'modal.planWarn': 'Jeder Pfad wird unmittelbar vor dem Löschen erneut geprüft; seit der Planung geänderte oder gelöschte Dateien werden übersprungen.',
+    'modal.cancel': 'Abbrechen',
+    'modal.confirmApply': 'Bestätigen und anwenden',
+
+    'semantics.redownloadable': 'ERNEUT HERUNTERLADBAR',
+    'semantics.realDelete': 'ECHTES LÖSCHEN',
+    'semantics.commandRemove': 'BEFEHLS-ENTFERNUNG',
+    'semantics.userFile': 'BENUTZERDATEI',
+    'semantics.neverTouch': 'WIRD NIE ANGEFASST',
+    'semantics.userFileTitle': 'Standard ist dauerhaftes Löschen (nicht erneut herunterladbar); mit aktivem Papierkorb gehen Dateien zuerst in Quarantäne.',
+    'semantics.neverTouchTitle': 'Geschützte Pfade werden gemessen, aber nie gelöscht.',
+
+    'common.files.one': '{count} Datei',
+    'common.files.other': '{count} Dateien',
+    'common.dirs.one': '{count} Verzeichnis',
+    'common.dirs.other': '{count} Verzeichnisse',
+    'common.unmeasured': 'nicht gemessen',
+    'common.partialSize': '{size} (teilweise)',
+
+    'status.busyDefault': 'Beschäftigt: Eine andere Bereinigung läuft. Versuchen Sie es erneut, wenn die Sperre frei ist.',
+    'status.planRestored': 'Ein abgebrochener Plan wurde wiederhergestellt: {detail}. „Anwenden“ setzt dort fort, wo aufgehört wurde; gelöschte Dateien werden übersprungen.',
+    'status.selectStep': 'Wählen Sie mindestens einen Schritt.',
+    'status.planFileStepsOnly': 'Ein Plan umfasst nur Dateischritte (dup, big). Nutzen Sie den Dry-Run für Systemschritte.',
+    'status.planPreparing': 'Plan wird vorbereitet... es wird nichts gelöscht',
+    'status.waiting': 'Bitte warten...',
+    'status.planEmpty': 'Der Plan hat keine Dateien; nichts anzuwenden.',
+    'status.planEmptyGeneric': 'Plan ist leer.',
+    'status.pressApply': 'Drücken Sie „Anwenden“, um anzuwenden.',
+    'status.planFailed': 'Plan konnte nicht erstellt werden: {error}',
+    'status.applying': 'Bereinigung wird angewendet...',
+    'status.applyDone': 'Angewendet. Details stehen im Ausgabeprotokoll.',
+    'status.applyInterrupted': 'Das Anwenden wurde unterbrochen. Der Plan bleibt erhalten: Drücken Sie „Anwenden“, um fortzufahren.',
+    'status.applyBusy': 'Beschäftigt: Eine andere Aktion hält die Sperre. Der Plan bleibt erhalten; drücken Sie „Anwenden“ erneut, wenn die Sperre frei ist.',
+    'status.dryRunRunning': 'Dry-Run läuft ({count} Schritte)... es werden keine Dateien gelöscht',
+    'status.dryRunDone': 'Dry-Run beendet. Es wurden keine Dateien gelöscht.',
+    'status.genericFailure': 'Etwas ist schiefgelaufen (siehe Protokoll)',
+    'status.stepChanged': 'Schrittauswahl geändert. Erstellen Sie den Plan erneut.',
+    'status.cancelled': 'Abgebrochen. Es wurden keine Dateien gelöscht.',
+    'status.pathCopied': 'Pfad kopiert.',
+    'status.pathCopyFailed': 'Pfad konnte nicht kopiert werden.',
+    'status.folderOpenFailed': 'Ordner konnte nicht geöffnet werden: {error}',
+    'status.folderOpened': 'Im System-Dateimanager geöffnet.',
+    'status.folderOpenOsOk': 'Ordner im System-Dateimanager geöffnet.',
+    'status.openFailedShort': 'Konnte nicht öffnen: {error}',
+    'status.spotDryRunning': 'Dry-Run: {step}...',
+    'status.spotDryDone': 'Dry-Run beendet: {step}.',
+    'status.spotDryFailed': 'Dry-Run fehlgeschlagen (siehe Protokoll).',
+    'confirm.spotTitle': 'Diesen Bereinigungsschritt ausführen?',
+    'confirm.spotDesc': '„{step}“ wird wirklich ausgeführt. Dies kann nicht rückgängig gemacht werden.',
+    'confirm.spotWarn': 'Die Dry-Run-Ausgabe wurde zuerst gezeigt; beim echten Lauf führt der Schritt seine eigenen Sicherheitsprüfungen aus.',
+    'confirm.spotLineLoc': 'Speicherort: {path}',
+    'confirm.spotLineSize': 'Gemessen: {size}',
+    'confirm.run': 'Ausführen',
+    'status.spotRunning': '{step} wird ausgeführt...',
+    'status.spotRefreshFailed': ' Größen-Aktualisierung fehlgeschlagen: aufgeführte Werte können noch den Zustand vor der Bereinigung zeigen.',
+    'status.spotDone': '{step} beendet.{refreshNote}',
+    'status.stepFailed': 'Schritt fehlgeschlagen (siehe Protokoll).',
+    'status.scanRunning': 'System wird gescannt… {sec}s{detail} · es werden keine Dateien gelöscht',
+    'status.scanDone': 'Scan beendet ({sec}s): {count} Speicherorte, gemessene Gesamtmenge {bytes}. Es wurden keine Dateien gelöscht.',
+    'status.scanCancelled': 'Scan abgebrochen. Es wurden keine Dateien gelöscht.',
+    'status.scanFailed': 'Systemscan fehlgeschlagen (siehe Protokoll).',
+    'status.invRunning': 'Bestand wird aufgenommen… {sec}s · es werden keine Dateien gelöscht',
+    'status.invDone': 'Bestand beendet ({sec}s): {count} verfolgte Dateien, {bytes} auf der Platte.{partialNote}',
+    'status.invPartialNote': ' Scan ist teilweise (Zeitüberschreitung); Summen können unvollständig sein.',
+    'status.invCancelled': 'Bestandsscan abgebrochen. Es wurden keine Dateien gelöscht.',
+    'status.invFailed': 'Bestand fehlgeschlagen (siehe Protokoll).',
+    'status.trashEmptying': 'Papierkorb wird geleert...',
+    'status.trashEmptied': 'Papierkorb geleert. Die Quittung steht im Ausgabeprotokoll.',
+    'status.trashEmptyFailed': 'Papierkorb konnte nicht geleert werden (siehe Protokoll).',
+
+    'plan.readyTitle': '📋 Plan bereit',
+    'plan.readyWhen': 'Anwenden prüft jeden Pfad vor dem Löschen erneut',
+    'plan.moreFiles.one': '+{count} weitere Datei — im Bestätigungsdialog aufgeführt',
+    'plan.moreFiles.other': '+{count} weitere Dateien — im Bestätigungsdialog aufgeführt',
+    'plan.pathsLimited': 'Dateipfade sind in dieser Übersicht begrenzt; sie erscheinen im Bestätigungsdialog.',
+    'plan.filterPlaceholder': 'Pfade durchsuchen…',
+    'plan.filterAria': 'Plan-Dateien durchsuchen',
+    'plan.showingPaths.one': '{count} Pfad angezeigt',
+    'plan.showingPaths.other': '{count} Pfade angezeigt',
+    'plan.diffChip': 'ggü. vorherigem Plan: +{added} neu · -{removed} entfernt · {changed} geändert',
+    'plan.missingChip.one': '{count} Datei ist nicht mehr vorhanden (übersprungen)',
+    'plan.missingChip.other': '{count} Dateien sind nicht mehr vorhanden (übersprungen)',
+    'plan.dirChip.one': '{count} Verzeichnis (wird entfernt, wenn leer)',
+    'plan.dirChip.other': '{count} Verzeichnisse (werden entfernt, wenn leer)',
+    'plan.lifecycle': 'Status: {status} · Lauf {runs} ({lastRun}) · gelöscht {deleted} · veraltet {stale} · übersprungen {skipped}',
+    'plan.lifecycleFailed': ' · fehlgeschlagen {failed}',
+    'plan.journalSummary': 'Aktionsprotokoll (Unterbrechung/letzter Lauf)',
+    'plan.cardNote': '„Anwenden“ öffnet einen Bestätigungsdialog; Sie können Dateien und Verzeichnisse einzeln ausschließen.',
+    'plan.summaryText': 'Plan bereit: {files} Dateien, {bytes}.',
+    'plan.summaryDirs.one': '{count} ausgewähltes Verzeichnis wird entfernt, wenn es nach dem Löschen der Dateien leer ist.',
+    'plan.summaryDirs.other': '{count} ausgewählte Verzeichnisse werden entfernt, wenn sie nach dem Löschen der Dateien leer sind.',
+    'plan.summaryMissing.one': '{count} Datei ist nicht mehr vorhanden und wurde übersprungen.',
+    'plan.summaryMissing.other': '{count} Dateien sind nicht mehr vorhanden und wurden übersprungen.',
+    'plan.summaryDiff': 'Verglichen mit dem vorherigen Plan: {added} neu, {removed} entfernt, {changed} Dateien mit geänderter Größe.',
+    'plan.confirmDirsTitle': 'Ausgewählte Verzeichnisse — werden nach dem Löschen entfernt, wenn leer',
+    'plan.moreDirs.one': '+{count} weiteres Verzeichnis…',
+    'plan.moreDirs.other': '+{count} weitere Verzeichnisse…',
+    'plan.moreFilesShort.one': '+{count} weitere Datei…',
+    'plan.moreFilesShort.other': '+{count} weitere Dateien…',
+    'plan.pathFilterPlaceholder': 'Pfade durchsuchen...',
+    'plan.recommendationTitle': 'Empfehlung',
+    'plan.emptyFromFolder': 'Plan ist leer; ausgewählte Elemente sind nicht mehr vorhanden.',
+    'plan.imagesEmptyMsg': 'Wählen Sie ein AppImage, um es zum Plan hinzuzufügen.',
+    'plan.imagesNotFound': 'Plan hat keine Dateien; das ausgewählte AppImage wurde nicht gefunden.',
+    'plan.growersNotFound': 'Plan hat keine Dateien; die ausgewählten Dateien sind nicht mehr vorhanden.',
+
+    'receipt.title': '🧾 Löschquittung',
+    'receipt.lastOp': 'letzte Aktion',
+
+    'scan.title': '🔍 Systemscan',
+    'scan.lastScan': 'letzter Scan: {date} · ',
+    'scan.whenSuffix': 'Messen löscht nichts; „Bereinigen“ zeigt zuerst einen Dry-Run',
+    'scan.prevNote': ' · Deltas ggü. vorherigem Scan ({date})',
+    'scan.locations.one': '{count} Speicherort',
+    'scan.locations.other': '{count} Speicherorte',
+    'scan.growingBadge.one': '{count} wachsend',
+    'scan.growingBadge.other': '{count} wachsend',
+    'scan.partialWarn': 'WARNUNG: Der Zusatzscan ist nicht fertig geworden (Zeitüberschreitung oder Lesefehler); große Verzeichnisse außerhalb der Liste können fehlen.',
+    'scan.grewSince': 'Seit dem letzten Scan gewachsen:',
+    'scan.moreGrowing': '(+{count} weitere)',
+    'scan.clickDetail': 'Zeile für Details und Löschen/Bereinigen anklicken.',
+    'scan.noGrowth': 'Kein nennenswertes Wachstum seit dem letzten Scan.',
+    'scan.clean': 'Bereinigen',
+    'scan.folder': 'Ordner',
+    'scan.copy': 'Kopieren',
+    'scan.cleanDryrun': 'Bereinigen (zuerst Dry-Run)',
+    'scan.openFolder': 'Ordner öffnen',
+    'scan.copyPath': 'Pfad kopieren',
+    'scan.reasonSudo': 'mit Root-Rechten gemessen',
+    'scan.reasonDenied': 'keine Erlaubnis: nicht lesbar',
+    'scan.reasonError': 'Messung fehlgeschlagen',
+    'scan.reasonPartial': 'teilweise Messung',
+    'scan.trendTitle': 'Trend der letzten {count} Scans',
+    'scan.trendWord': 'Trend',
+    'scan.noPrev': 'kein vorheriger Scan / nicht vergleichbar',
+    'scan.trendOf': '(letzte {count} Scans)',
+    'scan.noHistory': 'nicht genug Verlauf',
+    'scan.detailAria': 'Details für {path}',
+    'scan.fPath': 'Pfad',
+    'scan.fSource': 'Quelle',
+    'scan.fSize': 'Größe',
+    'scan.fChange': 'Änderung',
+    'scan.fTrend': 'Trend',
+    'scan.fStatus': 'Status',
+    'scan.fNote': 'Notiz',
+    'scan.fHint': 'Hinweis',
+    'scan.sudoSuffix': '(mit sudo gemessen)',
+
+    'pkg.title': '📦 Externe Anwendungen',
+    'pkg.when': 'apt purge entfernt auch die Konfiguration; auswählen, dann entfernen oder simulieren',
+    'pkg.records.one': '{count} Eintrag',
+    'pkg.records.other': '{count} Einträge',
+    'pkg.empty': 'Keine manuell oder extern installierten Anwendungen gefunden.',
+    'pkg.sim': 'Simulieren (apt)',
+    'pkg.remove': 'Ausgewählte entfernen',
+    'pkg.arm': 'Sicher? Zur Bestätigung erneut drücken',
+    'pkg.note': '★ manuell installiert (apt-mark). Die Herkunfts-Klassifizierung wird aus der apt-Policy-Tabelle geschätzt; die Entfernung löst Abhängigkeiten mit apt auf und kann sudo verlangen. Eine AppImage-Datei wird nie direkt gelöscht: Auch wenn Sie sie hier entfernen, wird sie zu einem Löschplan hinzugefügt — gelöscht wird sie erst, wenn Sie im Tab Bereinigung auf Anwenden drücken.',
+    'pkg.versions.one': '({count} Version)',
+    'pkg.versions.other': '({count} Versionen)',
+    'pkg.addOldVersions': 'Ältere Versionen zum Plan hinzufügen',
+    'pkg.oldVersionSuffix': ' · ältere Version',
+    'pkg.localDeb': 'Lokales .deb',
+    'pkg.thirdParty': 'Drittanbieter',
+    'pkg.residual': 'Restkonfiguration (rc)',
+    'status.pkgScanning': 'Pakete werden gescannt…',
+    'pkg.scanFailed': 'Paketscan fehlgeschlagen.',
+    'status.pkgScanFailedMsg': 'Paketscan fehlgeschlagen (siehe Tab Pakete).',
+    'status.pkgSimSelect': 'Wählen Sie ein apt-Paket zur Simulation.',
+    'status.pkgSimRunning': 'Simulation läuft... es wird nichts gelöscht',
+    'status.pkgSimDone': 'Simulation beendet; es wurde nichts gelöscht.',
+    'status.pkgSimFailed': 'Simulation fehlgeschlagen (siehe Protokoll).',
+
+    'pkgRemove.none': 'Wählen Sie mindestens ein Paket/eine App oder ein AppImage zum Entfernen.',
+    'pkgRemove.running': 'Wird entfernt...',
+    'pkgRemove.failed': 'Entfernung nicht beendet (siehe Protokoll).',
+    'pkgRemove.failedImages': ' Ausgewählte AppImages wurden nicht zum Plan hinzugefügt; versuchen Sie es erneut.',
+    'pkgRemove.busy': 'Beschäftigt: Eine andere Aktion hielt die Sperre. Die Entfernung kann teilweise angewendet sein; prüfen Sie das Protokoll und versuchen Sie es erneut, wenn die Sperre frei ist.',
+    'pkgRemove.done': 'Ausgewählte Anwendungen entfernt.',
+
+    'profile.failed': 'Systemprofil konnte nicht gelesen werden.',
+    'profile.title': '🖥 Laufendes System',
+    'profile.when': 'sofortige Identifikation · Messen ändert nichts',
+    'profile.kernel': 'Kernel',
+    'profile.cores.one': ' · {count} Kern',
+    'profile.cores.other': ' · {count} Kerne',
+    'profile.ramFree': ' ({size} frei)',
+
+    'sched.title': '⏱ Geplante Aufgaben',
+    'sched.when': 'systemd-Benutzer-Timer',
+    'sched.refresh': 'Aktualisieren',
+    'sched.none': 'Keine geplanten Aufgaben gefunden.',
+    'sched.unavailable': 'systemd-Benutzerinformationen konnten nicht abgerufen werden.',
+    'sched.failed': 'Informationen zu geplanten Aufgaben konnten nicht abgerufen werden.',
+    'sched.notInstalled': 'Aufgabendienst nicht installiert',
+    'sched.runningNow': 'Läuft jetzt',
+    'sched.lastFailed': 'Letzter Lauf fehlgeschlagen',
+    'sched.codeSuffix': ' · Code {code}',
+    'sched.notRunYet': 'Noch nicht ausgeführt',
+    'sched.lastOk': 'Letzter Lauf erfolgreich',
+    'sched.unknown': 'Ergebnis unbekannt',
+    'sched.timerMissing': 'Timer nicht installiert',
+    'sched.timerActive': 'Timer aktiv',
+    'sched.timerEnabledInactive': 'Aktiviert, aber gerade nicht aktiv',
+    'sched.timerDisabled': 'Timer deaktiviert',
+    'sched.startedAt': 'Gestartet',
+    'sched.lastRun': 'Letzter Lauf',
+    'sched.nextRun': 'Nächster',
+    'sched.enable': 'Aktivieren',
+    'sched.disable': 'Deaktivieren',
+    'sched.install': 'Installieren',
+    'sched.uninstall': 'Entfernen',
+    'sched.confirmUninstall': 'Sicher? Erneut klicken',
+    'sched.busy': 'Wird ausgeführt…',
+    'sched.doneEnabled': 'Geplante Aufgabe aktiviert',
+    'sched.doneDisabled': 'Geplante Aufgabe deaktiviert',
+    'sched.doneInstalled': 'Geplante Aufgabe installiert und aktiviert',
+    'sched.doneUninstalled': 'Geplante Aufgabe entfernt',
+    'sched.actionFailed': 'Aufgabenaktion fehlgeschlagen: {error}',
+    'sched.defaultLabel': 'Geplante Aufgabe',
+
+    'kesif.title': '📈 Wachstumsschwellen der Erkennung',
+    'kesif.when': 'Vergleich der geplanten Erkennung · in Datei gespeichert',
+    'kesif.gibLabel': 'Wachstumsschwelle (GiB)',
+    'kesif.pctLabel': 'Prozent-Schwelle (%)',
+    'kesif.save': 'Speichern',
+    'kesif.envNote': 'Umgebungsvariablen KESIF_ALERT_BYTES / KESIF_ALERT_PCT sind gesetzt: Die geplante Erkennung nutzt die Umgebungswerte statt der Konfigurationsdatei.',
+    'kesif.configPath': 'Konfigurationsdatei:',
+    'kesif.failed': 'Erkennungsschwellen konnten nicht gelesen werden.',
+    'kesif.invalid': 'Ungültiger Wert: GiB muss mindestens 0 sein, Prozent 0–100.',
+    'kesif.saved': 'Gespeichert; der nächste geplante Erkennungslauf wird ihn verwenden.',
+    'kesif.saveFailed': 'Konnte nicht speichern: {error}',
+
+    'trash.title': '🗑️ Papierkorb',
+    'trash.when': 'Platzbilanz · wiederherstellbare Löschungen',
+    'trash.failed': 'Papierkorb-Status konnte nicht gelesen werden.',
+    'trash.kept': 'Belegter Platz:',
+    'trash.bytesSuffix': '({n} Byte)',
+    'trash.sessions': 'Ausstehende Sitzungen:',
+    'trash.oldest': 'Ältester Eintrag:',
+    'trash.oldestAgo.one': '(vor {days} Tag, {date})',
+    'trash.oldestAgo.other': '(vor {days} Tagen, {date})',
+    'trash.none': 'keine',
+    'trash.retentionLine.one': 'Aufbewahrung: {retention} Tag · Max. Größe: {maxBytes} · Max. Sitzungen: {maxSessions}',
+    'trash.retentionLine.other': 'Aufbewahrung: {retention} Tage · Max. Größe: {maxBytes} · Max. Sitzungen: {maxSessions}',
+    'trash.reclaimLabel': 'Freier Platz beim Leeren:',
+    'trash.reclaimNote': '(dauerhaftes Löschen; kann nicht rückgängig gemacht werden)',
+    'trash.emptyBox': 'Papierkorb ist leer; kein Platz freizugeben.',
+    'trash.emptyBtn': 'Jetzt vollständig leeren ({size} werden freigegeben)',
+    'trash.alreadyEmpty': 'Papierkorb ist bereits leer',
+    'trash.emptyNow': 'Jetzt vollständig leeren',
+    'trash.arm': 'Sicher? Dies löscht dauerhaft — erneut drücken',
+
+    'health.title': '🩺 Zustand',
+    'health.when': 'Statusdateien · schreibgeschützte Prüfung',
+    'health.failed': 'Zustandsprüfung konnte nicht gelesen werden.',
+    'health.running': 'Zustandsprüfung läuft…',
+    'health.okWord': 'bestanden',
+    'health.warnWord.one': 'Warnung',
+    'health.warnWord.other': 'Warnungen',
+    'health.infoWord': 'Info',
+    'health.tagState': 'ZUSTAND',
+    'health.donePrefix': 'Zustandsprüfung beendet',
+
+    'rem.empty': 'Noch kein gemerkter Bestand. Führen Sie eine Bestandsmessung aus; ihre Übersicht wird hier gespeichert.',
+    'rem.files.one': '{count} verfolgte Datei',
+    'rem.files.other': '{count} verfolgte Dateien',
+    'rem.onDisk': 'auf der Platte <b>{size}</b>',
+    'rem.freeSpace': 'freier Platz <b>{size}</b>',
+    'rem.sameFileCount': 'gleiche Dateianzahl',
+    'rem.fileDelta': '{delta} Dateien',
+    'rem.vsPrev': 'ggü. vorheriger Messung',
+    'rem.prevRecordTitle': 'Vorheriger Datensatz: {date} · {fileText}',
+    'rem.partial': 'TEILWEISER Datensatz',
+    'rem.title': '🗄 Letzter Messdatensatz',
+    'rem.when': '{when} · eine neue Messung aktualisiert diesen Datensatz',
+    'fs.text': 'Home · <b>{total}</b> gesamt, <b>{free}</b> frei',
+
+    'invCard.title': '📊 Bestand',
+    'invCard.when': 'smarte Verfolgung · Vergleich mit vorherigem Snapshot',
+    'inv.tracked.one': '{count} verfolgte Datei',
+    'inv.tracked.other': '{count} verfolgte Dateien',
+    'inv.delta': 'Delta',
+    'inv.deletedOpenChip': 'gelöscht-aber-offen <b>{size}</b>',
+    'inv.partialScan': 'TEILWEISER Scan',
+    'inv.dirMeta': 'Verzeichnis · Plattenbelegung',
+    'inv.viewContents': 'Inhalt ansehen',
+    'inv.bigFilesTitle': 'Große Dateien',
+    'inv.dOnDisk': 'Auf der Platte',
+    'inv.dPrev': 'Ggü. vorherigem',
+    'inv.dContent': 'Inhalt',
+    'inv.dContentText': '„Inhalt ansehen“ öffnet diesen Ordner im Tab Ordner (nur Lesen).',
+    'inv.moreDirs.one': '+{count} weiteres Verzeichnis — alle im Tab Ordner',
+    'inv.moreDirs.other': '+{count} weitere Verzeichnisse — alle im Tab Ordner',
+    'inv.trendLine': 'Gesamtänderung seit dem ersten Snapshot:',
+    'inv.growSuffix': ' — der Großteil des Wachstums liegt unter {path}.',
+    'inv.historyTitle': 'Verfolgungsverlauf',
+    'inv.historyNote.one': '{count} Datensatz · {from} → {to}',
+    'inv.historyNote.other': '{count} Datensätze · {from} → {to}',
+    'inv.dirsBlockTitle': 'Verzeichnisse',
+    'inv.dirsBlockNote.one': '{count} Datensatz · größte zuerst · mit „Inhalt ansehen“ durchsuchen',
+    'inv.dirsBlockNote.other': '{count} Datensätze · größte zuerst · mit „Inhalt ansehen“ durchsuchen',
+    'inv.noDirData': 'Keine Verzeichnisdaten.',
+    'inv.pickTitle': 'Zum Hinzufügen zum Plan auswählen',
+    'inv.growMeta': 'Wachstum seit vorherigem Snapshot',
+    'inv.dGrowth': 'Wachstum',
+    'inv.dAction': 'Aktion',
+    'inv.dActionText': 'Auswählen und „Wachsende zum Plan hinzufügen“ nutzen, um zu einem Bereinigungsplan hinzuzufügen (Löschen braucht Freigabe)',
+    'inv.moreGrow.one': '+{count} weitere wachsend — alle im Ausgabeprotokoll',
+    'inv.moreGrow.other': '+{count} weitere wachsend — alle im Ausgabeprotokoll',
+    'inv.planGrowers': 'Wachsende zum Plan hinzufügen',
+    'inv.planGrowersSelected.one': '{count} ausgewählte wachsende Datei zum Plan hinzufügen',
+    'inv.planGrowersSelected.other': '{count} ausgewählte wachsende Dateien zum Plan hinzufügen',
+    'inv.growTitle': '📈 Wachsend',
+    'inv.growWhen': 'Dateien, gewachsen seit dem vorherigen Snapshot',
+    'inv.noGrowthChip': 'kein Wachstum',
+    'inv.noGrowthEmpty': 'Keine nennenswert wachsenden Dateien seit dem vorherigen Snapshot.',
+    'inv.bigFileMeta': 'große Datei',
+    'inv.dLabels': 'Bezeichnungen',
+    'inv.moreFiles.one': '+{count} weitere Datei — alle im Ausgabeprotokoll',
+    'inv.moreFiles.other': '+{count} weitere Dateien — alle im Ausgabeprotokoll',
+    'inv.odMeta': 'gelöscht, aber von einem Prozess offengehalten · PID {pid}',
+    'inv.dProcess': 'Prozess',
+    'inv.dNoteText': 'Platz wird freigegeben, wenn der Prozess beendet wird oder neu startet. Das Skript löscht diese Dateien nicht.',
+    'inv.odTitle': 'Gelöscht aber offen',
+    'inv.recordsNote.one': '{count} Datensatz',
+    'inv.recordsNote.other': '{count} Datensätze',
+    'inv.odGuide': 'Diese Dateien sehen auf der Platte gelöscht aus, aber Prozesse halten sie noch offen; der Platz wird freigegeben, wenn der Prozess neu startet oder beendet wird. Das Skript löscht sie nicht — beenden Sie den Prozess selbst.',
+    'inv.filesCardTitle': '📄 Große Dateien',
+    'inv.filesCardWhen': 'größte verfolgte Dateien · kein Löschvorschlag',
+    'inv.odChip.one': '{count} gelöscht-aber-offen',
+    'inv.odChip.other': '{count} gelöscht-aber-offen',
+    'inv.noBigFiles': 'Keine Datensätze zu großen Dateien.',
+    'update.title': 'Eine neue Version ist verfügbar',
+    'update.body': 'Installierte Version {current}; neueste ist {latest}. Öffnen Sie die Release-Seite zum Aktualisieren.',
+    'update.open': 'Release-Seite öffnen',
+    'update.dismiss': 'Nicht jetzt',
+    'insights.diskLow': '{path}: nur noch {free} freier Platz',
+    'report.title': 'Technischer Bericht',
+    'report.note': 'Fügen Sie diesen Bericht bei einer Fehlermeldung bei: Version, Systemübersicht, Zustandsbefunde und das letzte Aktionsprotokoll. Er enthält keine Passwörter oder Schlüssel.',
+    'report.button': 'Technischen Bericht kopieren',
+    'report.copied': 'Technischer Bericht in die Zwischenablage kopiert',
+    'report.saved': 'Technischer Bericht heruntergeladen',
+    'report.failed': 'Technischer Bericht konnte nicht erstellt werden',
   },
 };

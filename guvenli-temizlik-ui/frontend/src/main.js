@@ -44,7 +44,7 @@ document.querySelector('#app').innerHTML = `
         <div class="fs-bar"><i id="fs-fill"></i></div>
       </div>
       <label class="sr-only" for="locale-select">${t('app.language')}</label>
-      <select id="locale-select" class="locale-select" aria-label="${t('app.language')}"><option value="tr">Türkçe</option><option value="en">English</option></select>
+      <select id="locale-select" class="locale-select" aria-label="${t('app.language')}"><option value="tr">Türkçe</option><option value="en">English</option><option value="de">Deutsch</option></select>
       <div class="status-pill" id="statusPill" title="${t('app.readyTitle')}"><span class="dot"></span><span id="statusText">${t('app.ready')}</span><button id="btn-retry" class="btn-retry" type="button" hidden>${t('app.retry')}</button></div>
     </header>
 
