@@ -34,6 +34,8 @@ export function GetAvailableSteps():Promise<Array<main.StepInfo>>;
 
 export function GetCategories():Promise<Array<main.CategoryInfo>>;
 
+export function GetScriptVersion():Promise<string>;
+
 export function KesifAyarlari():Promise<main.KesifAyarlari>;
 
 export function KesifAyarlariKaydet(arg1:number,arg2:number):Promise<void>;

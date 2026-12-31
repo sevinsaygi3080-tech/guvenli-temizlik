@@ -112,6 +112,34 @@ func resolveScriptPath() string {
 	return ""
 }
 
+// parseScriptVersion extracts SCRIPT_VERSION="x.y.z" from script content.
+// The script's SCRIPT_VERSION is the single version source casing keeps
+// in sync; the first match wins.
+func parseScriptVersion(content string) string {
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, `SCRIPT_VERSION="`); ok {
+			if end := strings.Index(v, `"`); end > 0 {
+				return v[:end]
+			}
+		}
+	}
+	return ""
+}
+
+// GetScriptVersion returns the located cleanup script's version (the
+// single source of truth). Empty when the script is missing or unreadable.
+func (a *App) GetScriptVersion() string {
+	if a.scriptPath == "" {
+		return ""
+	}
+	data, err := os.ReadFile(a.scriptPath)
+	if err != nil {
+		return ""
+	}
+	return parseScriptVersion(string(data))
+}
+
 // shutdown keeps the pending plan so applying can resume after the app is
 // closed; only the leftover of an unfinished plan creation is removed.
 func (a *App) shutdown(ctx context.Context) {
