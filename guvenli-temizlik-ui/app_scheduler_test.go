@@ -355,6 +355,36 @@ func TestInstallScheduledTaskMissingSource(t *testing.T) {
 	}
 }
 
+func TestUninstallScheduledTaskKeepsFilesWhenDisableFails(t *testing.T) {
+	root := t.TempDir()
+	configHome := filepath.Join(root, "config")
+	destDir := filepath.Join(configHome, "systemd", "user")
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"guvenli-temizlik-envanter.service", "guvenli-temizlik-envanter.timer"}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(destDir, name), []byte("# fikstür\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	fakeSystemctlLogger(t, "disable")
+	app := &App{}
+	_, err := app.UninstallScheduledTask("envanter")
+	if err == nil {
+		t.Fatal("disable başarısızken kaldırma hata döndürmeliydi")
+	}
+	if !strings.Contains(err.Error(), "fake systemctl hatası") {
+		t.Errorf("systemctl tanısı hataya taşınmadı: %v", err)
+	}
+	for _, name := range names {
+		if _, err := os.Stat(filepath.Join(destDir, name)); err != nil {
+			t.Errorf("%s silinmemeliydi: %v", name, err)
+		}
+	}
+}
+
 func TestUninstallScheduledTask(t *testing.T) {
 	root := t.TempDir()
 	configHome := filepath.Join(root, "config")

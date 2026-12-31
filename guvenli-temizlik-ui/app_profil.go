@@ -324,7 +324,9 @@ func (a *App) UninstallScheduledTask(id string) (ScheduledTasks, error) {
 		return a.ScheduledTasks(), err
 	}
 	base := scheduledTaskBase(id)
-	_ = runSystemctlUser("disable", "--now", base+".timer")
+	if err := runSystemctlUser("disable", "--now", base+".timer"); err != nil {
+		return a.ScheduledTasks(), err
+	}
 	destDir, err := userSystemdDir()
 	if err != nil {
 		return a.ScheduledTasks(), err
