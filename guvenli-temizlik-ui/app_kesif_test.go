@@ -141,9 +141,9 @@ func TestCancelScanBloatAbortsRun(t *testing.T) {
 	}()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		app.scanMu.Lock()
-		registered := app.scanCancel != nil
-		app.scanMu.Unlock()
+		app.scanCancel.mu.Lock()
+		registered := app.scanCancel.fn != nil
+		app.scanCancel.mu.Unlock()
 		if registered {
 			break
 		}
@@ -177,9 +177,9 @@ func TestCancelScanInventoryAbortsRun(t *testing.T) {
 	}()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		app.scanMu.Lock()
-		registered := app.invCancel != nil
-		app.scanMu.Unlock()
+		app.invCancel.mu.Lock()
+		registered := app.invCancel.fn != nil
+		app.invCancel.mu.Unlock()
 		if registered {
 			break
 		}
