@@ -2142,6 +2142,33 @@ require_text "$YENI_ADIM_OUT" "Kuru çalıştırma: Yeniden oluşan kullanıcı 
 rm -rf "$YENI_HOME"
 echo "PASS: yeni regenerable adımlar kuru çalışmada görünüyor" >&2
 
+# Tarayıcı keşif noktası hassasiyeti: üretici dizinin tamamı değil yalnızca
+# önbellek alt dizinleri ölçülür (Bookmarks gibi önbellek dışı içerik noktayı
+# şişirmemeli); dizini olmayan üretici missing sayılıp JSON'a girmez.
+KESIF_TAR_HOME=$(mktemp -d)
+mkdir -p "$KESIF_TAR_HOME/.cache/chromium/Default/Cache" \
+    "$KESIF_TAR_HOME/.cache/chromium/Default/Code Cache"
+head -c 100000 /dev/zero | tr '\0' 'c' > "$KESIF_TAR_HOME/.cache/chromium/Default/Cache/f.bin"
+head -c 600000 /dev/zero | tr '\0' 'b' > "$KESIF_TAR_HOME/.cache/chromium/Default/Bookmarks"
+env HOME="$KESIF_TAR_HOME" XDG_STATE_HOME="$TEST_STATE" \
+    "$TEST_HOME/guvenli-temizlik.sh" --kesif --json "$TEST_HOME/kesif-tarayici.json" \
+    >/dev/null 2>&1 || true
+python3 - "$TEST_HOME/kesif-tarayici.json" "$KESIF_TAR_HOME" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+home = sys.argv[2]
+chromium = [s for s in report["spots"] if s["path"] == home + "/.cache/chromium"]
+assert len(chromium) == 1, chromium
+assert chromium[0]["status"] == "ok", chromium[0]
+assert chromium[0]["step"] == "browsercache", chromium[0]
+# Yalnızca Cache (~100 KB) sayılmalı; Bookmarks (600 KB) toplamı şişirmemeli.
+assert 100000 <= chromium[0]["bytes"] < 300000, chromium[0]
+# Firefox dizini yok: nokta missing sayılıp rapora girmemeli.
+assert not [s for s in report["spots"] if s["path"].endswith("/.cache/mozilla/firefox")]
+PY
+rm -rf "$KESIF_TAR_HOME"
+echo "PASS: tarayıcı keşif noktası yalnızca önbellek alt dizinlerini ölçüyor" >&2
+
 # Diğer modlarla birleşim reddedilmeli; hata stderr'e, stdout boş kalmalı.
 KESIF_CONFLICT_OUT="$TEST_HOME/kesif-conflict.out"
 KESIF_CONFLICT_ERR="$TEST_HOME/kesif-conflict.err"
