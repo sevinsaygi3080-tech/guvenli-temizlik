@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.86"
+SCRIPT_VERSION="1.0.87"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
 # keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN) ve işlem günlüğü
@@ -3817,6 +3817,16 @@ log_line() {
 }
 
 # --- Ayarlar ----------------------------------------------------------------
+# Adım günlüğü: düzenli temizlik adımlarının son koşumu (GUI adım kartları bu
+# dosyadan beslenir). Sonuç görünür koşulardan yazılır: dry-run, ölçülemeyen
+# adım ve "ölçüm arttı" hiçbiri "başarılı" sayılmaz. Yazım hatası koşuyu
+# etkilemez (islem_gunlugu_yaz zaten best-effort).
+adim_gunlugu_dosyasi() {
+    local kok="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik"
+    mkdir -p -- "$kok" 2>/dev/null || true
+    printf '%s/islem-gunlugu-adimlar.tsv' "$kok"
+}
+
 # Kararlar adım kimliğiyle saklanır (dup/big dâhil). Kayıt hiçbir zaman temizliği
 # durdurmaz: yazılamazsa sessizce atlanır.
 record_decision() {
@@ -4279,6 +4289,11 @@ skip_step() {
 # çalışır, reddedilen adımda tarama yapılmaz; adım her zaman sorulur.
 clean_step() {
     local name=$1 measure=$2 prompt=$3 note=$4 basis=$5 clean=$6
+    # Adım günlüğü STEP_TABLE kimliğiyle yazılır (GUI haritası öyle eşler);
+    # eşleşme bulunamazsa etiket yedeği kullanılır.
+    local step_id=""
+    step_id=$(step_id_for_label "$name" 2>/dev/null || true)
+    [[ -n $step_id ]] || step_id=$name
     local defer=0
     if [[ ${7:-} == "--pahalı" ]]; then
         defer=1
@@ -4334,6 +4349,7 @@ clean_step() {
             SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             RESULTS+=("$name|atlandı (temizlenecek bir şey yok)")
             log_line "$name: 0 B, sorulmadı"
+            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "atlandi" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "0 B"
             if [[ $DRY_RUN -eq 1 ]]; then
                 JSON_ENTRIES+=("{\"name\":\"$name\",\"estimate_bytes\":0,\"estimate\":\"0 B\"}")
             fi
@@ -4345,6 +4361,7 @@ clean_step() {
             SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             RESULTS+=("$name|atlandı (eşik altı: $(human_bytes "$bytes"))")
             log_line "$name: $(human_bytes "$bytes"), --min altı, sorulmadı"
+            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "atlandi" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "esik alti: $(human_bytes "$bytes")"
             if [[ $DRY_RUN -eq 1 ]]; then
                 JSON_ENTRIES+=("{\"name\":\"$name\",\"estimate_bytes\":$bytes,\"estimate\":\"$(human_bytes "$bytes")\"}")
             fi
@@ -4355,6 +4372,9 @@ clean_step() {
 
     # Kesinti mesajı hangi adımda kalındığını söyleyebilsin diye işaretlenir.
     CURRENT_STEP=$name
+    if [[ $DRY_RUN -eq 0 ]]; then
+        islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "basladi" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" ""
+    fi
     if confirm "$prompt"; then
         local before="" after="" gain="" status=0 status_text="" basis_text=""
         if [[ -n $measure_out ]]; then
@@ -4404,12 +4424,24 @@ clean_step() {
         if [[ -n $receipt ]]; then
             printf '  Makbuz: %s\n' "$receipt"
         fi
+        if [[ $status -ne 0 ]]; then
+            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "hata" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "çıkış kodu $status; kazanç $(gain_text "${gain:-}")"
+        elif [[ $after =~ ^[0-9]+$ && $before =~ ^[0-9]+$ ]] && (( after > before )); then
+            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "hata" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "ölçüm arttı; kazanç $(gain_text "${gain:-}")"
+        elif [[ -n $before && -n $after ]]; then
+            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "bitti" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "kazanç $(gain_text "${gain:-}")"
+        else
+            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "bitti" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "kazanç ölçülemedi"
+        fi
         record_decision "$name" evet
     else
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
         RESULTS+=("$name|atlandı")
         echo "Atlandı."
         log_line "$name: atıldı"
+        if [[ $DRY_RUN -eq 0 ]]; then
+            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "atlandi" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "kullanıcı atladı"
+        fi
         record_decision "$name" hayır
     fi
     CURRENT_STEP=""

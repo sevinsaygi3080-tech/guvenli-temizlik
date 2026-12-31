@@ -377,6 +377,15 @@ textarea:focus-visible,
   font-weight: 650;
 }
 
+.step-last-run {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.step-last-run.last-hata { color: var(--danger, #c0392b); }
+.step-last-run.last-basladi { color: var(--warn, #b7791f); }
+
 .step-card .step-desc {
   font-size: 0.72rem;
   color: #8fa3bd;

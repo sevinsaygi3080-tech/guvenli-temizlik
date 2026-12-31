@@ -781,3 +781,39 @@ func TestReadIslemGunluguSummary(t *testing.T) {
 		t.Errorf("kayıp günlük boş dönmeliydi: %q %q", s2, t2)
 	}
 }
+
+func TestReadStepRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "islem-gunlugu-adimlar.tsv")
+	body := "# islem-gunlugu\t2\n" +
+		"basladi\tapt\t2026-12-20 10:00:00\t\n" +
+		"bitti\tapt\t2026-12-20 10:00:05\tkazanç 12 MB\n" +
+		"basladi\tdocker\t2026-12-21 09:00:00\t\n" +
+		"hata\tdocker\t2026-12-21 09:00:10\tçıkış kodu 1; kazanç ölçülemedi\n" +
+		"atlandi\tnpm\t2026-12-22 08:00:00\t0 B\n" +
+		"basladi\tpip\t2026-12-23 07:00:00\t\n" +
+		"garip-satir\tbogus\tx\ty\n" +
+		"kopuk\n" +
+		"bitti\tnpm\t2026-12-23 08:00:00\tkazanç 3 MB\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runs := readStepRuns(path)
+	if got := runs["apt"]; got.Status != "bitti" || !strings.Contains(got.Detail, "12 MB") {
+		t.Errorf("apt yanlış: %+v", got)
+	}
+	if got := runs["docker"]; got.Status != "hata" || got.Detail == "" {
+		t.Errorf("docker yanlış: %+v", got)
+	}
+	if got := runs["pip"]; got.Status != "basladi" {
+		t.Errorf("pip basladi kalmalı (kesinti): %+v", got)
+	}
+	if got := runs["npm"]; got.Status != "bitti" {
+		t.Errorf("npm bitti olmalı (atlandiyi ezdi): %+v", got)
+	}
+	if _, ok := runs["bogus"]; ok {
+		t.Error("bilinmeyen durum kayda geçmemeli")
+	}
+	if got := readStepRuns(filepath.Join(t.TempDir(), "yok.tsv")); len(got) != 0 {
+		t.Errorf("kayıp günlük boş dönmeliydi: %v", got)
+	}
+}
