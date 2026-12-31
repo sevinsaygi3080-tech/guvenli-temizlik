@@ -1463,12 +1463,12 @@ regenerable_cache_dirs() {
     if [[ -z ${HOME:-} || $base != /* ]]; then
         return 1
     fi
-    printf '%s\n' "$base/thumbnails" "$base/fontconfig" "$base/mesa_shader_cache" "$base/go-build"
+    printf '%s\0' "$base/thumbnails" "$base/fontconfig" "$base/mesa_shader_cache" "$base/go-build"
 }
 
 measure_cache() {
     local dirs=() dir
-    while IFS= read -r dir; do
+    while IFS= read -r -d '' dir; do
         if [[ -d $dir ]]; then
             dirs+=("$dir")
         fi
@@ -1483,7 +1483,7 @@ measure_cache() {
 
 do_cache() {
     local status=0 dir
-    while IFS= read -r dir; do
+    while IFS= read -r -d '' dir; do
         if [[ -d $dir ]]; then
             if ! rm -rf -- "$dir"; then
                 status=1
@@ -1497,30 +1497,42 @@ do_cache() {
 # Chromium ailesinin (Chromium, Chrome, Brave, Edge, Vivaldi) Cache/Code Cache
 # dizinleri. Parolalar, çerezler, geçmiş ve oturumlar profil/ayar dizinlerinde
 # tutulur; bu adım yalnızca önbellek dizinlerine dokunur.
+# Aday dizini çözümler: son bileşen simge bağı olmamalı ve gerçek yolu (üst
+# dizin simgeleri dahil) çözümlenmiş önbellek kökünün altında kalmalıdır.
+# Geçerliyse gerçek yolu NUL ile sonlandırarak yazar.
+_resolve_cache_dir() {
+    local cand=$1 root=$2 real
+    if [[ ! -d $cand || -L $cand ]]; then
+        return 1
+    fi
+    real=$(realpath -e -- "$cand" 2>/dev/null) || return 1
+    if [[ $real != "$root"/?* ]]; then
+        return 1
+    fi
+    printf '%s\0' "$real"
+}
+
 browser_cache_dirs() {
-    local base d vendor
+    local base real_base d vendor
     base=${XDG_CACHE_HOME:-${HOME:-}/.cache}
     if [[ -z ${HOME:-} || $base != /* ]]; then
         return 1
     fi
+    real_base=$(realpath -e -- "$base" 2>/dev/null) || return 1
     for d in "$base"/mozilla/firefox/*/cache2 "$base"/mozilla/firefox/*/startupCache; do
-        if [[ -d $d ]]; then
-            printf '%s\n' "$d"
-        fi
+        _resolve_cache_dir "$d" "$real_base"
     done
     for vendor in chromium google-chrome BraveSoftware/Brave-Browser microsoft-edge vivaldi; do
         for d in "$base/$vendor"/*/Cache "$base/$vendor"/*/"Code Cache" \
                  "$base/$vendor/ShaderCache" "$base/$vendor/GrShaderCache"; do
-            if [[ -d $d ]]; then
-                printf '%s\n' "$d"
-            fi
+            _resolve_cache_dir "$d" "$real_base"
         done
     done
 }
 
 measure_browsercache() {
     local dirs=() dir
-    while IFS= read -r dir; do
+    while IFS= read -r -d '' dir; do
         if [[ -d $dir ]]; then
             dirs+=("$dir")
         fi
@@ -1535,7 +1547,7 @@ measure_browsercache() {
 
 do_browsercache() {
     local status=0 dir
-    while IFS= read -r dir; do
+    while IFS= read -r -d '' dir; do
         if [[ -d $dir ]]; then
             if ! rm -rf -- "$dir"; then
                 status=1
