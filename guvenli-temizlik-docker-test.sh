@@ -42,6 +42,17 @@ if [[ ! -s $PROG ]]; then
     exit 1
 fi
 
+# to_bytes gövdesi artık AWK_DOCKER_TO_BYTES değişkeninde yaşıyor; çıkarılan
+# programın başına gömülerek tam program yeniden kurulur.
+sed -n "/^AWK_DOCKER_TO_BYTES='/,/^}'/p" "$SCRIPT" \
+    | sed -e "s/^AWK_DOCKER_TO_BYTES='//" -e "s/^}'\$/}/" >"$TMP/to_bytes.awk"
+if [[ ! -s $TMP/to_bytes.awk ]]; then
+    echo "FAIL: AWK_DOCKER_TO_BYTES gövdesi çıkarılamadı" >&2
+    exit 1
+fi
+{ cat "$TMP/to_bytes.awk"; cat "$PROG"; } >"$TMP/prog.full.awk"
+mv "$TMP/prog.full.awk" "$PROG"
+
 if [[ $(grep -c 'function to_bytes' "$PROG") -ne 1 ]]; then
     echo "FAIL: çıkarılan program eksik görünüyor" >&2
     exit 1
