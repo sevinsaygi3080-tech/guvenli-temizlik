@@ -29,13 +29,20 @@ trap 'rm -rf "$TMP"' EXIT
 
 PROG="$TMP/prog.awk"
 
-# measure_docker() içindeki awk programını olduğu gibi çıkar.
+# Çalışma zamanındaki gibi programı birleştir: önce ortak AWK_DOCKER_TO_BYTES
+# gövdesi (to_bytes), sonra measure_docker() içindeki awk programı.
+awk '
+    /^AWK_DOCKER_TO_BYTES=/ { inside = 1 }
+    inside { print }
+    inside && /^}.$/ { exit }
+' "$SCRIPT" | sed -e "1s/^AWK_DOCKER_TO_BYTES='//" -e '$s/.$//' >"$PROG"
+
 awk '
     /^measure_docker\(\) \{/ { inside = 1 }
     inside && /LC_ALL=C awk / { prog = 1; next }
     prog && /^[[:space:]]*..\) \|\| return 1/ { exit }
     prog { print }
-' "$SCRIPT" >"$PROG"
+' "$SCRIPT" >>"$PROG"
 
 if [[ ! -s $PROG ]]; then
     echo "FAIL: measure_docker içindeki awk programı çıkarılamadı" >&2
