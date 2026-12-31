@@ -10,6 +10,7 @@ import {createPackagesLoader} from './packages-loader.mjs';
 import {createPackagesRemover} from './packages-remove.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {createArmGuard} from './arm-guard.mjs';
+import {filterLogLines, highlightHTML} from './log-filter.mjs';
 import {UPDATE_CACHE_KEY, UPDATE_DISMISSED_KEY, LATEST_RELEASE_URL, shouldCheckNow, updateCardVisible} from './update-check.mjs';
 import {buildErrorReport} from './error-report.mjs';
 import {diskWarnings} from './insights.mjs';
@@ -252,6 +253,11 @@ document.querySelector('#app').innerHTML = `
         <button id="btn-copy" class="copy-btn" type="button">${t('drawer.copy')}</button>
         <button id="btn-clear" class="btn-link" type="button">${t('drawer.clear')}</button>
       </div>
+      <div class="drawer-filter" id="drawer-filter">
+        <input id="log-search" type="search" class="log-search" placeholder="${t('drawer.searchPh')}" aria-label="${t('drawer.searchAria')}">
+        <button id="log-errors-only" type="button" class="btn-link log-errors-btn" aria-pressed="false">${t('drawer.errorsOnly')}</button>
+        <span id="log-count" class="drawer-count" hidden></span>
+      </div>
       <div class="drawer-body"><pre class="output" id="output">${t('drawer.empty')}</pre></div>
     </div>
   </div>
@@ -279,6 +285,9 @@ const busyRetry = createBusyRetry();
 const announcer = createAnnouncer(document);
 retryBtn.addEventListener('click', () => { busyRetry.retry(); });
 const outputEl = document.getElementById("output");
+const logSearchEl = document.getElementById("log-search");
+const logErrorsBtn = document.getElementById("log-errors-only");
+const logCountEl = document.getElementById("log-count");
 const drawerEl = document.getElementById("drawer");
 const drawerHeadEl = document.getElementById("drawer-head");
 const drawerMetaEl = document.getElementById("drawer-meta");
@@ -499,14 +508,31 @@ const LOG_MAX_LINES = 5000;
 let logBuffer = '';
 let lastLogLabel = null;
 
+// Günlük süzgeci: logBuffer kanonik metindir; süzgeç yalnızca gösterimi
+// değiştirir (kopyalama her zaman tam metni alır).
+const logFilterState = {query: '', errorsOnly: false};
+
+function logFilterActive() {
+  return Boolean(logFilterState.query.trim() || logFilterState.errorsOnly);
+}
+
 function renderLog() {
   if (logBuffer) {
-    outputEl.innerHTML = colorizeLog(escapeHTML(logBuffer));
     const lines = logBuffer.split("\n").length;
     drawerMetaEl.textContent = plural('drawer.lastOp', lines, {label: logLabel(lastLogLabel || 'genel'), lines});
+    if (logFilterActive()) {
+      const filtered = filterLogLines(logBuffer, logFilterState);
+      outputEl.innerHTML = highlightHTML(colorizeLog(escapeHTML(filtered.lines.join('\n'))), logFilterState.query);
+      logCountEl.hidden = false;
+      logCountEl.textContent = t('drawer.linesShown', {shown: filtered.shown, total: filtered.total});
+    } else {
+      outputEl.innerHTML = colorizeLog(escapeHTML(logBuffer));
+      logCountEl.hidden = true;
+    }
   } else {
     outputEl.innerText = t('drawer.empty');
     drawerMetaEl.textContent = t('drawer.noOutputYet');
+    logCountEl.hidden = true;
   }
 }
 
@@ -542,7 +568,8 @@ drawerHeadEl.addEventListener('keydown', (event) => {
 });
 
 btnCopy.onclick = async () => {
-  const text = outputEl.textContent || "";
+  // Süzgeç görünümü daraltsa bile kopyalama tam günlüğü alır.
+  const text = logBuffer || outputEl.textContent || "";
   let ok = true;
   try {
     await navigator.clipboard.writeText(text);
@@ -2508,3 +2535,14 @@ btnClear.onclick = () => {
     showStatus(t('status.pressApply'), 'success');
   }
 };
+
+logSearchEl.addEventListener('input', () => {
+  logFilterState.query = logSearchEl.value;
+  renderLog();
+});
+logErrorsBtn.addEventListener('click', () => {
+  logFilterState.errorsOnly = !logFilterState.errorsOnly;
+  logErrorsBtn.setAttribute('aria-pressed', String(logFilterState.errorsOnly));
+  logErrorsBtn.classList.toggle('active', logFilterState.errorsOnly);
+  renderLog();
+});
