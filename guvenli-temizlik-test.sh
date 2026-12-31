@@ -27,7 +27,7 @@ set -Eeuo pipefail
 #  - Çıktılardan biri boşsa ya da beklenen bölüm başlıkları eksikse (betik hiç
 #    çalışmamış olabilir)
 #  - Senaryo 1 ve 3 çıktıları farklıysa (idempotentlik bozulmuş)
-#  - Senaryo 1 ve 2'de adım 13/14 çıktıları farklıysa (timeout yönetimi bozulmuş)
+#  - Senaryo 1 ve 2'de adım 14/15 çıktıları farklıysa (timeout yönetimi bozulmuş)
 
 # Sınanan betiğin yolu: sed ile değiştirilmemiş asıl kopya, sinyal testinde
 # (tarama stub'ı kullanılmadan) doğrudan çalıştırılır.
@@ -141,7 +141,7 @@ echo "Senaryo 1: --dry-run + stub" >&2
 
 # Senaryo 2: Gerçek mod + stub (exit 124), stdin kapatılmış
 # Gerçek modda, stdin kapalı olduğunda confirm başarısız olur (okuma hatası),
-# adımlar atlanır ("Atladı."). Ancak adımlar 13-14, stub nedeniyle timeout
+# adımlar atlanır ("Atladı."). Ancak adımlar 14-15, stub nedeniyle timeout
 # mesajlarını üretir ve confirm çağrılmaz (grup yok).
 echo "Senaryo 2: Gerçek mod + stub, stdin=null (PTY)" >&2
 run_real "$OUT2" "" "$TEST_HOME/guvenli-temizlik.sh" || true
@@ -199,12 +199,12 @@ for out in "$OUT1" "$OUT2" "$OUT3"; do
 done
 
 require_sections "$OUT1" "1. APT ÖNBELLEĞİ" "5. DOCKER" \
-    "13. BİREBİR AYNI DOSYALAR" "14. BÜYÜK DOSYALAR" "KURU ÇALIŞTIRMA ÖZETİ" \
+    "14. BİREBİR AYNI DOSYALAR" "15. BÜYÜK DOSYALAR" "KURU ÇALIŞTIRMA ÖZETİ" \
     || exit 1
-require_sections "$OUT3" "1. APT ÖNBELLEĞİ" "13. BİREBİR AYNI DOSYALAR" \
+require_sections "$OUT3" "1. APT ÖNBELLEĞİ" "14. BİREBİR AYNI DOSYALAR" \
     "KURU ÇALIŞTIRMA ÖZETİ" \
     || exit 1
-require_sections "$OUT2" "1. APT ÖNBELLEĞİ" "14. BÜYÜK DOSYALAR" "TEMİZLİK SONRASI" \
+require_sections "$OUT2" "1. APT ÖNBELLEĞİ" "15. BÜYÜK DOSYALAR" "TEMİZLİK SONRASI" \
     || exit 1
 # Kontrol: 0 B ölçülen adımlar onay sormadan atlanmalı. TEST_HOME'da pip/uv
 # önbelleği ve __pycache__ yok; bu iki ölçüm deterministik olarak 0 döner.
@@ -222,28 +222,28 @@ if ! diff -u "$OUT1" "$OUT3" >/dev/null 2>&1; then
 fi
 echo "PASS: Senaryo 1 ve 3 idempotent (birebir aynı)" >&2
 
-# Kontrol 2: Senaryo 1 ve 2'de adımlar 13-14 aynı olmalı (timeout yönetimi)
-# 13. ve 14. adımları çıkar: "13. BİREBİR AYNI DOSYALAR" başlığından
+# Kontrol 2: Senaryo 1 ve 2'de adımlar 14-15 aynı olmalı (timeout yönetimi)
+# 14. ve 15. adımları çıkar: "14. BİREBİR AYNI DOSYALAR" başlığından
 # bir sonraki section başlığına (KURU ÇALIŞTIRMA ÖZETİ veya TEMİZLİK SONRASI) kadar
 extract_8_9() {
     local file=$1
     awk '
-        /^13\. BİREBİR AYNI DOSYALAR$/ { in_section=1 }
+        /^14\. BİREBİR AYNI DOSYALAR$/ { in_section=1 }
         in_section && (/^KURU ÇALIŞTIRMA ÖZETİ$/ || /^TEMİZLİK SONRASI$/) { exit }
         in_section { print }
     ' "$file"
 }
 
-STEP8_9_1=$(extract_8_9 "$OUT1") || { echo "FAIL: 13/14 çıkarım hatası (senaryo 1)" >&2; exit 1; }
-STEP8_9_2=$(extract_8_9 "$OUT2") || { echo "FAIL: 13/14 çıkarım hatası (senaryo 2)" >&2; exit 1; }
+STEP8_9_1=$(extract_8_9 "$OUT1") || { echo "FAIL: 14/15 çıkarım hatası (senaryo 1)" >&2; exit 1; }
+STEP8_9_2=$(extract_8_9 "$OUT2") || { echo "FAIL: 14/15 çıkarım hatası (senaryo 2)" >&2; exit 1; }
 
 if diff -u <(printf '%s' "$STEP8_9_1") <(printf '%s' "$STEP8_9_2") >/dev/null 2>&1; then
-    echo "PASS: Senaryo 1 ve 2'de adımlar 13-14 aynı (timeout yönetimi eşleşiyor)" >&2
+    echo "PASS: Senaryo 1 ve 2'de adımlar 14-15 aynı (timeout yönetimi eşleşiyor)" >&2
 else
-    echo "FAIL: Senaryo 1 ve 2'de adımlar 13-14 farklı" >&2
-    echo "--- Senaryo 1, adımlar 13-14 ---" >&2
+    echo "FAIL: Senaryo 1 ve 2'de adımlar 14-15 farklı" >&2
+    echo "--- Senaryo 1, adımlar 14-15 ---" >&2
     printf '%s\n' "$STEP8_9_1" >&2
-    echo "--- Senaryo 2, adımlar 13-14 ---" >&2
+    echo "--- Senaryo 2, adımlar 14-15 ---" >&2
     printf '%s\n' "$STEP8_9_2" >&2
     exit 1
 fi
@@ -404,7 +404,7 @@ run_real "$SEL_REAL" "" "$TEST_HOME/guvenli-temizlik.sh" --sadece pycache || tru
 require_text "$SEL_OUT" "1. APT ÖNBELLEĞİ" || exit 1
 require_text "$SEL_OUT" "seçilmedi" || exit 1
 for heading in "2. ESKİ SİSTEM GÜNLÜKLERİ" "5. DOCKER" \
-    "6. PYTHON PAKET ÖNBELLEKLERİ" "13. BİREBİR AYNI DOSYALAR" "14. BÜYÜK DOSYALAR"; do
+    "6. PYTHON PAKET ÖNBELLEKLERİ" "14. BİREBİR AYNI DOSYALAR" "15. BÜYÜK DOSYALAR"; do
     if grep -Fxq "$heading" "$SEL_OUT"; then
         echo "FAIL: --sadece apt iken seçilmeyen adım çalıştı: $heading" >&2
         exit 1
@@ -894,7 +894,7 @@ echo "PASS: yapılandırma şeması senkronu (config-schema.tsv)" >&2
 # Kontrol: silme semantiği matrisi README ve man'de aynı adımları listeler
 # (Go StepInfo Semantics alanıyla aynı kaynak varsayımı testlerde kilitlidir).
 sed -n '/### Silme semantiği matrisi/,/^## /p' "$SRC_DIR/README.md" > "$TEST_HOME/semantics-readme.txt"
-for step_id in apt journal tmpfiles npm docker pip pycache cache crash coredump oldlogs aptlists dup big; do
+for step_id in apt journal tmpfiles npm docker pip pycache cache crash coredump oldlogs aptlists browsercache dup big; do
     if ! grep -Fq "\`$step_id\`" "$TEST_HOME/semantics-readme.txt"; then
         echo "FAIL: adım README semantik matrisinde yok: $step_id" >&2
         exit 1
@@ -912,7 +912,7 @@ require_text "$MAN_PAGE" "geçici karantina" || exit 1
 sed -n '/^SEMANTICS_TABLE=(/,/^)/p' "$SRC_DIR/guvenli-temizlik.sh" > "$TEST_HOME/semantics-bash.txt"
 sem_expected() {
     case "$1" in
-        apt|npm|pip|pycache|cache|aptlists) echo "yeniden-indirilebilir" ;;
+        apt|npm|pip|pycache|cache|aptlists|browsercache) echo "yeniden-indirilebilir" ;;
         journal|tmpfiles|crash|coredump|oldlogs) echo "gerçek-silme" ;;
         docker) echo "komut-kaldırma" ;;
         dup|big) echo "kullanıcı-dosya" ;;
@@ -926,7 +926,7 @@ sem_go_key() {
         sed -E 's/.*"([^"]+)"/\1/')
     printf '%s' "$val"
 }
-for step_id in apt journal tmpfiles npm docker pip pycache cache crash coredump oldlogs aptlists dup big; do
+for step_id in apt journal tmpfiles npm docker pip pycache cache crash coredump oldlogs aptlists browsercache dup big; do
     want=$(sem_expected "$step_id")
     if ! grep -Fq "\"$step_id:$want\"" "$TEST_HOME/semantics-bash.txt"; then
         echo "FAIL: bash SEMANTICS_TABLE sapıyor: $step_id -> $want" >&2
@@ -2124,15 +2124,20 @@ mkdir -p "$YENI_HOME/.cache/thumbnails" "$YENI_HOME/.cache/fontconfig" \
     "$YENI_HOME/.cache/mesa_shader_cache" "$YENI_HOME/.cache/go-build"
 head -c 4096 /dev/zero | tr '\0' 'x' > "$YENI_HOME/.cache/thumbnails/fikstur.bin"
 printf 'shader-fiksturu\n' > "$YENI_HOME/.cache/mesa_shader_cache/fikstur.bin"
+mkdir -p "$YENI_HOME/.cache/mozilla/firefox/testprofil.default/cache2" \
+    "$YENI_HOME/.cache/chromium/Default/Cache" "$YENI_HOME/.cache/chromium/Default/Code Cache"
+head -c 2048 /dev/zero | tr '\0' 'z' > "$YENI_HOME/.cache/mozilla/firefox/testprofil.default/cache2/fikstur.bin"
 YENI_ADIM_OUT="$TEST_HOME/yeni-adim.out"
 env HOME="$YENI_HOME" XDG_STATE_HOME="$TEST_STATE" XDG_CACHE_HOME="$YENI_HOME/.cache" \
-    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece cache,crash,coredump,oldlogs,aptlists \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece cache,crash,coredump,oldlogs,aptlists,browsercache \
     >"$YENI_ADIM_OUT" 2>&1 || true
 require_text "$YENI_ADIM_OUT" "8. YENİDEN OLUŞAN KULLANICI ÖNBELLEKLERİ" || exit 1
 require_text "$YENI_ADIM_OUT" "9. ÇÖKME RAPORLARI" || exit 1
 require_text "$YENI_ADIM_OUT" "10. ÇEKİRDEK DÖKÜMLERİ" || exit 1
 require_text "$YENI_ADIM_OUT" "11. ESKİ (ROTASYONLU) GÜNLÜKLER" || exit 1
 require_text "$YENI_ADIM_OUT" "12. APT PAKET LİSTELERİ" || exit 1
+require_text "$YENI_ADIM_OUT" "13. TARAYICI ÖNBELLEKLERİ" || exit 1
+require_text "$YENI_ADIM_OUT" "Kuru çalıştırma: Tarayıcı önbellekleri temizlenirdi" || exit 1
 require_text "$YENI_ADIM_OUT" "Kuru çalıştırma: Yeniden oluşan kullanıcı önbellekleri temizlenirdi" || exit 1
 rm -rf "$YENI_HOME"
 echo "PASS: yeni regenerable adımlar kuru çalışmada görünüyor" >&2
@@ -4012,7 +4017,7 @@ TEM_TIMER="$SRC_DIR/systemd/guvenli-temizlik-haftalik-temizlik.timer"
 [[ -f $TEM_SERVICE && -f $TEM_TIMER ]] || {
     echo "FAIL: haftalık temizlik birimleri eksik" >&2; exit 1; }
 grep -Fq "OnCalendar=weekly" "$TEM_TIMER" || { echo "FAIL: haftalık temizlik timer haftalık değil" >&2; exit 1; }
-grep -Fq -- "--sadece apt,journal,tmpfiles,pip,pycache --evet" "$TEM_SERVICE" || { echo "FAIL: haftalık temizlik adımları yanlış" >&2; exit 1; }
+grep -Fq -- "--sadece apt,journal,tmpfiles,pip,pycache,cache --evet" "$TEM_SERVICE" || { echo "FAIL: haftalık temizlik adımları yanlış" >&2; exit 1; }
 grep -Fq "GUVENLI_TEMIZLIK_UI=1" "$TEM_SERVICE" || { echo "FAIL: haftalık temizlik hizmeti UI ortamını kurmuyor" >&2; exit 1; }
 if grep -Eq "^ExecStart=.*[[:space:]](docker|dup|big)([[:space:],]|$)" "$TEM_SERVICE"; then
     echo "FAIL: haftalık temizlik docker/dup/big çalıştırmamalı" >&2; exit 1

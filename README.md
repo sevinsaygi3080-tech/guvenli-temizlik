@@ -118,6 +118,7 @@ indirilemez, onay bunu kabul eder.
 | `pycache` | Gerçek silme (derleme artığı) | Yeniden üretilir |
 | `cache` | Gerçek silme (önbellek) | Yeniden üretilir (küçük resimler, yazı tipi, shader, Go derleme) |
 | `aptlists` | Gerçek silme (önbellek) | Yeniden indirilir (`apt update`) |
+| `browsercache` | Gerçek silme (önbellek) | Yeniden üretilir (tarayıcı önbellekleri; parolalar/çerezler etkilenmez) |
 | `crash` | Gerçek silme | Geri getirilemez (çökme raporları) |
 | `coredump` | Gerçek silme | Geri getirilemez (çekirdek dökümleri) |
 | `oldlogs` | Gerçek silme | Geri getirilemez (rotasyonlu eski günlükler) |
@@ -129,7 +130,7 @@ indirilemez, onay bunu kabul eder.
 Sistem önbellek adımları çöp kutusunu kullanmaz: yeniden üretilebilir
 içerik kalıcı silinir. Çöp kutusu yalnızca ev dizini dosya silmelerinde
 (`dup`/`big` ve plan uygulama) geçerlidir; diğer adımlar (apt, journal,
-tmpfiles, npm, pip, pycache, cache, aptlists, crash, coredump, oldlogs) kalıcı siler, docker/paket kaldırma ise
+tmpfiles, npm, pip, pycache, cache, browsercache, aptlists, crash, coredump, oldlogs) kalıcı siler, docker/paket kaldırma ise
 ilgili komutlarla yapılır.
 
 Etkileşimli mod onayları stdin'den okunur ve bir uçbirim (TTY) ister; `--dry-run`,

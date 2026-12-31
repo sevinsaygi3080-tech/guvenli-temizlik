@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Betik sürümü (etiketlerle senkron tutulur; --version bunu basar).
-SCRIPT_VERSION="1.0.82"
+SCRIPT_VERSION="1.0.83"
 
 # Durum/rapor şema sürümü — TEK KAYNAK. Envanter durumu (# schema başlığı),
 # keşif görüntüsü (kesif-tsv vN), plan dosyası (plan vN) ve işlem günlüğü
@@ -145,6 +145,7 @@ STEP_TABLE=(
     "coredump:Çekirdek dökümleri"
     "oldlogs:Eski (rotasyonlu) günlük dosyaları"
     "aptlists:APT paket listeleri"
+    "browsercache:Tarayıcı önbellekleri"
     "dup:Birebir aynı dosyalar"
     "big:Büyük dosyalar"
 )
@@ -173,6 +174,7 @@ SEMANTICS_TABLE=(
     "coredump:gerçek-silme"
     "oldlogs:gerçek-silme"
     "aptlists:yeniden-indirilebilir"
+    "browsercache:yeniden-indirilebilir"
     "dup:kullanıcı-dosya"
     "big:kullanıcı-dosya"
 )
@@ -1488,6 +1490,58 @@ do_cache() {
             fi
         fi
     done < <(regenerable_cache_dirs)
+    return $status
+}
+
+# Tarayıcı önbellekleri: Firefox cache2/startupCache (profil başına) ve
+# Chromium ailesinin (Chromium, Chrome, Brave, Edge, Vivaldi) Cache/Code Cache
+# dizinleri. Parolalar, çerezler, geçmiş ve oturumlar profil/ayar dizinlerinde
+# tutulur; bu adım yalnızca önbellek dizinlerine dokunur.
+browser_cache_dirs() {
+    local base d vendor
+    base=${XDG_CACHE_HOME:-${HOME:-}/.cache}
+    if [[ -z ${HOME:-} || $base != /* ]]; then
+        return 1
+    fi
+    for d in "$base"/mozilla/firefox/*/cache2 "$base"/mozilla/firefox/*/startupCache; do
+        if [[ -d $d ]]; then
+            printf '%s\n' "$d"
+        fi
+    done
+    for vendor in chromium google-chrome BraveSoftware/Brave-Browser microsoft-edge vivaldi; do
+        for d in "$base/$vendor"/*/Cache "$base/$vendor"/*/"Code Cache" \
+                 "$base/$vendor/ShaderCache" "$base/$vendor/GrShaderCache"; do
+            if [[ -d $d ]]; then
+                printf '%s\n' "$d"
+            fi
+        done
+    done
+}
+
+measure_browsercache() {
+    local dirs=() dir
+    while IFS= read -r dir; do
+        if [[ -d $dir ]]; then
+            dirs+=("$dir")
+        fi
+    done < <(browser_cache_dirs)
+
+    if (( ${#dirs[@]} == 0 )); then
+        echo 0
+        return 0
+    fi
+    size_of_paths "${dirs[@]}"
+}
+
+do_browsercache() {
+    local status=0 dir
+    while IFS= read -r dir; do
+        if [[ -d $dir ]]; then
+            if ! rm -rf -- "$dir"; then
+                status=1
+            fi
+        fi
+    done < <(browser_cache_dirs)
     return $status
 }
 
@@ -5181,6 +5235,12 @@ KESIF_SPOTS=(
     "$HOME/.cache/go-build|Go derleme önbelleği|betik adımı: cache|du|cache"
     "$HOME/.cache/pip|pip indirme önbelleği|betik adımı: pip|du|pip"
     "$HOME/.cache/uv|uv indirme önbelleği|betik adımı: pip|du|pip"
+    "$HOME/.cache/mozilla/firefox|Firefox önbellekleri|betik adımı: browsercache|du|browsercache"
+    "$HOME/.cache/chromium|Chromium önbellekleri|betik adımı: browsercache|du|browsercache"
+    "$HOME/.cache/google-chrome|Chrome önbellekleri|betik adımı: browsercache|du|browsercache"
+    "$HOME/.cache/BraveSoftware/Brave-Browser|Brave önbellekleri|betik adımı: browsercache|du|browsercache"
+    "$HOME/.cache/microsoft-edge|Edge önbellekleri|betik adımı: browsercache|du|browsercache"
+    "$HOME/.cache/vivaldi|Vivaldi önbellekleri|betik adımı: browsercache|du|browsercache"
     "$HOME/.npm|NPM indirme önbelleği|betik adımı: npm|du|npm"
     "$HOME/.local/share/Trash|Masaüstü çöp kutusu|elle boşalt|du|"
     "/var/crash|Çökme raporları|betik adımı: crash|du|crash"
@@ -6917,8 +6977,19 @@ else
     skip_step aptlists
 fi
 
+if step_wanted browsercache; then
+    section "13. TARAYICI ÖNBELLEKLERİ"
+    clean_step "Tarayıcı önbellekleri" measure_browsercache \
+        "Tarayıcı önbelleklerini (Firefox, Chromium, Chrome, Brave, Edge, Vivaldi) temizleyelim mi?" \
+        "Yalnızca önbellek dizinleri silinir (cache2, Cache, Code Cache); parolalar, çerezler, geçmiş ve oturumlar etkilenmez. Tarayıcı açıksa önce kapatmanız önerilir." \
+        "tarayıcı önbellek dizinlerinin boyutu" \
+        do_browsercache
+else
+    skip_step browsercache
+fi
+
 if step_wanted dup; then
-    section "13. BİREBİR AYNI DOSYALAR"
+    section "14. BİREBİR AYNI DOSYALAR"
 
     echo "  10 MB ve üzeri, aynı içerikli dosyalar listelenir; her grupta tutulacak kopya ve silinecekler seçilir."
     echo "  Gizli dizinler, .git, node_modules ve sanal ortamlar taranmaz."
@@ -6929,7 +7000,7 @@ else
 fi
 
 if step_wanted big; then
-    section "14. BÜYÜK DOSYALAR"
+    section "15. BÜYÜK DOSYALAR"
 
     echo "  Ev dizinindeki en büyük dosyalar bilgi amaçlı listelenir."
     echo "  10 MB ve üzeri, en fazla 15 dosya; gizli dizinler, .git, node_modules ve sanal ortamlar hariç."

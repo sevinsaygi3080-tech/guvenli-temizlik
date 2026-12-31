@@ -4,7 +4,7 @@ Mevcut `guvenli-temizlik.sh` betiğini modern bir masaüstü uygulamasına dön�
 
 ## Özellikler (şu an)
 
-- **Adım seçimi**: apt, journal, tmpfiles, npm, docker, pip, pycache, cache, crash, coredump, oldlogs, aptlists, dup, big
+- **Adım seçimi**: apt, journal, tmpfiles, npm, docker, pip, pycache, cache, crash, coredump, oldlogs, aptlists, browsercache, dup, big
 - **Plan Oluştur**: Seçilen dosya adımlarını (`dup`, `big`) `--plan` + `--sadece` ile hazırlar; dosya sayısı ve toplam boyut gösterilir. **Hiçbir dosya silinmez.**
 - **Uygula**: Planı onay penceresinden sonra `--apply` ile uygular. Onay penceresi silinecek gerçek yolları adım adım listeler; uzun listeler “+N dosya daha…” satırıyla kısaltılır. Her yol silinmeden hemen önce yeniden doğrulanır; plandan sonra değişen dosyalar atlanır.
 - Sistem adımları (apt, journal, npm, ...) plan biçimine dahil değildir; uçbirimdeki betikle çalıştırılır.
