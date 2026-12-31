@@ -1415,30 +1415,42 @@ measure_npm() {
     fi
 }
 
-# Python paket önbellekleri (pip, uv). Yalnızca indirme önbellekleri; kurulu paketler
-# ve sanal ortamlar (.venv) kapsam dışıdır.
-python_cache_dirs() {
-    local base
-    base=${XDG_CACHE_HOME:-${HOME:-}/.cache}
+# XDG önbellek kökünü doğrular: HOME yoksa ya da kök göreliyse 1 döner.
+xdg_cache_base() {
+    local base=${XDG_CACHE_HOME:-${HOME:-}/.cache}
     if [[ -z ${HOME:-} || $base != /* ]]; then
         return 1
     fi
-    printf '%s\n' "$base/pip" "$base/uv"
+    printf '%s' "$base"
 }
 
-measure_python_cache() {
-    local dirs=() dir
+# Verilen dizin-listesi fonksiyonunun var olan dizinlerini ölçer; hiçbiri
+# yoksa 0 yazar (önbellek adımlarının ortak ölçüm gövdesi).
+measure_dir_list() {
+    local list_func=$1 dirs=() dir
     while IFS= read -r dir; do
         if [[ -d $dir ]]; then
             dirs+=("$dir")
         fi
-    done < <(python_cache_dirs)
+    done < <("$list_func")
 
     if (( ${#dirs[@]} == 0 )); then
         echo 0
         return 0
     fi
     size_of_paths "${dirs[@]}"
+}
+
+# Python paket önbellekleri (pip, uv). Yalnızca indirme önbellekleri; kurulu paketler
+# ve sanal ortamlar (.venv) kapsam dışıdır.
+python_cache_dirs() {
+    local base
+    base=$(xdg_cache_base) || return 1
+    printf '%s\n' "$base/pip" "$base/uv"
+}
+
+measure_python_cache() {
+    measure_dir_list python_cache_dirs
 }
 
 do_python_cache() {
@@ -1459,26 +1471,12 @@ do_python_cache() {
 # dizinleri (~/.config, ~/.local/share) bu adımın kapsamı dışındadır.
 regenerable_cache_dirs() {
     local base
-    base=${XDG_CACHE_HOME:-${HOME:-}/.cache}
-    if [[ -z ${HOME:-} || $base != /* ]]; then
-        return 1
-    fi
+    base=$(xdg_cache_base) || return 1
     printf '%s\n' "$base/thumbnails" "$base/fontconfig" "$base/mesa_shader_cache" "$base/go-build"
 }
 
 measure_cache() {
-    local dirs=() dir
-    while IFS= read -r dir; do
-        if [[ -d $dir ]]; then
-            dirs+=("$dir")
-        fi
-    done < <(regenerable_cache_dirs)
-
-    if (( ${#dirs[@]} == 0 )); then
-        echo 0
-        return 0
-    fi
-    size_of_paths "${dirs[@]}"
+    measure_dir_list regenerable_cache_dirs
 }
 
 do_cache() {
@@ -1502,10 +1500,7 @@ do_cache() {
 # verilmezse tümü. Keşif ölçümü üretici başına hassas ölçüm için bunu kullanır.
 browser_cache_dirs() {
     local base d vendor
-    base=${XDG_CACHE_HOME:-${HOME:-}/.cache}
-    if [[ -z ${HOME:-} || $base != /* ]]; then
-        return 1
-    fi
+    base=$(xdg_cache_base) || return 1
     if [[ -z ${1:-} || $1 == firefox ]]; then
         for d in "$base"/mozilla/firefox/*/cache2 "$base"/mozilla/firefox/*/startupCache; do
             if [[ -d $d ]]; then
@@ -1530,18 +1525,7 @@ browser_cache_dirs() {
 }
 
 measure_browsercache() {
-    local dirs=() dir
-    while IFS= read -r dir; do
-        if [[ -d $dir ]]; then
-            dirs+=("$dir")
-        fi
-    done < <(browser_cache_dirs)
-
-    if (( ${#dirs[@]} == 0 )); then
-        echo 0
-        return 0
-    fi
-    size_of_paths "${dirs[@]}"
+    measure_dir_list browser_cache_dirs
 }
 
 do_browsercache() {
@@ -3654,6 +3638,31 @@ report_big_files() {
     fi
 }
 
+# docker system df insan-okur boyutlarını bayta çeviren ortak AWK gövdesi
+# (tahmin ayrıştırması ve imaj ham boyutu aynı kuralı paylaşır).
+AWK_DOCKER_TO_BYTES='function to_bytes(s,   num, unit, mult) {
+    num = s
+    # Virgüllü ondalık (1,5GB) tek virgül varsa nokta sayılır; aksi hâlde
+    # "1,5GB" 1 bayt olarak okunurdu. Bilinmeyen birim -1 döner ki çağıran
+    # ölçümü "ölçülemedi" sayabilsin.
+    if (num !~ /\./) gsub(/,/, ".", num)
+    sub(/[^0-9.].*$/, "", num)
+    if (num == "") return -1
+    unit = s
+    sub(/^[0-9.,]+/, "", unit)
+    unit = toupper(unit)
+    sub(/I?B$/, "", unit)
+    mult = 1
+    if (unit == "") mult = 1
+    else if (unit == "K") mult = 1e3
+    else if (unit == "M") mult = 1e6
+    else if (unit == "G") mult = 1e9
+    else if (unit == "T") mult = 1e12
+    else if (unit == "P") mult = 1e15
+    else return -1
+    return num * mult
+}'
+
 measure_docker() {
     # Kuru çalışmada silme öncesi imaj listesini göster; ölçüm çıktısı
     # (stdout) sayısal ayrıştırmaya gittiği için önizleme stderr'e yazılır.
@@ -3661,29 +3670,7 @@ measure_docker() {
         docker_imaj_onizleme >&2 || true
     fi
     local estimate
-    estimate=$(docker system df -v 2>/dev/null | LC_ALL=C awk '
-        function to_bytes(s,   num, unit, mult) {
-            num = s
-            # Virgüllü ondalık (1,5GB) tek virgül varsa nokta sayılır; aksi hâlde
-            # "1,5GB" 1 bayt olarak okunurdu. Bilinmeyen birim -1 döner ki çağıran
-            # ölçümü "ölçülemedi" sayabilsin.
-            if (num !~ /\./) gsub(/,/, ".", num)
-            sub(/[^0-9.].*$/, "", num)
-            if (num == "") return -1
-            unit = s
-            sub(/^[0-9.,]+/, "", unit)
-            unit = toupper(unit)
-            sub(/I?B$/, "", unit)
-            mult = 1
-            if (unit == "") mult = 1
-            else if (unit == "K") mult = 1e3
-            else if (unit == "M") mult = 1e6
-            else if (unit == "G") mult = 1e9
-            else if (unit == "T") mult = 1e12
-            else if (unit == "P") mult = 1e15
-            else return -1
-            return num * mult
-        }
+    estimate=$(docker system df -v 2>/dev/null | LC_ALL=C awk "$AWK_DOCKER_TO_BYTES"'
         function age_seconds(p,   n) {
             if (p == "") return -1
             if (p ~ /second/) return 1
@@ -3733,26 +3720,7 @@ measure_docker() {
     local image_bytes=0 image_raw=""
     image_raw=$(docker system df --format '{{if eq .Type "Images"}}{{.Reclaimable}}{{end}}' 2>/dev/null || true)
     if [[ -n $image_raw ]]; then
-        image_bytes=$(printf '%s' "$image_raw" | awk '{print $1}' | LC_ALL=C awk '
-            function to_bytes(s,   num, unit, mult) {
-                num = s
-                if (num !~ /\./) gsub(/,/, ".", num)
-                sub(/[^0-9.].*$/, "", num)
-                if (num == "") return -1
-                unit = s
-                sub(/^[0-9.,]+/, "", unit)
-                unit = toupper(unit)
-                sub(/I?B$/, "", unit)
-                mult = 1
-                if (unit == "") mult = 1
-                else if (unit == "K") mult = 1e3
-                else if (unit == "M") mult = 1e6
-                else if (unit == "G") mult = 1e9
-                else if (unit == "T") mult = 1e12
-                else if (unit == "P") mult = 1e15
-                else return -1
-                return num * mult
-            }
+        image_bytes=$(printf '%s' "$image_raw" | awk '{print $1}' | LC_ALL=C awk "$AWK_DOCKER_TO_BYTES"'
             {
                 v = to_bytes($0)
                 print (v < 0 ? 0 : v)
@@ -5911,6 +5879,12 @@ paket_json_grup() {
     done
 }
 
+# JSON raporu yazılamazsa ortak hata çıktısı; çağıran ardından 1 döner.
+json_yazma_hata() {
+    echo "JSON raporu yazılamadı: $JSON_FILE" >&2
+    rm -f -- "$1"
+}
+
 paket_raporu() {
     if ! command -v dpkg-query >/dev/null 2>&1 || ! command -v apt-cache >/dev/null 2>&1; then
         echo "dpkg-query/apt-cache bulunamadı; paketler listelenemiyor." >&2
@@ -5951,13 +5925,11 @@ paket_raporu() {
             paket_json_grup "${APPIMAGE_LISTE[@]}"
             printf '\n  ]\n}\n'
         } > "$json_tmp"; then
-            echo "JSON raporu yazılamadı: $JSON_FILE" >&2
-            rm -f -- "$json_tmp"
+            json_yazma_hata "$json_tmp"
             return 1
         fi
         if ! mv -f -- "$json_tmp" "$JSON_FILE"; then
-            echo "JSON raporu yazılamadı: $JSON_FILE" >&2
-            rm -f -- "$json_tmp"
+            json_yazma_hata "$json_tmp"
             return 1
         fi
         echo "JSON raporu yazıldı: $JSON_FILE"
@@ -6360,13 +6332,11 @@ kesif_report() {
             done
             printf '\n  ]\n}\n'
         } > "$json_tmp"; then
-            echo "JSON raporu yazılamadı: $JSON_FILE" >&2
-            rm -f -- "$json_tmp"
+            json_yazma_hata "$json_tmp"
             return 1
         fi
         if ! mv -f -- "$json_tmp" "$JSON_FILE"; then
-            echo "JSON raporu yazılamadı: $JSON_FILE" >&2
-            rm -f -- "$json_tmp"
+            json_yazma_hata "$json_tmp"
             return 1
         fi
         echo "  JSON raporu yazıldı: $JSON_FILE"
