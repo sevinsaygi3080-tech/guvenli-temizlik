@@ -9,6 +9,7 @@ import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
 import {createPackagesRemover} from './packages-remove.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
+import {createArmGuard} from './arm-guard.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
 import {createAnnouncer} from './announce.mjs';
@@ -1398,17 +1399,11 @@ function pkgChecked(kind) {
   return [...packagesEl.querySelectorAll(`.pkg-check[data-kind="${kind}"]:checked`)].map((cb) => cb.value);
 }
 
-let pkgArmed = false;
-let pkgArmTimer = null;
-function disarmPkgRemove() {
-  pkgArmed = false;
-  clearTimeout(pkgArmTimer);
-  const btn = document.getElementById('btn-pkg-remove');
-  if (btn) {
-    btn.textContent = t('pkg.remove');
-    btn.classList.remove('ready');
-  }
-}
+const pkgRemoveGuard = createArmGuard({
+  getButton: () => document.getElementById('btn-pkg-remove'),
+  idleLabel: () => t('pkg.remove'),
+  armedLabel: () => t('pkg.arm'),
+});
 
 // Kaldırma akışı (packages-remove.mjs): apt/snap/flatpak doğrudan kaldırılır;
 // seçili AppImage'lar — yalnızca onlar seçili olsa bile — silme planına gider,
@@ -1443,14 +1438,7 @@ packagesEl.addEventListener('click', async (e) => {
       showRunFailure(err, t('status.pkgSimFailed'));
     } finally { setBusy(false); }
   } else if (btn.id === 'btn-pkg-remove') {
-    if (!pkgArmed) {
-      pkgArmed = true;
-      btn.textContent = t('pkg.arm');
-      btn.classList.add('ready');
-      pkgArmTimer = setTimeout(disarmPkgRemove, 4000);
-      return;
-    }
-    disarmPkgRemove();
+    if (!pkgRemoveGuard.handleClick()) return;
     rememberRetry(() => document.getElementById('btn-pkg-remove')?.click());
     await removeSelectedPackages();
   }
@@ -1610,19 +1598,11 @@ function saveKesifAyarlar() {
 
 // Çöp kutusu görünürlüğü: --cop-kutusu-durum özeti; boşaltma çift tıklama
 // onaylı tek eylem (paket kaldırma deseni), makbuz çıktı kartına işlenir.
-let trashArmed = false;
-let trashArmTimer = null;
-
-function disarmTrashEmpty() {
-  trashArmed = false;
-  if (trashArmTimer) { clearTimeout(trashArmTimer); trashArmTimer = null; }
-  const btn = document.getElementById('trash-empty-btn');
-  if (btn) {
-    const label = btn.dataset.idleLabel || t('trash.emptyNow');
-    btn.textContent = label;
-    btn.classList.remove('ready');
-  }
-}
+const trashEmptyGuard = createArmGuard({
+  getButton: () => document.getElementById('trash-empty-btn'),
+  idleLabel: (btn) => btn?.dataset.idleLabel || t('trash.emptyNow'),
+  armedLabel: () => t('trash.arm'),
+});
 
 function renderTrashStatus(st) {
   const el = document.getElementById('trash-card');
@@ -1667,14 +1647,7 @@ function loadTrashStatus() {
 async function emptyTrashNow() {
   const btn = document.getElementById('trash-empty-btn');
   if (!btn || btn.disabled) return;
-  if (!trashArmed) {
-    trashArmed = true;
-    btn.textContent = t('trash.arm');
-    btn.classList.add('ready');
-    trashArmTimer = setTimeout(disarmTrashEmpty, 4000);
-    return;
-  }
-  disarmTrashEmpty();
+  if (!trashEmptyGuard.handleClick()) return;
   setBusy(true);
   showStatus(t('status.trashEmptying'), 'running');
   setOutput('Bekleyin...', 'temizlik', false);

@@ -41,15 +41,36 @@ type App struct {
 	scriptPath string
 	planPath   string
 
-	scanMu     sync.Mutex
-	scanCancel context.CancelFunc
-	invCancel  context.CancelFunc
+	scanCancel cancelSlot
+	invCancel  cancelSlot
 
 	// runGate serializes script executions: the script itself allows only
 	// one process at a time (flock). A queued call waits its turn instead
 	// of surfacing a concurrency error while a background check runs.
 	runOnce sync.Once
 	runGate chan struct{}
+}
+
+// cancelSlot holds the cancel function of one running scan so the UI can
+// abort it. The zero value is ready to use.
+type cancelSlot struct {
+	mu sync.Mutex
+	fn context.CancelFunc
+}
+
+func (s *cancelSlot) set(fn context.CancelFunc) {
+	s.mu.Lock()
+	s.fn = fn
+	s.mu.Unlock()
+}
+
+func (s *cancelSlot) cancel() {
+	s.mu.Lock()
+	fn := s.fn
+	s.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // NewApp creates a new App application struct
@@ -864,38 +885,50 @@ func (a *App) ScanBloatNoHistory() (ScanInfo, error) {
 	return a.scanBloat(false)
 }
 
-func (a *App) scanBloat(record bool) (ScanInfo, error) {
-	if a.scriptPath == "" {
-		return ScanInfo{}, errScriptMissing
-	}
-
-	tmp, err := os.CreateTemp("", "guvenli-temizlik-kesif-*.json")
+// runJSONReport runs the script with args plus --json <temp-file> and
+// returns the script output and the report bytes. The temp-file lifecycle
+// (create, close so the script can write, remove) is shared by the kesif,
+// package and inventory report flows; etiket prefixes error messages
+// ("tarama raporu …", "paket raporu …", …).
+func (a *App) runJSONReport(ctx context.Context, onLine func(string), etiket string, args ...string) (string, []byte, error) {
+	tmp, err := os.CreateTemp("", "guvenli-temizlik-"+etiket+"-*.json")
 	if err != nil {
-		return ScanInfo{}, fmt.Errorf("tarama raporu için geçici dosya oluşturulamadı: %v", err)
+		return "", nil, fmt.Errorf("%s raporu için geçici dosya oluşturulamadı: %v", etiket, err)
 	}
 	reportPath := tmp.Name()
 	tmp.Close()
 	defer os.Remove(reportPath)
 
+	out, err := a.runScriptContextStream(ctx, onLine, append(args, "--json", reportPath)...)
+	if err != nil {
+		return out, nil, err
+	}
+	data, err := os.ReadFile(reportPath)
+	if err != nil {
+		return out, nil, fmt.Errorf("%s raporu okunamadı: %v", etiket, err)
+	}
+	return out, data, nil
+}
+
+func (a *App) scanBloat(record bool) (ScanInfo, error) {
+	if a.scriptPath == "" {
+		return ScanInfo{}, errScriptMissing
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	a.setScanCancel(cancel)
-	defer a.setScanCancel(nil)
-	out, err := a.runScriptContextStream(ctx, func(line string) {
+	a.scanCancel.set(cancel)
+	defer a.scanCancel.set(nil)
+	out, data, err := a.runJSONReport(ctx, func(line string) {
 		if !strings.HasPrefix(line, "KESIF_PROGRESS ") {
 			return
 		}
 		if a.ctx != nil {
 			runtime.EventsEmit(a.ctx, "kesif:progress", strings.TrimPrefix(line, "KESIF_PROGRESS "))
 		}
-	}, "--kesif", "--json", reportPath)
+	}, "tarama", "--kesif")
 	if err != nil {
 		return ScanInfo{Output: out}, err
-	}
-
-	data, err := os.ReadFile(reportPath)
-	if err != nil {
-		return ScanInfo{Output: out}, fmt.Errorf("tarama raporu okunamadı: %v", err)
 	}
 	var report struct {
 		TotalBytes       int64       `json:"total_bytes"`
@@ -967,44 +1000,22 @@ func (a *App) LastKesif() (ScanInfo, error) {
 	return ScanInfo{Spots: spots, TotalBytes: total, At: last.AtUnix, ExtraScanPartial: last.ExtraPartial, PrevSpots: prevSpots, PrevAt: prevAt}, nil
 }
 
-func (a *App) setScanCancel(fn context.CancelFunc) {
-	a.scanMu.Lock()
-	a.scanCancel = fn
-	a.scanMu.Unlock()
-}
-
 // CancelScanBloat aborts a running scan, if any. The script process is
 // killed through its context and ScanBloat returns a cancellation error.
 func (a *App) CancelScanBloat() {
-	a.scanMu.Lock()
-	fn := a.scanCancel
-	a.scanMu.Unlock()
-	if fn != nil {
-		fn()
-	}
-}
-
-func (a *App) setInvCancel(fn context.CancelFunc) {
-	a.scanMu.Lock()
-	a.invCancel = fn
-	a.scanMu.Unlock()
+	a.scanCancel.cancel()
 }
 
 // CancelScanInventory aborts a running inventory scan, if any.
 func (a *App) CancelScanInventory() {
-	a.scanMu.Lock()
-	fn := a.invCancel
-	a.scanMu.Unlock()
-	if fn != nil {
-		fn()
-	}
+	a.invCancel.cancel()
 }
 
 // kesifCacheFile stores recent scans in the state directory so the UI can
 // show per-spot deltas since the last scan and trends across scans.
-// v2 format: {"version":2,"scans":[{"at":…,"spots":[…]}]} (newest last,
-// capped at kesifHistoryMax). The v1 format ({"at":…,"spots":[…]}, a
-// single scan) is still readable.
+// Format: {"version":2,"scans":[{"at":…,"spots":[…]}]} (newest last,
+// capped at kesifHistoryMax). No released version ever wrote a v1
+// single-scan file, so there is no legacy reader to maintain.
 const kesifCacheFile = "kesif-son.json"
 
 const kesifHistoryMax = 12
@@ -1066,13 +1077,8 @@ func loadKesifHistory() []kesifCacheEntry {
 	}
 	var history []kesifCacheEntry
 	var v2 kesifCacheV2
-	if err := json.Unmarshal(data, &v2); err == nil && v2.Version == 2 && len(v2.Scans) > 0 {
+	if err := json.Unmarshal(data, &v2); err == nil && v2.Version == 2 {
 		history = v2.Scans
-	} else {
-		var v1 kesifCacheEntry
-		if err := json.Unmarshal(data, &v1); err == nil && v1.AtUnix > 0 {
-			history = []kesifCacheEntry{v1}
-		}
 	}
 	return mergeKesifTimerSnapshot(history)
 }
@@ -1323,20 +1329,9 @@ func (a *App) ScanPackages() (PackageGroups, error) {
 	if a.scriptPath == "" {
 		return PackageGroups{}, errScriptMissing
 	}
-	tmp, err := os.CreateTemp("", "guvenli-temizlik-paketler-*.json")
+	_, data, err := a.runJSONReport(context.Background(), nil, "paket", "--paketler")
 	if err != nil {
-		return PackageGroups{}, fmt.Errorf("paket raporu için geçici dosya oluşturulamadı: %v", err)
-	}
-	reportPath := tmp.Name()
-	tmp.Close()
-	defer os.Remove(reportPath)
-
-	if _, err := a.runScript("--paketler", "--json", reportPath); err != nil {
 		return PackageGroups{}, err
-	}
-	data, err := os.ReadFile(reportPath)
-	if err != nil {
-		return PackageGroups{}, fmt.Errorf("paket raporu okunamadı: %v", err)
 	}
 	var groups PackageGroups
 	if err := json.Unmarshal(data, &groups); err != nil {
@@ -1384,26 +1379,13 @@ func (a *App) ScanInventory() (InventoryInfo, error) {
 		return InventoryInfo{}, errScriptMissing
 	}
 
-	tmp, err := os.CreateTemp("", "guvenli-temizlik-envanter-*.json")
-	if err != nil {
-		return InventoryInfo{}, fmt.Errorf("envanter raporu için geçici dosya oluşturulamadı: %v", err)
-	}
-	reportPath := tmp.Name()
-	tmp.Close()
-	defer os.Remove(reportPath)
-
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	a.setInvCancel(cancel)
-	defer a.setInvCancel(nil)
-	out, err := a.runScriptContext(ctx, "--envanter", "--json", reportPath)
+	a.invCancel.set(cancel)
+	defer a.invCancel.set(nil)
+	out, data, err := a.runJSONReport(ctx, nil, "envanter", "--envanter")
 	if err != nil {
 		return InventoryInfo{Output: out}, err
-	}
-
-	data, err := os.ReadFile(reportPath)
-	if err != nil {
-		return InventoryInfo{Output: out}, fmt.Errorf("envanter raporu okunamadı: %v", err)
 	}
 	// Field names below are the script's JSON schema (snake_case); the
 	// exported structs above use camelCase for the frontend.
