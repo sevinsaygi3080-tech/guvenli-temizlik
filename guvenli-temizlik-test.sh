@@ -1529,7 +1529,7 @@ SIGD_JOURNAL="$SIGD_HOME/.local/state/guvenli-temizlik/islem-gunlugu-adimlar.tsv
 rc=$(
     export HOME="$SIGD_HOME" XDG_CONFIG_HOME="$SIGD_HOME/.config" \
         XDG_STATE_HOME="$SIGD_HOME/.local/state" PATH="$SIGD_BIN:$PATH"
-    drive_sig "$TEST_HOME/sigd-clean.out" INT '[e/H]' "$(printf 'e\n')" 2 \
+    drive_sig "$TEST_HOME/sigd-clean.out" INT '[e/H]' $'e\n' 2 \
         "$TEST_HOME/guvenli-temizlik.sh" --sadece docker
 )
 if [[ $rc != 130 ]]; then
