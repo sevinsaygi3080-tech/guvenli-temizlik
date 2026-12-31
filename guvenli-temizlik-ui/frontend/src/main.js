@@ -10,16 +10,18 @@ import {createPackagesLoader} from './packages-loader.mjs';
 import {createPackagesRemover} from './packages-remove.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {createArmGuard} from './arm-guard.mjs';
-import {filterLogLines, highlightHTML} from './log-filter.mjs';
 import {lastRunChipHTML} from './step-last-run.mjs';
 import {UPDATE_CACHE_KEY, UPDATE_DISMISSED_KEY, LATEST_RELEASE_URL, shouldCheckNow, updateCardVisible} from './update-check.mjs';
+import {createLogDrawer} from './log-drawer.mjs';
+import {createPlanView} from './plan-view.mjs';
+import {createInventoryView, rememberedFromInfo} from './inventory-view.mjs';
 import {buildErrorReport} from './error-report.mjs';
 import {diskWarnings} from './insights.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
 import {createAnnouncer} from './announce.mjs';
 import {filterEntries, normalizeQuery} from './plan-filter.mjs';
-import {TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, isTabName, isSubtab, nextTabName, nextSubtab, tabForCard, tabLabel, subtabLabel} from './tabs.mjs';
+import {TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, isTabName, isSubtab, nextTabName, nextSubtab, tabForCard, tabLabel, subtabLabel, subTabsHtml, initSubtabClicks} from './tabs.mjs';
 import {breadcrumbParts, parentRelPath, filterBrowseEntries, sortBrowseEntries, mergeShortcuts, browseSummary} from './folder-browser.mjs';
 import {t, plural, initBrowserLocale, getLocale, saveLocale, formatInt, formatDateTime, formatDate, formatDateShort, translateSignalText, translateRecommendation, stepLabel as localizedStepLabel, categoryLabel as localizedCategoryLabel, spotLabel as localizedSpotLabel, spotHint as localizedSpotHint, inventoryLabel, doctorLevel, logLabel, translateKnownMessage} from './i18n.mjs';
 
@@ -337,6 +339,18 @@ if (localeSelectEl) {
   });
 }
 
+// Hatırlanan envanter: betiğin sakladığı son ölçümün özeti. Taze tarama
+// bu kartı yeni toplamlarla günceller.
+const inventoryView = createInventoryView({
+  document,
+  invResultsEl, invGrowEl, invFilesEl, invRememberedEl,
+  fsTextEl, fsFillEl,
+  refreshResultsEmpty,
+  updateTabBadges,
+});
+const renderInventory = inventoryView.renderInventory;
+const renderRemembered = inventoryView.renderRemembered;
+
 let availableSteps = [];
 let availableCategories = [];
 let currentPlan = null;
@@ -398,12 +412,6 @@ const SEMANTICS_TITLE_KEYS = {
   'kullanıcı-dosya': 'semantics.userFileTitle',
   'asla-dokunulmaz': 'semantics.neverTouchTitle',
 };
-
-function parentDir(p) {
-  const s = String(p || '');
-  const i = s.lastIndexOf('/');
-  return i > 0 ? s.slice(0, i) : '/';
-}
 
 function renderSteps() {
   stepsGrid.innerHTML = availableSteps.map((s) => `
@@ -492,110 +500,27 @@ function showRunFailure(error, fallback, busyMessage) {
   showStatus(fallback, "error");
 }
 
-// Colour the script's status tokens in the log without touching the text
-// itself (input is already escaped).
-function colorizeLog(escaped) {
-  return escaped
-    .replace(/\[(TAMAM|OK|PASS)\]/g, '<span class="ok">[$1]</span>')
-    .replace(/\[(DİKKAT|UYARI)\]/g, '<span class="warn">[$1]</span>')
-    .replace(/\[(HATA|FAIL)\]/g, '<span class="err">[$1]</span>')
-    .replace(/(^|\n)(DİKKAT|UYARI|HATA):/g, '$1<span class="warn">$2:</span>');
-}
-
-// Çıktı günlüğü tek bir kronolojik akıştır: her işlem çıktısı başlığı
-// (işlem etiketi + zaman) ile akışa eklenir. Eskiden her işlem etiketi
-// kendi sekmesindeydi; aynı bilgiyi sonuç kartında ve günlük sekmesinde
-// aramak gerekiyordu. Makbuz kartı yalnız en son çıktıyı özetler.
-const LOG_MAX_LINES = 5000;
-let logBuffer = '';
-let lastLogLabel = null;
-
-// Günlük süzgeci: logBuffer kanonik metindir; süzgeç yalnızca gösterimi
-// değiştirir (kopyalama her zaman tam metni alır).
-const logFilterState = {query: '', errorsOnly: false};
-
-function logFilterActive() {
-  return Boolean(logFilterState.query.trim() || logFilterState.errorsOnly);
-}
-
-function renderLog() {
-  if (logBuffer) {
-    const lines = logBuffer.split("\n").length;
-    drawerMetaEl.textContent = plural('drawer.lastOp', lines, {label: logLabel(lastLogLabel || 'genel'), lines});
-    if (logFilterActive()) {
-      const filtered = filterLogLines(logBuffer, logFilterState);
-      outputEl.innerHTML = highlightHTML(colorizeLog(escapeHTML(filtered.lines.join('\n'))), logFilterState.query);
-      logCountEl.hidden = false;
-      logCountEl.textContent = t('drawer.linesShown', {shown: filtered.shown, total: filtered.total});
+// Çıkış günlüğü çekmecesi (log-drawer.mjs): tampon + süzgeç + kopyala/temizle
+// orada yaşar; main yalnızca setOutput'u çağırır. Makbuz kartı onOutput ile
+// beslenir, temizleme durum yazısı onCleared ile yazılır.
+const logDrawer = createLogDrawer({
+  document,
+  outputEl, drawerEl, drawerHeadEl, drawerMetaEl,
+  logSearchEl, logErrorsBtn, logCountEl,
+  btnCopy, btnClear,
+  clipboard: globalThis.navigator?.clipboard,
+  t, plural, escapeHTML, logLabel, formatDateTime,
+  showStatus,
+  onOutput: (body) => syncReceiptCard(body),
+  onCleared: () => {
+    if (currentPlan === null) {
+      showStatus(t('app.readyTitle'));
     } else {
-      outputEl.innerHTML = colorizeLog(escapeHTML(logBuffer));
-      logCountEl.hidden = true;
+      showStatus(t('status.pressApply'), 'success');
     }
-  } else {
-    outputEl.innerText = t('drawer.empty');
-    drawerMetaEl.textContent = t('drawer.noOutputYet');
-    logCountEl.hidden = true;
-  }
-}
-
-function setOutput(text, label, open = true) {
-  const body = text && String(text).trim() ? String(text) : t('log.emptyOutput');
-  lastLogLabel = label || 'genel';
-  const header = `${logLabel(lastLogLabel)} · ${formatDateTime(Date.now())}`;
-  logBuffer = (logBuffer ? `${logBuffer}\n\n` : '') + header + '\n' + body;
-  const allLines = logBuffer.split("\n");
-  if (allLines.length > LOG_MAX_LINES) logBuffer = allLines.slice(-LOG_MAX_LINES).join("\n");
-  syncReceiptCard(body);
-  renderLog();
-  if (open) {
-    drawerEl.classList.add('open');
-    drawerHeadEl.setAttribute('aria-expanded', 'true');
-  }
-}
-
-function toggleDrawer() {
-  const open = drawerEl.classList.toggle('open');
-  drawerHeadEl.setAttribute('aria-expanded', open ? 'true' : 'false');
-}
-
-drawerHeadEl.addEventListener('click', (event) => {
-  if (event.target.closest('button')) return;
-  toggleDrawer();
+  },
 });
-drawerHeadEl.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
-    toggleDrawer();
-  }
-});
-
-btnCopy.onclick = async () => {
-  // Süzgeç görünümü daraltsa bile kopyalama tam günlüğü alır.
-  const text = logBuffer || outputEl.textContent || "";
-  let ok = true;
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch (e) {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      ok = document.execCommand('copy');
-    } catch (_) {
-      ok = false;
-    }
-    ta.remove();
-  }
-  if (ok) {
-    const old = btnCopy.innerText;
-    btnCopy.innerText = t('log.copied');
-    setTimeout(() => { btnCopy.innerText = old; }, 1400);
-    showStatus(t('log.copiedMsg'), "success");
-  } else {
-    showStatus(t('log.copyUnsupported'), "error");
-  }
-};
+const setOutput = logDrawer.setOutput;
 
 function planHasWork(plan) {
   return !!plan && ((plan.fileCount || 0) > 0 || (plan.dirCount || 0) > 0);
@@ -817,135 +742,17 @@ document.getElementById("btn-select-none").onclick = () => {
 
 // Karta bağlı alt sekmeler: ilgili bölümler (adım dosyaları, envanter
 // grupları) kart içinde sekmeli açılır; dosyalar panelin içinde görünür.
-function subTabsHtml(sections) {
-  const tabs = sections.map((s, i) =>
-    `<button type="button" class="pill-tab subtab${i === 0 ? ' active' : ''}" data-sub="${i}">${escapeHTML(s.label)}</button>`).join('');
-  const panels = sections.map((s, i) =>
-    `<div class="subpanel" data-subpanel="${i}"${i === 0 ? '' : ' hidden'}>${s.html}</div>`).join('');
-  return `<div class="subtabs-host"><div class="subtabs">${tabs}</div>${panels}</div>`;
-}
+initSubtabClicks(document);
 
-document.addEventListener('click', async (e) => {
-  const tab = e.target.closest('.subtab');
-  if (!tab) return;
-  const host = tab.closest('.subtabs-host');
-  if (!host) return;
-  host.querySelectorAll('.subtab').forEach((t) => t.classList.toggle('active', t === tab));
-  host.querySelectorAll('.subpanel').forEach((p) => { p.hidden = p.dataset.subpanel !== tab.dataset.sub; });
+const planView = createPlanView({
+  document,
+  showCard,
+  syncApply,
+  announcer,
+  onPlanRendered: (plan) => { currentPlan = plan; },
+  stepLabel,
 });
-
-function renderPlan(plan) {
-  currentPlan = plan;
-  const steps = plan.steps || [];
-  const maxBytes = Math.max(1, ...steps.map((s) => s.bytes || 0));
-  const rows = steps.map((step) => `
-    <div class="bar-row plan-row">
-      <span class="p" title="${escapeHTML(stepLabel(step.id))}">${escapeHTML(step.id)}</span>
-      <div class="bar-track"><i style="width:${barPercent(step.bytes, maxBytes)}%"></i></div>
-      <span class="v">${plural('common.files', step.count)}</span>
-      <span class="v">${formatBytes(step.bytes)}</span>
-    </div>
-  `).join("");
-  const stepSections = steps.map((s) => {
-    const paths = s.paths || [];
-    const shown = paths.slice(0, 15);
-    const more = s.count > shown.length
-      ? `<div class="more-note plan-more-note">${plural('plan.moreFiles', s.count - shown.length)}</div>` : '';
-    const list = shown.length > 0
-      ? shown.map((p, idx) => {
-          const sig = (s.signals || [])[idx] || '';
-          const rec = (s.recs || [])[idx] || '';
-          return `<div class="file-row" data-step="${escapeHTML(s.id)}" data-path="${escapeHTML(p)}" data-signals="${escapeHTML(sig)}" data-rec="${escapeHTML(rec)}"><span class="p" title="${escapeHTML(p)}">${escapeHTML(p)}</span>${sig ? ` <span class="path-signals">${escapeHTML(translateSignalText(sig))}</span>` : ''}${rec ? ` <span class="path-rec" title="${t('plan.recommendationTitle')}">${escapeHTML(translateRecommendation(rec))}</span>` : ''}</div>`;
-        }).join('') + more
-      : `<div class="more-note plan-more-note">${t('plan.pathsLimited')}</div>`;
-    return {label: `${s.id} · ${plural('common.files', s.count)}`, html: list};
-  });
-  const planFiles = stepSections.length > 1 ? subTabsHtml(stepSections) : (stepSections[0]?.html || '');
-  const shownCount = steps.reduce((n, s) => n + Math.min(s.count || 0, (s.paths || []).length), 0);
-  const planFilter = shownCount > 0
-    ? `<div class="plan-filter-row"><input id="plan-filter" type="search" placeholder="${t('plan.filterPlaceholder')}" aria-label="${t('plan.filterAria')}" autocomplete="off" spellcheck="false"><span id="plan-filter-count" class="more-note" role="status"></span></div>`
-    : '';
-  const diffChip = plan.diffPrevCreated
-    ? `<span class="stat">${t('plan.diffChip', {added: plan.diffAdded, removed: plan.diffRemoved, changed: plan.diffChanged})}</span>` : '';
-  const missingChip = plan.missing > 0
-    ? `<span class="stat warn">${plural('plan.missingChip', plan.missing)}</span>` : '';
-  const dirChip = plan.dirCount > 0
-    ? `<span class="stat">${plural('plan.dirChip', plan.dirCount)}</span>` : '';
-  const lifecycleChip = plan.status
-    ? `<span class="stat">${t('plan.lifecycle', {status: escapeHTML(plan.status), runs: plan.runs, lastRun: escapeHTML(plan.lastRun || '?'), deleted: plan.deleted, stale: plan.stale, skipped: plan.skipped})}${plan.failed ? t('plan.lifecycleFailed', {failed: plan.failed}) : ''}</span>` : '';
-  const journal = (plan.journalText && (plan.journalStatus === 'suruyor' || plan.status === 'yarim' || plan.journalStatus === 'yarim'))
-    ? `<details class="receipt-details" open><summary>${t('plan.journalSummary')}</summary><pre class="mono out">${escapeHTML(plan.journalText)}</pre></details>`
-    : '';
-  showCard('planCard', `
-    <div class="result-head">
-      <h3>${t('plan.readyTitle')}</h3><span class="when">${t('plan.readyWhen')}</span>
-      <div class="stat-chips">
-        <span class="stat">${plural('common.files', plan.fileCount)}</span>
-        <span class="stat"><b>${formatBytes(plan.totalBytes)}</b></span>
-        ${dirChip}
-        ${missingChip}
-        ${diffChip}
-        ${lifecycleChip}
-      </div>
-    </div>
-    ${rows}
-    ${planFilter}
-    ${planFiles}
-    ${journal}
-    <p class="card-note">${t('plan.cardNote')}</p>
-  `);
-  wirePlanFilter();
-  announcer.announce(planSummaryText(plan));
-  syncApply();
-}
-
-function planSummaryText(plan) {
-  let text = t('plan.summaryText', {files: plan.fileCount, bytes: formatBytes(plan.totalBytes)});
-  if (plan.dirCount > 0) text += ' ' + plural('plan.summaryDirs', plan.dirCount);
-  if (plan.missing > 0) text += ' ' + plural('plan.summaryMissing', plan.missing);
-  if (plan.diffPrevCreated) {
-    text += ' ' + t('plan.summaryDiff', {added: plan.diffAdded, removed: plan.diffRemoved, changed: plan.diffChanged});
-  }
-  return text;
-}
-
-// Plan kartındaki yol filtresi (Madde 6): gösterilen satırları süzer; alt
-// sekmeleri de etkiler (eşleşen satırı kalan panel açık gösterilir) ve
-// sonuç sayısını canlı bölgeyle duyurur. Onay penceresindeki adım filtreleri
-// bundan bağımsız çalışır; filtre yalnızca görünümü değiştirir.
-function wirePlanFilter() {
-  const input = document.getElementById('plan-filter');
-  const card = document.getElementById('planCard');
-  if (!input || !card) return;
-  const countEl = document.getElementById('plan-filter-count');
-  const apply = () => {
-    const query = input.value;
-    const filtering = normalizeQuery(query) !== '';
-    const rows = [...card.querySelectorAll('.file-row[data-path]')];
-    const keep = new Set(
-      filterEntries(
-        rows.map((r) => ({
-          path: r.dataset.path,
-          signals: r.dataset.signals || '',
-          rec: r.dataset.rec || '',
-        })),
-        query
-      ).map((e) => e.index)
-    );
-    rows.forEach((row, i) => { row.hidden = !keep.has(i); });
-    card.querySelectorAll('.plan-more-note').forEach((n) => { n.hidden = filtering; });
-    const activeSub = card.querySelector('.subtab.active')?.dataset.sub;
-    card.querySelectorAll('.subpanel').forEach((panel) => {
-      if (!filtering) {
-        panel.hidden = panel.dataset.subpanel !== activeSub;
-        return;
-      }
-      panel.hidden = panel.querySelector('.file-row:not([hidden])') === null;
-    });
-    if (countEl) countEl.textContent = filtering ? plural('plan.showingPaths', keep.size) : '';
-  };
-  input.addEventListener('input', apply);
-}
+const renderPlan = planView.renderPlan;
 
 // The backend caps step.paths, so the rest of the step is only a count.
 function renderConfirmStep(step) {
@@ -1422,7 +1229,7 @@ function renderPackages(groups) {
         <h3>${t('pkg.title')}</h3><span class="when">${t('pkg.when')}</span>
         <div class="stat-chips"><span class="stat">${plural('pkg.records', total)}</span></div>
       </div>
-      ${sections.length > 1 ? subTabsHtml(sections) : sections[0].html}
+      ${sections.length > 1 ? subTabsHtml(sections, escapeHTML) : sections[0].html}
       <div class="pkg-actions">
         <button type="button" id="btn-pkg-sim" class="btn secondary small">${t('pkg.sim')}</button>
         <button type="button" id="btn-pkg-remove" class="btn danger small">${t('pkg.remove')}</button>
@@ -1874,62 +1681,6 @@ function loadDoctorHealth() {
   });
 }
 
-// Hatırlanan envanter: betiğin sakladığı son ölçümün özeti. Taze tarama
-// bu kartı yeni toplamlarla günceller.
-function renderRemembered(rem) {
-  if (!rem || !rem.hasPrevious) {
-    invRememberedEl.innerHTML = `<div class="result-empty">${t('rem.empty')}</div>`;
-    return;
-  }
-  const when = rem.createdEpoch > 0 ? formatDateTime(rem.createdEpoch * 1000) : '—';
-  const chips = [
-    `<span class="stat">${plural('rem.files', rem.trackedFiles || 0)}</span>`,
-    `<span class="stat">${t('rem.onDisk', {size: formatBytes(rem.totalDiskBytes)})}</span>`,
-  ];
-  if (rem.filesystem && rem.filesystem.availableBytes) {
-    chips.push(`<span class="stat">${t('rem.freeSpace', {size: formatBytes(rem.filesystem.availableBytes)})}</span>`);
-  }
-  if (rem.hasEarlierRecord) {
-    const d = signedDelta((rem.totalDiskBytes || 0) - (rem.prevTotalDiskBytes || 0));
-    const prevWhen = rem.prevCreatedEpoch > 0 ? formatDate(rem.prevCreatedEpoch * 1000) : '';
-    const fileDelta = (rem.trackedFiles || 0) - (rem.prevTrackedFiles || 0);
-    const fileText = fileDelta === 0 ? t('rem.sameFileCount')
-      : t('rem.fileDelta', {delta: `${fileDelta > 0 ? '+' : ''}${fileDelta}`});
-    chips.push(`<span class="stat" title="${escapeHTML(t('rem.prevRecordTitle', {date: prevWhen, fileText}))}">${t('rem.vsPrev')} <span class="${d.kind}">${d.text}</span></span>`);
-  }
-  if (!rem.complete) chips.push(`<span class="stat warn">${t('rem.partial')}</span>`);
-  const dirs = [...(rem.dirs || [])].sort((a, b) => (b.diskBytes || 0) - (a.diskBytes || 0)).slice(0, 5);
-  const maxDir = Math.max(1, dirs[0]?.diskBytes || 0);
-  const dirRows = dirs.map((d) => `
-    <div class="bar-row">
-      <span class="p" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</span>
-      <div class="bar-track"><i style="width:${barPercent(d.diskBytes, maxDir)}%"></i></div>
-      <span class="v">${formatBytes(d.diskBytes)}</span>
-      <span class="v">${plural('common.files', d.count || 0)}</span>
-    </div>`).join('');
-  invRememberedEl.innerHTML = `
-    <div class="result-card">
-      <div class="result-head">
-        <h3>${t('rem.title')}</h3><span class="when">${t('rem.when', {when: escapeHTML(when)})}</span>
-        <div class="stat-chips">${chips.join('')}</div>
-      </div>
-      ${dirRows}
-    </div>`;
-}
-
-function rememberedFromInfo(inv) {
-  return {
-    hasPrevious: (inv.trackedFiles || 0) > 0,
-    createdEpoch: Math.floor(Date.now() / 1000),
-    complete: inv.complete,
-    trackedFiles: inv.trackedFiles || 0,
-    totalDiskBytes: inv.totalDiskBytes || 0,
-    totalApparentBytes: inv.totalApparentBytes || 0,
-    filesystem: inv.filesystem || null,
-    dirs: inv.dirs || [],
-  };
-}
-
 btnScan.onclick = async () => {
   activateTab('tarama');
   activateTaramaSubtab('kesif');
@@ -1983,242 +1734,6 @@ btnScanCancel.onclick = async () => {
     btnScanCancel.disabled = false;
   }
 };
-
-// The home filesystem meter in the top bar follows the latest inventory.
-function updateFsMini(fs) {
-  if (!fs || !fs.totalBytes) return;
-  fsTextEl.innerHTML = t('fs.text', {total: formatBytes(fs.totalBytes), free: formatBytes(fs.availableBytes)});
-  const usedPct = barPercent(fs.usedBytes, fs.totalBytes);
-  fsFillEl.style.width = `${usedPct}%`;
-  const freeRatio = fs.availableBytes / fs.totalBytes;
-  fsFillEl.style.background = freeRatio <= 0.1 ? '#ef4444' : freeRatio <= 0.25 ? '#f59e0b' : '#22c55e';
-}
-
-// The inventory tracks where space actually sits (directory rollups) and
-// what grew since the last snapshot. Labels such as "korumali" mean the file
-// is measured but never offered for deletion. Top-file rows carry no action;
-// growers below can be picked into a plan (applying re-verifies every path).
-function renderInventory(inv) {
-  const dirs = [...(inv.dirs || [])].sort((a, b) => (b.diskBytes || 0) - (a.diskBytes || 0));
-  const files = inv.topFiles || [];
-  const growing = (inv.growing || []).filter((g) => (g.deltaDiskBytes || 0) > 0);
-  const openDeleted = inv.openDeleted || [];
-  if (dirs.length === 0 && files.length === 0 && growing.length === 0 && openDeleted.length === 0) {
-    invResultsEl.innerHTML = `<div class="result-empty">${t('inv.emptyNoMeasure')}</div>`;
-    invGrowEl.innerHTML = `<div class="result-empty">${t('inv.empty')}</div>`;
-    invFilesEl.innerHTML = `<div class="result-empty">${t('inv.empty')}</div>`;
-    for (const name of INV_SUBTABS) {
-      const b = document.querySelector(`.inv-subtab[data-subtab="${name}"]`);
-      if (b) b.textContent = subtabLabel(name, 0);
-    }
-    refreshResultsEmpty();
-    return;
-  }
-  updateFsMini(inv.filesystem);
-
-  const chips = [`<span class="stat">${plural('inv.tracked', inv.trackedFiles || 0)}</span>`,
-    `<span class="stat">${t('rem.onDisk', {size: formatBytes(inv.totalDiskBytes)})}</span>`];
-  if (inv.changes?.hasPrevious && inv.changes.deltaDiskBytes != null) {
-    const d = signedDelta(inv.changes.deltaDiskBytes);
-    chips.push(`<span class="stat">${t('inv.delta')} <span class="${d.kind}">${d.text}</span></span>`);
-  }
-  if (growing.length > 0) {
-    chips.push(`<span class="stat warn">${plural('scan.growingBadge', growing.length)}</span>`);
-  }
-  if (inv.openDeletedBytes > 0) {
-    chips.push(`<span class="stat">${t('inv.deletedOpenChip', {size: formatBytes(inv.openDeletedBytes)})}</span>`);
-  }
-  if (!inv.complete) {
-    chips.push(`<span class="stat warn">${t('inv.partialScan')}</span>`);
-  }
-
-  const maxDir = Math.max(1, dirs[0]?.diskBytes || 0);
-  const dirRows = dirs.slice(0, 8).map((d, i) => {
-    const sd = signedDelta(d.deltaDiskBytes);
-    const deltaText = sd.text || '—';
-    return `
-    <div class="scan-row inv-row" data-inv-kind="dir" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: d.path}))}">
-      <span class="scan-main">
-        <span class="p" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</span>
-        <span class="scan-desc">${t('inv.dirMeta')}</span>
-      </span>
-      <div class="bar-track"><i style="width:${barPercent(d.diskBytes, maxDir)}%"></i></div>
-      <span class="v">${formatBytes(d.diskBytes)} <span class="d ${sd.kind}">${deltaText}</span></span>
-      <span class="scan-actions">
-        <button type="button" class="btn secondary tiny inv-browse-btn" data-path="${escapeHTML(d.path)}">${t('inv.viewContents')}</button>
-        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(d.path)}">${t('scan.copyPath')}</button>
-        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(d.path)}">${t('scan.openFolder')}</button>
-      </span>
-      <div class="scan-detail" aria-hidden="true">
-        <div class="scan-detail-grid">
-          <div><b>${t('scan.fPath')}</b><div class="mono" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</div></div>
-          <div><b>${t('inv.dOnDisk')}</b><div>${formatBytes(d.diskBytes)}</div></div>
-          <div><b>${t('inv.dPrev')}</b><div class="${sd.kind}">${deltaText}</div></div>
-          <div><b>${t('inv.dContent')}</b><div>${t('inv.dContentText')}</div></div>
-        </div>
-      </div>
-    </div>`;
-  }).join('');
-  const moreDirs = dirs.length > 8
-    ? `<div class="more-note">${plural('inv.moreDirs', dirs.length - 8)}</div>` : '';
-
-  let trend = '';
-  const history = inv.history || [];
-  if (history.length >= 2) {
-    const td = signedDelta(history[history.length - 1].totalDiskBytes - history[0].totalDiskBytes);
-    const growDir = dirs.reduce((best, d) =>
-      (d.deltaDiskBytes || 0) > (best?.deltaDiskBytes || 0) ? d : best, null);
-    const growText = growDir && growDir.deltaDiskBytes > 0
-      ? t('inv.growSuffix', {path: `<span class="mono">${escapeHTML(growDir.path)}</span>`}) : '.';
-    trend = `<div class="trend-note">${t('inv.trendLine')} <b class="${td.kind}">${td.text}</b>${growText}</div>`;
-  }
-
-  const histAll = (inv.history || []).filter((p) => p.createdEpoch > 0 && (p.totalDiskBytes || 0) > 0);
-  const histComplete = histAll.filter((p) => p.complete);
-  const hist = histComplete.length >= 2 ? histComplete : histAll;
-  let histBlock = '';
-  if (hist.length >= 2) {
-    const values = hist.map((p) => p.totalDiskBytes);
-    const line = sparklinePoints(values, 100, 32);
-    const fmtDate = (epoch) => formatDateShort(epoch * 1000);
-    histBlock = `
-      <div class="mini-title">${t('inv.historyTitle')} <span class="mini-note">${plural('inv.historyNote', hist.length, {from: fmtDate(hist[0].createdEpoch), to: fmtDate(hist[hist.length - 1].createdEpoch)})}</span></div>
-      <svg class="hist-svg" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
-        <polygon class="hist-area" points="${line} 100,32 0,32"></polygon>
-        <polyline class="hist-line" points="${line}" vector-effect="non-scaling-stroke"></polyline>
-      </svg>`;
-  }
-
-  invResultsEl.innerHTML = `
-    <div class="result-card" id="invCard">
-      <div class="result-head">
-        <h3>${t('invCard.title')}</h3><span class="when">${t('invCard.when')}</span>
-        <div class="stat-chips">${chips.join('')}</div>
-      </div>
-      ${trend}${histBlock}
-      ${dirRows ? `<div class="mini-title" style="margin-top:10px">${t('inv.dirsBlockTitle')} <span class="mini-note">${plural('inv.dirsBlockNote', dirs.length)}</span></div>${dirRows}${moreDirs}` : `<div class="result-empty">${t('inv.noDirData')}</div>`}
-    </div>`;
-  updateTabBadges({envanter: dirs.length + growing.length + files.length});
-
-  // Büyüyenler paneli
-  let growBlock = '';
-  if (growing.length > 0) {
-    const maxGrow = Math.max(1, ...growing.map((x) => x.deltaDiskBytes || 0));
-    const growRows = growing.slice(0, 8).map((g, i) => `
-    <div class="scan-row inv-row" data-inv-kind="grow" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: g.path}))}">
-      <span class="scan-main grow-main">
-        <label class="grow-pick" title="${t('inv.pickTitle')}"><input type="checkbox" class="inv-grow-check" value="${escapeHTML(g.path)}"></label>
-        <span class="grow-text">
-          <span class="p" title="${escapeHTML(g.path)}">${escapeHTML(g.path)}</span>
-          <span class="scan-desc">${t('inv.growMeta')}</span>
-        </span>
-      </span>
-      <div class="bar-track"><i style="width:${barPercent(g.deltaDiskBytes, maxGrow)}%"></i></div>
-      <span class="v"><span class="delta up">+${formatBytes(g.deltaDiskBytes)}</span></span>
-      <span class="scan-actions">
-        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(g.path)}">${t('scan.copyPath')}</button>
-        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(parentDir(g.path))}">${t('scan.openFolder')}</button>
-      </span>
-      <div class="scan-detail" aria-hidden="true">
-        <div class="scan-detail-grid">
-          <div><b>${t('scan.fPath')}</b><div class="mono" title="${escapeHTML(g.path)}">${escapeHTML(g.path)}</div></div>
-          <div><b>${t('inv.dGrowth')}</b><div class="delta up">+${formatBytes(g.deltaDiskBytes)}</div></div>
-          <div><b>${t('inv.dAction')}</b><div>${t('inv.dActionText')}</div></div>
-        </div>
-      </div>
-    </div>`).join('');
-    const moreGrow = growing.length > 8
-      ? `<div class="more-note">${plural('inv.moreGrow', growing.length - 8)}</div>` : '';
-    growBlock = `
-      ${growRows}${moreGrow}
-      <div style="margin-top:10px"><button id="btn-inv-plan" class="btn secondary small" disabled>${t('inv.planGrowers')}</button></div>`;
-  }
-  invGrowEl.innerHTML = `
-    <div class="result-card" id="invGrowCard">
-      <div class="result-head">
-        <h3>${t('inv.growTitle')}</h3><span class="when">${t('inv.growWhen')}</span>
-        <div class="stat-chips">${growing.length > 0 ? `<span class="stat warn">${plural('scan.growingBadge', growing.length)}</span>` : `<span class="stat">${t('inv.noGrowthChip')}</span>`}</div>
-      </div>
-      ${growBlock || `<div class="result-empty">${t('inv.noGrowthEmpty')}</div>`}
-    </div>`;
-
-  // Büyük dosyalar + silinmiş-açık paneli
-  const maxFile = Math.max(1, ...files.map((f) => f.diskBytes || 0));
-  const fileRows = files.slice(0, 6).map((f, i) => `
-    <div class="scan-row inv-row" data-inv-kind="file" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: f.path}))}">
-      <span class="scan-main">
-        <span class="p" title="${escapeHTML(f.path)}">${escapeHTML(f.path)}</span>
-        <span class="scan-desc">${(f.labels || []).length ? (f.labels || []).map((l) => escapeHTML(inventoryLabel(l))).join(', ') : t('inv.bigFileMeta')}</span>
-      </span>
-      <div class="bar-track"><i style="width:${barPercent(f.diskBytes, maxFile)}%"></i></div>
-      <span class="v">${formatBytes(f.diskBytes)}</span>
-      <span class="scan-actions">
-        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(f.path)}">${t('scan.copyPath')}</button>
-        <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(parentDir(f.path))}">${t('scan.openFolder')}</button>
-      </span>
-      <div class="scan-detail" aria-hidden="true">
-        <div class="scan-detail-grid">
-          <div><b>${t('scan.fPath')}</b><div class="mono" title="${escapeHTML(f.path)}">${escapeHTML(f.path)}</div></div>
-          <div><b>${t('scan.fSize')}</b><div>${formatBytes(f.diskBytes)}</div></div>
-          <div><b>${t('inv.dLabels')}</b><div>${(f.labels || []).length ? (f.labels || []).map((l) => `<span class="${labelClass(l)}">${escapeHTML(inventoryLabel(l))}</span>`).join(' ') : '—'}</div></div>
-        </div>
-      </div>
-    </div>`).join('');
-  const moreFiles = files.length > 6
-    ? `<div class="more-note">${plural('inv.moreFiles', files.length - 6)}</div>` : '';
-
-  let openBlock = '';
-  if (openDeleted.length > 0) {
-    const odRows = openDeleted.slice(0, 5).map((o, i) => `
-    <div class="scan-row inv-row" data-inv-kind="open" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: o.path}))}">
-      <span class="scan-main">
-        <span class="p" title="${escapeHTML(o.path)}">${escapeHTML(o.path)}</span>
-        <span class="scan-desc">${t('inv.odMeta', {pid: escapeHTML(o.pid)})}</span>
-      </span>
-      <div class="bar-track"><i style="width:0%"></i></div>
-      <span class="v">${formatBytes(o.sizeBytes)}</span>
-      <span class="scan-actions">
-        <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(o.path)}">${t('scan.copyPath')}</button>
-      </span>
-      <div class="scan-detail" aria-hidden="true">
-        <div class="scan-detail-grid">
-          <div><b>${t('scan.fPath')}</b><div class="mono" title="${escapeHTML(o.path)}">${escapeHTML(o.path)}</div></div>
-          <div><b>${t('scan.fSize')}</b><div>${formatBytes(o.sizeBytes)}</div></div>
-          <div><b>${t('inv.dProcess')}</b><div class="mono">PID ${escapeHTML(o.pid)} · ${escapeHTML(o.command)}</div></div>
-          <div><b>${t('scan.fNote')}</b><div>${t('inv.dNoteText')}</div></div>
-        </div>
-      </div>
-    </div>`).join('');
-    const moreOd = openDeleted.length > 5
-      ? `<div class="more-note">${plural('inv.moreFiles', openDeleted.length - 5)}</div>` : '';
-    openBlock = `
-      <div class="mini-title" style="margin-top:10px">${t('inv.odTitle')} <span class="mini-note">${plural('inv.recordsNote', openDeleted.length)}</span></div>
-      ${odRows}${moreOd}
-      <div class="od-guide">${t('inv.odGuide')}</div>`;
-  }
-
-  invFilesEl.innerHTML = `
-    <div class="result-card" id="invFilesCard">
-      <div class="result-head">
-        <h3>${t('inv.filesCardTitle')}</h3><span class="when">${t('inv.filesCardWhen')}</span>
-        <div class="stat-chips"><span class="stat">${plural('common.files', files.length)}</span>${openDeleted.length > 0 ? `<span class="stat warn">${plural('inv.odChip', openDeleted.length)}</span>` : ''}</div>
-      </div>
-      ${fileRows ? `<div class="mini-title">${t('inv.bigFilesTitle')} <span class="mini-note">${plural('inv.recordsNote', files.length)}</span></div>${fileRows}${moreFiles}` : `<div class="result-empty">${t('inv.noBigFiles')}</div>`}
-      ${openBlock}
-    </div>`;
-
-  const invCounts = {
-    ozet: dirs.length,
-    buyuyen: growing.length,
-    dosyalar: files.length + openDeleted.length,
-    klasorler: dirs.length,
-  };
-  for (const name of INV_SUBTABS) {
-    const b = document.querySelector(`.inv-subtab[data-subtab="${name}"]`);
-    if (b) b.textContent = subtabLabel(name, invCounts[name] ?? 0);
-  }
-  refreshResultsEmpty();
-}
 
 // —— Klasör gezgini (Envanter → Klasörler) ——
 // Tek gezgin: envanter satırındaki “İçeriği gör” buraya yönlenir.
@@ -2530,26 +2045,3 @@ btnInventoryCancel.onclick = async () => {
   }
 };
 
-btnClear.onclick = () => {
-  logBuffer = '';
-  lastLogLabel = null;
-  renderLog();
-  drawerEl.classList.remove('open');
-  drawerHeadEl.setAttribute('aria-expanded', 'false');
-  if (currentPlan === null) {
-    showStatus(t('app.readyTitle'));
-  } else {
-    showStatus(t('status.pressApply'), 'success');
-  }
-};
-
-logSearchEl.addEventListener('input', () => {
-  logFilterState.query = logSearchEl.value;
-  renderLog();
-});
-logErrorsBtn.addEventListener('click', () => {
-  logFilterState.errorsOnly = !logFilterState.errorsOnly;
-  logErrorsBtn.setAttribute('aria-pressed', String(logFilterState.errorsOnly));
-  logErrorsBtn.classList.toggle('active', logFilterState.errorsOnly);
-  renderLog();
-});
