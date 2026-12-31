@@ -195,9 +195,9 @@ jobs:
           path: guvenli-temizlik-${{ github.ref_name }}-1.fc42.${{ matrix.rpm_arch }}.rpm
           if-no-files-found: error
 
-  # AUR: her etikette paket hazırlanır; yayımlama yalnızca
-  # AUR_SSH_PRIVATE_KEY tanımlıysa denenir (yoksa hazırlık artefaktı kalır).
-  # Bu iş release'i engellemez (needs dışında).
+  # AUR: her etikette paket hazırlanır ve arşivi Release varlığı olur;
+  # yayımlama yalnızca AUR_SSH_PRIVATE_KEY tanımlıysa denenir (yoksa
+  # yalnızca hazırlık arşivi kalır). Sonucu release'i engellemez.
   aur:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -205,12 +205,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: AUR paketi hazırla
         run: scripts/aur-yayin.sh hazirla --cikti aur-out
+      - name: AUR hazırlığını arşivle
+        run: tar -czf "guvenli-temizlik-aur-${GITHUB_REF_NAME}.tar.gz" -C aur-out PKGBUILD .SRCINFO
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guvenli-temizlik-aur-${{ github.ref_name }}
-          path: |
-            aur-out/PKGBUILD
-            aur-out/.SRCINFO
+          path: guvenli-temizlik-aur-${{ github.ref_name }}.tar.gz
           if-no-files-found: error
       - name: AUR'a yayımla (AUR_SSH_PRIVATE_KEY tanımlıysa)
         env:
@@ -233,8 +233,9 @@ jobs:
           git -C aur-repo config commit.gpgsign false
           scripts/aur-yayin.sh yayinla --repo aur-repo --push
 
-  # PPA: Release ikilileriyle kaynak paketi hazırlanır; imza+yükleme yalnızca
-  # GPG/SSH anahtarları ve GT_PPA_ID tanımlıysa denenir. Release'i engellemez.
+  # PPA: Release ikilileriyle kaynak paketi hazırlanır ve arşivi Release
+  # varlığı olur; imza+yükleme yalnızca GPG/SSH anahtarları ve GT_PPA_ID
+  # tanımlıysa denenir. Sonucu release'i engellemez.
   ppa:
     needs: ui
     runs-on: ubuntu-24.04
@@ -263,10 +264,12 @@ jobs:
             echo "UYARI: GT_PPA_MAINTAINER değişkeni tanımlı değil; hazırlık örnek sürdürücüyle yapılıyor (yükleme için gerçek kimlik gerekli)."
           fi
           scripts/ppa-yayin.sh hazirla --seri noble --cikti ppa-out
+      - name: PPA hazırlığını arşivle
+        run: tar -czf "guvenli-temizlik-ppa-${GITHUB_REF_NAME}-src.tar.gz" -C ppa-out .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guvenli-temizlik-ppa-${{ github.ref_name }}
-          path: ppa-out
+          path: guvenli-temizlik-ppa-${{ github.ref_name }}-src.tar.gz
           if-no-files-found: error
       - name: PPA'ya imzala ve yükle (anahtarlar tanımlıysa)
         env:
@@ -299,7 +302,10 @@ jobs:
             bash scripts/ppa-yayin.sh imzala --changes "$changes" --ppa "$GT_PPA_ID"
 
   release:
-    needs: [ui, deb, rpm, appimage]
+    # AUR/PPA hazırlık işleri de beklenir (arşivleri Release varlığı olur)
+    # ama sonuçları release'i engellemez: kapı yalnızca çekirdek işlere bakar.
+    needs: [ui, deb, rpm, appimage, aur, ppa]
+    if: ${{ !cancelled() && needs.ui.result == 'success' && needs.deb.result == 'success' && needs.rpm.result == 'success' && needs.appimage.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Yazma yetkisi yalnızca sürüm oluşturan işte. id-token/attestations:
@@ -326,7 +332,24 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64 guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64 "Guvenli_Temizlik-${GITHUB_REF_NAME#v}-x86_64.AppImage" "Guvenli_Temizlik-${GITHUB_REF_NAME#v}-aarch64.AppImage" guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json > SHA256SUMS
+          dosyalar=(
+            "guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64"
+            "guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64"
+            "Guvenli_Temizlik-${GITHUB_REF_NAME#v}-x86_64.AppImage"
+            "Guvenli_Temizlik-${GITHUB_REF_NAME#v}-aarch64.AppImage"
+            "guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb"
+            "guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb"
+            "guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm"
+            "guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm"
+            "guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz"
+            "guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json"
+          )
+          # AUR/PPA hazırlık arşivleri üretildiyse özetlere girer; hazırlık
+          # işi başarısızsa çekirdek liste aynen kalır.
+          for ek in "guvenli-temizlik-aur-${GITHUB_REF_NAME}.tar.gz" "guvenli-temizlik-ppa-${GITHUB_REF_NAME}-src.tar.gz"; do
+            [[ -f $ek ]] && dosyalar+=("$ek")
+          done
+          sha256sum "${dosyalar[@]}" > SHA256SUMS
           cat SHA256SUMS
       - name: Sign checksums (kalıcı anahtar varsa kalıcı, yoksa uçucu)
         env:
@@ -371,26 +394,38 @@ jobs:
               ''
             gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
               -f tag_name="${GITHUB_REF_NAME}" --jq .body
+            for ek in "guvenli-temizlik-aur-${GITHUB_REF_NAME}.tar.gz" "guvenli-temizlik-ppa-${GITHUB_REF_NAME}-src.tar.gz"; do
+              if [[ -f "dist/$ek" ]]; then
+                printf '\n- `%s`: paket hazırlık arşivi (kurulum dosyaları; bkz. packaging/)\n' "$ek"
+              fi
+            done
           } > release-notes.md
       - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64" \
-            "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64" \
-            "dist/Guvenli_Temizlik-${GITHUB_REF_NAME#v}-x86_64.AppImage" \
-            "dist/Guvenli_Temizlik-${GITHUB_REF_NAME#v}-aarch64.AppImage" \
-            "dist/guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz" \
-            "dist/guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json" \
-            "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb" \
-            "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb" \
-            "dist/guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm" \
-            "dist/guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm" \
-            dist/SHA256SUMS \
-            dist/SHA256SUMS.pub \
-            dist/SHA256SUMS.sig \
-            release-signing.pub \
+          yukle=(
+            "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-amd64"
+            "dist/guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-arm64"
+            "dist/Guvenli_Temizlik-${GITHUB_REF_NAME#v}-x86_64.AppImage"
+            "dist/Guvenli_Temizlik-${GITHUB_REF_NAME#v}-aarch64.AppImage"
+            "dist/guvenli-temizlik-${GITHUB_REF_NAME}-src.tar.gz"
+            "dist/guvenli-temizlik-${GITHUB_REF_NAME}.sbom.spdx.json"
+            "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_amd64.deb"
+            "dist/guvenli-temizlik_${GITHUB_REF_NAME#v}_arm64.deb"
+            "dist/guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.x86_64.rpm"
+            "dist/guvenli-temizlik-${GITHUB_REF_NAME}-1.fc42.aarch64.rpm"
+            dist/SHA256SUMS
+            dist/SHA256SUMS.pub
+            dist/SHA256SUMS.sig
+            release-signing.pub
+          )
+          # AUR/PPA hazırlık arşivleri üretildiyse eklenir; hazırlık işi
+          # başarısızsa Release çekirdek varlıklarla yayımlanır.
+          for ek in "guvenli-temizlik-aur-${GITHUB_REF_NAME}.tar.gz" "guvenli-temizlik-ppa-${GITHUB_REF_NAME}-src.tar.gz"; do
+            [[ -f "dist/$ek" ]] && yukle+=("dist/$ek")
+          done
+          gh release create "$GITHUB_REF_NAME" "${yukle[@]}" \
             --title "Güvenli Temizlik ${GITHUB_REF_NAME}" \
             --notes-file release-notes.md
 

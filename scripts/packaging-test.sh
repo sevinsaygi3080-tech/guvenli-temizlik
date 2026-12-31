@@ -241,7 +241,15 @@ grep -Fq "secrets.GT_PPA_GPG_PRIVATE_KEY" .github/workflows/release.yml \
 if grep -Eq '^[[:space:]]*if:.*secrets\.' .github/workflows/release.yml; then
     fail "release.yml if içinde secrets kullanımı var (parse hatasına yol açar)"
 fi
-echo "PASS: Etiketle AUR/PPA hazırlığı + secret kapılı yayımlama"
+grep -Fq 'guvenli-temizlik-aur-${GITHUB_REF_NAME}.tar.gz' .github/workflows/release.yml \
+    || fail "release.yml AUR hazırlık arşivi adımı yok"
+grep -Fq 'guvenli-temizlik-ppa-${GITHUB_REF_NAME}-src.tar.gz' .github/workflows/release.yml \
+    || fail "release.yml PPA hazırlık arşivi adımı yok"
+grep -Fq 'needs: [ui, deb, rpm, appimage, aur, ppa]' .github/workflows/release.yml \
+    || fail "release işi AUR/PPA hazırlığını beklemiyor"
+grep -Fq "!cancelled() && needs.ui.result == 'success'" .github/workflows/release.yml \
+    || fail "release kapısı çekirdek iş sonuçlarına bakmıyor"
+echo "PASS: Etiketle AUR/PPA hazırlığı + secret kapılı yayımlama + arşivler"
 
 # --- Sürüm artırma betiği (surum-artir.sh) -----------------------------------
 # surum-artir.sh doğrulama için bu betiği yeniden koşar; iç koşuda bölüm
