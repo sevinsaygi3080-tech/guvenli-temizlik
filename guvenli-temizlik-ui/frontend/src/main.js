@@ -4,7 +4,7 @@ import './app.css';
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
   ExcludePlanPaths, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SystemProfile, TrashStatus, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
 import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime';
-import {barPercent, escapeHTML, formatBytes, growingSpots, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
+import {barPercent, escapeHTML, formatBytes, growingSpots, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
 import {createPackagesRemover} from './packages-remove.mjs';
@@ -20,10 +20,9 @@ import {diskWarnings} from './insights.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
 import {createAnnouncer} from './announce.mjs';
-import {filterEntries, normalizeQuery} from './plan-filter.mjs';
-import {TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, isTabName, isSubtab, nextTabName, nextSubtab, tabForCard, tabLabel, subtabLabel, subTabsHtml, initSubtabClicks} from './tabs.mjs';
+import {TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, isTabName, isSubtab, nextTabName, nextSubtab, tabForCard, tabLabel, subTabsHtml, initSubtabClicks} from './tabs.mjs';
 import {breadcrumbParts, parentRelPath, filterBrowseEntries, sortBrowseEntries, mergeShortcuts, browseSummary} from './folder-browser.mjs';
-import {t, plural, initBrowserLocale, getLocale, saveLocale, formatInt, formatDateTime, formatDate, formatDateShort, translateSignalText, translateRecommendation, stepLabel as localizedStepLabel, categoryLabel as localizedCategoryLabel, spotLabel as localizedSpotLabel, spotHint as localizedSpotHint, inventoryLabel, doctorLevel, logLabel, translateKnownMessage} from './i18n.mjs';
+import {t, plural, initBrowserLocale, getLocale, saveLocale, formatInt, formatDateTime, formatDate, translateSignalText, translateRecommendation, stepLabel as localizedStepLabel, categoryLabel as localizedCategoryLabel, spotLabel as localizedSpotLabel, spotHint as localizedSpotHint, doctorLevel, logLabel, translateKnownMessage} from './i18n.mjs';
 
 // GUI locale (default Turkish; choice persisted, see i18n.mjs).
 initBrowserLocale();

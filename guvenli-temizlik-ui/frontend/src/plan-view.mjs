@@ -8,7 +8,7 @@ import {barPercent, escapeHTML, formatBytes} from './scan-format.mjs';
 import {filterEntries, normalizeQuery} from './plan-filter.mjs';
 import {subTabsHtml} from './tabs.mjs';
 
-export function planSummaryText(plan) {
+function planSummaryText(plan) {
   let text = t('plan.summaryText', {files: plan.fileCount, bytes: formatBytes(plan.totalBytes)});
   if (plan.dirCount > 0) text += ' ' + plural('plan.summaryDirs', plan.dirCount);
   if (plan.missing > 0) text += ' ' + plural('plan.summaryMissing', plan.missing);
@@ -126,5 +126,5 @@ export function createPlanView({
     syncApply();
   }
 
-  return {renderPlan, planSummaryText};
+  return {renderPlan};
 }

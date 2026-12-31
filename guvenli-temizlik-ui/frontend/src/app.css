@@ -760,13 +760,6 @@ textarea:focus-visible,
   cursor: pointer;
 }
 
-.log-tabs {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  margin-left: 8px;
-}
-
 .subtabs {
   display: flex;
   gap: 6px;
