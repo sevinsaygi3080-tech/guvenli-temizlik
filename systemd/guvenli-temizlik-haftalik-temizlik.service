@@ -1,5 +1,5 @@
 [Unit]
-Description=Güvenli Temizlik haftalık düşük riskli adımlar (apt, journal, tmpfiles, pip, pycache)
+Description=Güvenli Temizlik haftalık düşük riskli adımlar (apt, journal, tmpfiles, pip, pycache, cache)
 After=local-fs.target
 
 [Service]
@@ -11,4 +11,4 @@ Environment=GUVENLI_TEMIZLIK_UI=1
 # başarısız yazılıp diğerleri sürer (ayrıntı temizlik günlüğünde).
 # docker/dup/big bilerek listede yok: otomatik silmede imaj/dosya kararı
 # insanındır.
-ExecStart=%h/.local/bin/guvenli-temizlik --sadece apt,journal,tmpfiles,pip,pycache --evet
+ExecStart=%h/.local/bin/guvenli-temizlik --sadece apt,journal,tmpfiles,pip,pycache,cache --evet

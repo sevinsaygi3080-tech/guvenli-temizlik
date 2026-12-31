@@ -483,8 +483,8 @@ func TestStepsAndCategoriesSanity(t *testing.T) {
 	}
 
 	steps := app.GetAvailableSteps()
-	if len(steps) != 14 {
-		t.Fatalf("14 adım bekleniyordu, gelen: %d", len(steps))
+	if len(steps) != 15 {
+		t.Fatalf("15 adım bekleniyordu, gelen: %d", len(steps))
 	}
 	seen = map[string]bool{}
 	for _, s := range steps {
