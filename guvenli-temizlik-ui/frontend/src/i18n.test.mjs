@@ -13,19 +13,23 @@ function repoFile(rel) {
   return readFileSync(new URL(rel, import.meta.url), 'utf8');
 }
 
-test('normalizeLocale: en variants map to en, everything else to the Turkish default', () => {
+test('normalizeLocale: supported variants map to their locale, unknown to the Turkish default', () => {
   assert.equal(normalizeLocale('en'), 'en');
   assert.equal(normalizeLocale('en-US'), 'en');
   assert.equal(normalizeLocale('EN_gb'), 'en');
   assert.equal(normalizeLocale('tr'), 'tr');
   assert.equal(normalizeLocale('tr-TR'), 'tr');
-  assert.equal(normalizeLocale('de'), DEFAULT_LOCALE);
+  assert.equal(normalizeLocale('de'), 'de');
+  assert.equal(normalizeLocale('de-DE'), 'de');
+  assert.equal(normalizeLocale('DE_at'), 'de');
+  assert.equal(normalizeLocale('fr'), DEFAULT_LOCALE);
+  assert.equal(normalizeLocale('fr-FR'), DEFAULT_LOCALE);
   assert.equal(normalizeLocale(''), DEFAULT_LOCALE);
   assert.equal(normalizeLocale(null), DEFAULT_LOCALE);
   assert.equal(normalizeLocale(undefined), DEFAULT_LOCALE);
 });
 
-test('detectInitialLocale: URL wins over storage, storage over the Turkish default', () => {
+test('detectInitialLocale: URL > storage > browser language > Turkish default', () => {
   const storage = {getItem: (k) => (k === LOCALE_STORAGE_KEY ? 'en' : null)};
   assert.equal(detectInitialLocale(storage, '?lang=tr'), 'tr');
   assert.equal(detectInitialLocale(storage, '?lang=en-US'), 'en');
@@ -33,16 +37,24 @@ test('detectInitialLocale: URL wins over storage, storage over the Turkish defau
   assert.equal(detectInitialLocale(storage, '?foo=1'), 'en');
   assert.equal(detectInitialLocale(null, ''), 'tr');
   assert.equal(detectInitialLocale({getItem: () => { throw new Error('blocked'); }}, ''), 'tr');
-  assert.equal(detectInitialLocale({getItem: () => 'de'}, ''), 'tr');
+  assert.equal(detectInitialLocale({getItem: () => 'de'}, ''), 'de');
+  // Browser language is the third resolver: supported tags win, others fall
+  // through to the default; stored and URL choices still outrank it.
+  assert.equal(detectInitialLocale(null, '', 'de-DE'), 'de');
+  assert.equal(detectInitialLocale(null, '', 'en-GB'), 'en');
+  assert.equal(detectInitialLocale(null, '', 'fr-FR'), 'tr');
+  assert.equal(detectInitialLocale(null, '', ''), 'tr');
+  assert.equal(detectInitialLocale(storage, '', 'de-DE'), 'en');
+  assert.equal(detectInitialLocale(storage, '?lang=de', 'en-US'), 'de');
 });
 
-test('dictionaries stay in parity: every key exists in both languages', () => {
+test('dictionaries stay in parity: every key exists in every language', () => {
   const base = (key) => key.replace(/\.(one|other)$/, '');
   const trBases = new Set(Object.keys(MESSAGES.tr).map(base));
-  const enBases = new Set(Object.keys(MESSAGES.en).map(base));
-  assert.deepEqual([...enBases].sort(), [...trBases].sort());
-  for (const b of trBases) {
-    for (const [name, dict] of [['tr', MESSAGES.tr], ['en', MESSAGES.en]]) {
+  for (const [name, dict] of Object.entries(MESSAGES)) {
+    const bases = new Set(Object.keys(dict).map(base));
+    assert.deepEqual([...bases].sort(), [...trBases].sort(), `${name} dictionary key set differs from Turkish`);
+    for (const b of trBases) {
       const hasBase = b in dict;
       const hasPair = `${b}.one` in dict && `${b}.other` in dict;
       assert.ok(hasBase || hasPair, `${name} dictionary lacks a usable form for ${b}`);
@@ -55,6 +67,8 @@ test('t interpolates parameters and falls back to Turkish, then to the key', () 
   assert.equal(t('status.spotRunning', {step: 'apt'}), 'apt çalıştırılıyor...');
   setLocale('en');
   assert.equal(t('status.spotRunning', {step: 'apt'}), 'Running apt...');
+  setLocale('de');
+  assert.equal(t('status.spotRunning', {step: 'apt'}), 'apt wird ausgeführt...');
   assert.equal(t('no.such.key'), 'no.such.key');
   setLocale('tr');
 });
@@ -64,6 +78,9 @@ test('plural picks .one/.other in English and the invariant form in Turkish', ()
   assert.equal(plural('common.files', 1), '1 file');
   assert.equal(plural('common.files', 5), '5 files');
   assert.equal(plural('common.dirs', 1), '1 directory');
+  setLocale('de');
+  assert.equal(plural('common.files', 1), '1 Datei');
+  assert.equal(plural('common.files', 5), '5 Dateien');
   setLocale('tr');
   assert.equal(plural('common.files', 1), '1 dosya');
   assert.equal(plural('common.files', 5), '5 dosya');
@@ -85,6 +102,13 @@ test('plan signals translate token by token (backend vocabulary unchanged)', () 
     'downloads · user upload · age 0d · accessed 0d');
   assert.equal(translateSignalText('bilinmeyen · yaş 1g'), 'bilinmeyen · age 1d');
   assert.equal(translateSignalText(''), '');
+  setLocale('de');
+  assert.equal(translateSignalText(golden),
+    'Cache · Alter 10 T. · Zugriff vor 3 T. · Paketspur · möglicherweise erneut herunterladbar');
+  assert.equal(translateSignalText('ev · yaş 0g · erişim 0g · 3 kopya · aynı klasör'),
+    'Home · Alter 0 T. · Zugriff vor 0 T. · 3 Kopien · gleicher Ordner');
+  assert.equal(translateSignalText('bilinmeyen · yaş 1g'), 'bilinmeyen · Alter 1 T.');
+  assert.equal(translateSignalText(''), '');
   setLocale('tr');
 });
 
@@ -105,6 +129,12 @@ test('plan recommendations translate by exact phrase', () => {
   assert.equal(translateRecommendation('incele — öneri belirsiz'),
     'inspect — no clear recommendation');
   assert.equal(translateRecommendation('bilinmeyen öneri'), 'bilinmeyen öneri');
+  setLocale('de');
+  assert.equal(translateRecommendation('sistem yolu — temizleme önerilmez'),
+    'Systempfad — Bereinigung nicht empfohlen');
+  assert.equal(translateRecommendation('proje dosyası — yedeklemeden silme'),
+    'Projektdatei — nicht ohne Backup löschen');
+  assert.equal(translateRecommendation('bilinmeyen öneri'), 'bilinmeyen öneri');
   setLocale('tr');
   assert.equal(translateRecommendation('incele — öneri belirsiz'), 'incele — öneri belirsiz');
 });
@@ -116,18 +146,30 @@ test('backend label tables cover every Go step/category/shortcut/task ID', () =>
   for (const id of ids) {
     assert.ok(id in BACKEND_LABEL_TABLES.stepsEn || id in BACKEND_LABEL_TABLES.categoriesEn,
       `missing English label for backend ID ${id}`);
+    assert.ok(id in BACKEND_LABEL_TABLES.stepsDe || id in BACKEND_LABEL_TABLES.categoriesDe,
+      `missing German label for backend ID ${id}`);
   }
   const browseGo = repoFile('../../app_inventory_browse.go');
   const shortcutIds = [...browseGo.matchAll(/\{"([\w-]+)", "[^"]+", \[\]string/g)].map((m) => m[1]);
   assert.ok(shortcutIds.length >= 8, `expected shortcut IDs, got ${shortcutIds.length}`);
   for (const id of shortcutIds) {
     assert.ok(id in BACKEND_LABEL_TABLES.shortcutsEn, `missing English shortcut label for ${id}`);
+    assert.ok(id in BACKEND_LABEL_TABLES.shortcutsDe, `missing German shortcut label for ${id}`);
   }
   const profilGo = repoFile('../../app_profil.go');
   const taskIds = [...profilGo.matchAll(/\{"([\w-]+)", "[^"]+"\}/g)].map((m) => m[1]);
   assert.ok(taskIds.length >= 3, `expected scheduled task IDs, got ${taskIds.length}`);
   for (const id of taskIds) {
     assert.ok(id in BACKEND_LABEL_TABLES.scheduledTasksEn, `missing English task label for ${id}`);
+    assert.ok(id in BACKEND_LABEL_TABLES.scheduledTasksDe, `missing German task label for ${id}`);
+  }
+  // German tables must carry exactly the English keys (no dropped entries).
+  for (const [enName, deName] of [['stepsEn', 'stepsDe'], ['categoriesEn', 'categoriesDe'],
+    ['shortcutsEn', 'shortcutsDe'], ['scheduledTasksEn', 'scheduledTasksDe'],
+    ['spotLabelsEn', 'spotLabelsDe'], ['spotHintsEn', 'spotHintsDe'],
+    ['recommendationsEn', 'recommendationsDe'], ['signalTokensEn', 'signalTokensDe']]) {
+    assert.deepEqual(Object.keys(BACKEND_LABEL_TABLES[deName]).sort(),
+      Object.keys(BACKEND_LABEL_TABLES[enName]).sort(), `${deName} key set differs from ${enName}`);
   }
 });
 
@@ -141,6 +183,8 @@ test('scan spot labels/hints cover the shell KESIF_SPOTS list', () => {
     const [, label, hint] = entry.split('|');
     assert.ok(label in BACKEND_LABEL_TABLES.spotLabelsEn, `missing English spot label: ${label}`);
     assert.ok(hint in BACKEND_LABEL_TABLES.spotHintsEn, `missing English spot hint: ${hint}`);
+    assert.ok(label in BACKEND_LABEL_TABLES.spotLabelsDe, `missing German spot label: ${label}`);
+    assert.ok(hint in BACKEND_LABEL_TABLES.spotHintsDe, `missing German spot hint: ${hint}`);
   }
   // The extra-directory spot is generated separately in the script.
   assert.ok(shell.includes('Listede olmayan büyük dizin'));
@@ -160,6 +204,13 @@ test('localized label helpers fall back to the backend label', () => {
   assert.equal(inventoryLabel('korumali'), 'protected');
   assert.equal(inventoryLabel('eski-30g'), 'old-30d');
   assert.equal(inventoryLabel('cache'), 'cache');
+  setLocale('de');
+  assert.equal(stepLabel('apt', 'APT paket önbelleği'), 'APT-Paket-Cache');
+  assert.equal(categoryLabel('diger', 'Diğer'), 'Sonstige');
+  assert.equal(spotHint('elle boşalt'), 'Manuell leeren');
+  assert.equal(inventoryLabel('korumali'), 'geschützt');
+  assert.equal(inventoryLabel('eski-30g'), 'alt-30T');
+  assert.equal(inventoryLabel('cop'), 'Papierkorb');
   setLocale('tr');
   assert.equal(stepLabel('apt', 'APT paket önbelleği'), 'APT paket önbelleği');
   assert.equal(inventoryLabel('eski-30g'), 'eski-30g');
@@ -171,6 +222,10 @@ test('known backend messages translate by prefix, detail survives', () => {
   assert.equal(translateKnownMessage('Uygulanacak plan yok. Önce plan oluşturun.'),
     'No plan to apply. Create a plan first.');
   assert.equal(translateKnownMessage('bilinmeyen hata'), 'bilinmeyen hata');
+  setLocale('de');
+  assert.equal(translateKnownMessage('işlem iptal edildi'), 'Vorgang abgebrochen');
+  assert.equal(translateKnownMessage('Uygulanacak plan yok. Önce plan oluşturun.'),
+    'Kein Plan zum Anwenden. Erstellen Sie zuerst einen Plan.');
   setLocale('tr');
   assert.equal(translateKnownMessage('işlem iptal edildi'), 'işlem iptal edildi');
 });
