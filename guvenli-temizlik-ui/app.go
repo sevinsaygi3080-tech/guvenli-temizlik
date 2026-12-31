@@ -243,6 +243,11 @@ func (a *App) GetAvailableSteps() []StepInfo {
 		{ID: "docker", Label: "Docker kullanılmayan imajlar ve build cache", Semantics: SemanticsCommandRemove},
 		{ID: "pip", Label: "pip ve uv paket önbellekleri", Semantics: SemanticsRedownloadable},
 		{ID: "pycache", Label: "Python __pycache__ dizinleri", Semantics: SemanticsRedownloadable},
+		{ID: "cache", Label: "Yeniden oluşan kullanıcı önbellekleri", Semantics: SemanticsRedownloadable},
+		{ID: "crash", Label: "Çökme raporları", Semantics: SemanticsRealDelete},
+		{ID: "coredump", Label: "Çekirdek dökümleri", Semantics: SemanticsRealDelete},
+		{ID: "oldlogs", Label: "Eski (rotasyonlu) günlük dosyaları", Semantics: SemanticsRealDelete},
+		{ID: "aptlists", Label: "APT paket listeleri", Semantics: SemanticsRedownloadable},
 		{ID: "dup", Label: "Birebir aynı dosyalar", Semantics: SemanticsUserFile},
 		{ID: "big", Label: "Büyük dosyalar", Semantics: SemanticsUserFile},
 	}

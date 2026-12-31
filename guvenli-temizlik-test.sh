@@ -27,7 +27,7 @@ set -Eeuo pipefail
 #  - Çıktılardan biri boşsa ya da beklenen bölüm başlıkları eksikse (betik hiç
 #    çalışmamış olabilir)
 #  - Senaryo 1 ve 3 çıktıları farklıysa (idempotentlik bozulmuş)
-#  - Senaryo 1 ve 2'de adım 8/9 çıktıları farklıysa (timeout yönetimi bozulmuş)
+#  - Senaryo 1 ve 2'de adım 13/14 çıktıları farklıysa (timeout yönetimi bozulmuş)
 
 # Sınanan betiğin yolu: sed ile değiştirilmemiş asıl kopya, sinyal testinde
 # (tarama stub'ı kullanılmadan) doğrudan çalıştırılır.
@@ -141,7 +141,7 @@ echo "Senaryo 1: --dry-run + stub" >&2
 
 # Senaryo 2: Gerçek mod + stub (exit 124), stdin kapatılmış
 # Gerçek modda, stdin kapalı olduğunda confirm başarısız olur (okuma hatası),
-# adımlar atlanır ("Atladı."). Ancak adımlar 8-9, stub nedeniyle timeout
+# adımlar atlanır ("Atladı."). Ancak adımlar 13-14, stub nedeniyle timeout
 # mesajlarını üretir ve confirm çağrılmaz (grup yok).
 echo "Senaryo 2: Gerçek mod + stub, stdin=null (PTY)" >&2
 run_real "$OUT2" "" "$TEST_HOME/guvenli-temizlik.sh" || true
@@ -199,12 +199,12 @@ for out in "$OUT1" "$OUT2" "$OUT3"; do
 done
 
 require_sections "$OUT1" "1. APT ÖNBELLEĞİ" "5. DOCKER" \
-    "8. BİREBİR AYNI DOSYALAR" "9. BÜYÜK DOSYALAR" "KURU ÇALIŞTIRMA ÖZETİ" \
+    "13. BİREBİR AYNI DOSYALAR" "14. BÜYÜK DOSYALAR" "KURU ÇALIŞTIRMA ÖZETİ" \
     || exit 1
-require_sections "$OUT3" "1. APT ÖNBELLEĞİ" "8. BİREBİR AYNI DOSYALAR" \
+require_sections "$OUT3" "1. APT ÖNBELLEĞİ" "13. BİREBİR AYNI DOSYALAR" \
     "KURU ÇALIŞTIRMA ÖZETİ" \
     || exit 1
-require_sections "$OUT2" "1. APT ÖNBELLEĞİ" "9. BÜYÜK DOSYALAR" "TEMİZLİK SONRASI" \
+require_sections "$OUT2" "1. APT ÖNBELLEĞİ" "14. BÜYÜK DOSYALAR" "TEMİZLİK SONRASI" \
     || exit 1
 # Kontrol: 0 B ölçülen adımlar onay sormadan atlanmalı. TEST_HOME'da pip/uv
 # önbelleği ve __pycache__ yok; bu iki ölçüm deterministik olarak 0 döner.
@@ -222,28 +222,28 @@ if ! diff -u "$OUT1" "$OUT3" >/dev/null 2>&1; then
 fi
 echo "PASS: Senaryo 1 ve 3 idempotent (birebir aynı)" >&2
 
-# Kontrol 2: Senaryo 1 ve 2'de adımlar 8-9 aynı olmalı (timeout yönetimi)
-# 8. ve 9. adımları çıkar: "8. BİREBİR AYNI DOSYALAR" başlığından
+# Kontrol 2: Senaryo 1 ve 2'de adımlar 13-14 aynı olmalı (timeout yönetimi)
+# 13. ve 14. adımları çıkar: "13. BİREBİR AYNI DOSYALAR" başlığından
 # bir sonraki section başlığına (KURU ÇALIŞTIRMA ÖZETİ veya TEMİZLİK SONRASI) kadar
 extract_8_9() {
     local file=$1
     awk '
-        /^8\. BİREBİR AYNI DOSYALAR$/ { in_section=1 }
+        /^13\. BİREBİR AYNI DOSYALAR$/ { in_section=1 }
         in_section && (/^KURU ÇALIŞTIRMA ÖZETİ$/ || /^TEMİZLİK SONRASI$/) { exit }
         in_section { print }
     ' "$file"
 }
 
-STEP8_9_1=$(extract_8_9 "$OUT1") || { echo "FAIL: 8/9 çıkarım hatası (senaryo 1)" >&2; exit 1; }
-STEP8_9_2=$(extract_8_9 "$OUT2") || { echo "FAIL: 8/9 çıkarım hatası (senaryo 2)" >&2; exit 1; }
+STEP8_9_1=$(extract_8_9 "$OUT1") || { echo "FAIL: 13/14 çıkarım hatası (senaryo 1)" >&2; exit 1; }
+STEP8_9_2=$(extract_8_9 "$OUT2") || { echo "FAIL: 13/14 çıkarım hatası (senaryo 2)" >&2; exit 1; }
 
 if diff -u <(printf '%s' "$STEP8_9_1") <(printf '%s' "$STEP8_9_2") >/dev/null 2>&1; then
-    echo "PASS: Senaryo 1 ve 2'de adımlar 8-9 aynı (timeout yönetimi eşleşiyor)" >&2
+    echo "PASS: Senaryo 1 ve 2'de adımlar 13-14 aynı (timeout yönetimi eşleşiyor)" >&2
 else
-    echo "FAIL: Senaryo 1 ve 2'de adımlar 8-9 farklı" >&2
-    echo "--- Senaryo 1, adımlar 8-9 ---" >&2
+    echo "FAIL: Senaryo 1 ve 2'de adımlar 13-14 farklı" >&2
+    echo "--- Senaryo 1, adımlar 13-14 ---" >&2
     printf '%s\n' "$STEP8_9_1" >&2
-    echo "--- Senaryo 2, adımlar 8-9 ---" >&2
+    echo "--- Senaryo 2, adımlar 13-14 ---" >&2
     printf '%s\n' "$STEP8_9_2" >&2
     exit 1
 fi
@@ -404,7 +404,7 @@ run_real "$SEL_REAL" "" "$TEST_HOME/guvenli-temizlik.sh" --sadece pycache || tru
 require_text "$SEL_OUT" "1. APT ÖNBELLEĞİ" || exit 1
 require_text "$SEL_OUT" "seçilmedi" || exit 1
 for heading in "2. ESKİ SİSTEM GÜNLÜKLERİ" "5. DOCKER" \
-    "6. PYTHON PAKET ÖNBELLEKLERİ" "8. BİREBİR AYNI DOSYALAR" "9. BÜYÜK DOSYALAR"; do
+    "6. PYTHON PAKET ÖNBELLEKLERİ" "13. BİREBİR AYNI DOSYALAR" "14. BÜYÜK DOSYALAR"; do
     if grep -Fxq "$heading" "$SEL_OUT"; then
         echo "FAIL: --sadece apt iken seçilmeyen adım çalıştı: $heading" >&2
         exit 1
@@ -894,7 +894,7 @@ echo "PASS: yapılandırma şeması senkronu (config-schema.tsv)" >&2
 # Kontrol: silme semantiği matrisi README ve man'de aynı adımları listeler
 # (Go StepInfo Semantics alanıyla aynı kaynak varsayımı testlerde kilitlidir).
 sed -n '/### Silme semantiği matrisi/,/^## /p' "$SRC_DIR/README.md" > "$TEST_HOME/semantics-readme.txt"
-for step_id in apt journal tmpfiles npm docker pip pycache dup big; do
+for step_id in apt journal tmpfiles npm docker pip pycache cache crash coredump oldlogs aptlists dup big; do
     if ! grep -Fq "\`$step_id\`" "$TEST_HOME/semantics-readme.txt"; then
         echo "FAIL: adım README semantik matrisinde yok: $step_id" >&2
         exit 1
@@ -912,8 +912,8 @@ require_text "$MAN_PAGE" "geçici karantina" || exit 1
 sed -n '/^SEMANTICS_TABLE=(/,/^)/p' "$SRC_DIR/guvenli-temizlik.sh" > "$TEST_HOME/semantics-bash.txt"
 sem_expected() {
     case "$1" in
-        apt|npm|pip|pycache) echo "yeniden-indirilebilir" ;;
-        journal|tmpfiles) echo "gerçek-silme" ;;
+        apt|npm|pip|pycache|cache|aptlists) echo "yeniden-indirilebilir" ;;
+        journal|tmpfiles|crash|coredump|oldlogs) echo "gerçek-silme" ;;
         docker) echo "komut-kaldırma" ;;
         dup|big) echo "kullanıcı-dosya" ;;
         *) echo "" ;;
@@ -926,7 +926,7 @@ sem_go_key() {
         sed -E 's/.*"([^"]+)"/\1/')
     printf '%s' "$val"
 }
-for step_id in apt journal tmpfiles npm docker pip pycache dup big; do
+for step_id in apt journal tmpfiles npm docker pip pycache cache crash coredump oldlogs aptlists dup big; do
     want=$(sem_expected "$step_id")
     if ! grep -Fq "\"$step_id:$want\"" "$TEST_HOME/semantics-bash.txt"; then
         echo "FAIL: bash SEMANTICS_TABLE sapıyor: $step_id -> $want" >&2
@@ -1427,22 +1427,23 @@ if grep -qE 'dep\.bin|sanal\.bin' "$NM_OUT"; then
 fi
 echo "PASS: node_modules HOME altında tarama çalışıyor, alt node_modules dışlanıyor" >&2
 
-# Kontrol: LOG_MAX_BYTES ortamdan ayarlanabilmeli (2048 bayt eşiği).
+# Kontrol: LOG_MAX_BYTES ortamdan ayarlanabilmeli (8192 bayt eşiği; adım
+# sayısı arttıkça koşu günlüğü sabit satırlarla büyür, tavan ona göre seçilir).
 : > "$LOG_PATH"
-printf 'ESKI-LOG-%s\n' "$(head -c 2100 /dev/zero | tr '\0' 'x')" >> "$LOG_PATH"
-if (( $(wc -c <"$LOG_PATH") < 2048 )); then
+printf 'ESKI-LOG-%s\n' "$(head -c 8300 /dev/zero | tr '\0' 'x')" >> "$LOG_PATH"
+if (( $(wc -c <"$LOG_PATH") < 8192 )); then
     echo "FAIL: döndürme testi için günlük yeterince büyütülemedi" >&2
     exit 1
 fi
 run_real "$TEST_HOME/log-param.out" "" \
-    env LOG_MAX_BYTES=2048 "$TEST_HOME/guvenli-temizlik.sh" --sadece pip || true
+    env LOG_MAX_BYTES=8192 "$TEST_HOME/guvenli-temizlik.sh" --sadece pip || true
 if [[ ! -f $LOG_ROT ]]; then
-    echo "FAIL: LOG_MAX_BYTES=2048 iken günlük döndürülmedi" >&2
+    echo "FAIL: LOG_MAX_BYTES=8192 iken günlük döndürülmedi" >&2
     exit 1
 fi
 require_text "$LOG_ROT" "ESKI-LOG-" || exit 1
-if (( $(wc -c <"$LOG_PATH") >= 2048 )); then
-    echo "FAIL: yeni günlük hâlâ 2048 bayt eşiğinin üstünde" >&2
+if (( $(wc -c <"$LOG_PATH") >= 8192 )); then
+    echo "FAIL: yeni günlük hâlâ 8192 bayt eşiğinin üstünde" >&2
     exit 1
 fi
 echo "PASS: LOG_MAX_BYTES ortamdan ayarlanıyor" >&2
@@ -1574,7 +1575,7 @@ KESIF_STATE="$TEST_HOME/kesif-state"
 KESIF_JSON="$TEST_HOME/kesif-report.json"
 KESIF_OUT="$TEST_HOME/kesif.out"
 KESIF_BIN="$TEST_HOME/kesif-bin"
-mkdir -p "$KESIF_HOME/.cache/kesif" "$KESIF_HOME/.npm/_cacache" \
+mkdir -p "$KESIF_HOME/.cache/kesif" "$KESIF_HOME/.cache/thumbnails" "$KESIF_HOME/.npm/_cacache" \
     "$KESIF_HOME/.local/share/Trash/files" "$KESIF_HOME/buyuk-klasor" \
     "$KESIF_HOME/kucuk-klasor" "$KESIF_STATE" "$KESIF_BIN"
 printf 'onbellek-dokunma' > "$KESIF_HOME/.cache/kesif/cache.bin"
@@ -1630,7 +1631,7 @@ case $path in
     */lib/flatpak) size=900000000 ;;
     */apt/lists) size=128000000 ;;
     */apt/archives) size=12345678 ;;
-    */.cache)
+    */.cache|*/.cache/*)
         # İzin hatasına rağmen kısmi toplam yazılıyor: durum "partial" olmalı,
         # kısmi boyut tam "ok" gibi sunulmamalı (toplama girer ama işaretli).
         echo "du: cannot read directory '$path/alt': Permission denied" >&2
@@ -1752,9 +1753,9 @@ assert sizes == sorted(sizes, reverse=True), sizes
 assert report["total_bytes"] == sum(
     spot["bytes"] for spot in spots if spot["status"] in ("ok", "partial")
 )
-cache = [spot for spot in spots if spot["path"] == home + "/.cache"]
-assert cache, "geçici ev dizininin .cache satırı raporda yok"
-# Stub 4 MB diyor: satır $HOME/.cache'i ölçmeli, ev dizinini ya da başka bir
+cache = [spot for spot in spots if spot["path"] == home + "/.cache/thumbnails"]
+assert cache, "geçici ev dizininin .cache/thumbnails satırı raporda yok"
+# Stub kısmi toplam yazıyor: satır $HOME/.cache/thumbnails'i ölçmeli, ev dizinini ya da başka bir
 # yolu değil (yanlış genişleme 1000 bayta düşer ve burada yakalanır).
 assert cache[0]["bytes"] == 600000000, cache[0]
 assert cache[0]["status"] == "partial", cache[0]
@@ -1766,7 +1767,7 @@ assert all(spot["label"] == "Listede olmayan büyük dizin" for spot in extra), 
 # Eşik altı dizin, sabit noktanın atası ve sabit noktanın kendisi yinelenmemeli.
 assert not [spot for spot in spots if spot["path"] == home + "/kucuk-klasor"]
 assert not [spot for spot in spots if spot["path"] == "/var/lib/apt"]
-assert sum(1 for spot in spots if spot["path"] == home + "/.cache") == 1, "sabit nokta iki kez sayıldı"
+assert sum(1 for spot in spots if spot["path"] == home + "/.cache/thumbnails") == 1, "sabit nokta iki kez sayıldı"
 # İzin hatası status=denied, yetki dışı ölçüm hatası status=error olmalı; ikisi
 # de boyut toplamına girmemeli ve arayüz bu satırlarda "ölçülemedi" yazar.
 npm = [spot for spot in spots if spot["path"] == home + "/.npm"]
@@ -1793,13 +1794,13 @@ assert journal, "günlük satırı ölçüm kaynağını göstermiyor"
 assert journal[0]["status"] == "ok", journal[0]
 assert journal[0]["bytes"] == 7000000, journal[0]
 # Eski günlük satırı du ile ölçülür ama journald dizinini dışlar; dışlama
-# kaybolursa stub 999999999 döner. Silme adımı yok: sistem günlükleri elle ve
-# yükseltilmiş yetkiyle silinir, tek tıkla temizlenmemeli.
+# kaybolursa stub 999999999 döner. Adım oldlogs: yalnızca rotasyonlu eski
+# günlükler silinir, güncel günlükler ve journald kalır.
 logs = [spot for spot in spots if spot["path"] == "/var/log"]
 assert len(logs) == 1, logs
 assert logs[0]["status"] == "ok", logs[0]
 assert logs[0]["bytes"] == 4000000, logs[0]
-assert logs[0]["step"] == "", logs[0]
+assert logs[0]["step"] == "oldlogs", logs[0]
 PY
 echo "PASS: --kesif --json geçerli ve alanları doğru JSON üretiyor" >&2
 
@@ -2022,7 +2023,7 @@ fi
 python3 - "$KESIF_SP_JSON" "$KESIF_SP_HOME" <<'PY'
 import json, sys
 report = json.load(open(sys.argv[1], encoding="utf-8"))
-cache = [s for s in report["spots"] if s["path"] == sys.argv[2] + "/.cache"]
+cache = [s for s in report["spots"] if s["path"] == sys.argv[2] + "/.cache/thumbnails"]
 assert len(cache) == 1, [s["path"] for s in report["spots"] if "kesif home" in s["path"]]
 assert cache[0]["status"] == "partial", cache[0]
 PY
@@ -2095,9 +2096,9 @@ echo "PASS: geçersiz KESIF_* ayarları anlaşılır hatayla reddediliyor" >&2
 if ! python3 - "$SRC" <<'PY'
 import os, re, sys
 script = open(sys.argv[1], encoding="utf-8").read()
-step_block = re.search(r"STEP_TABLE=\((.*?)\)", script, re.S).group(1)
+step_block = re.search(r"STEP_TABLE=\((.*?)\n\)", script, re.S).group(1)
 step_ids = set(re.findall(r'"([a-z]+):', step_block))
-spot_block = re.search(r"KESIF_SPOTS=\((.*?)\)", script, re.S).group(1)
+spot_block = re.search(r"KESIF_SPOTS=\((.*?)\n\)", script, re.S).group(1)
 for row in re.findall(r'"([^"]*)"', spot_block):
     fields = row.split("|")
     assert len(fields) == 5, row
@@ -2113,6 +2114,28 @@ then
     exit 1
 fi
 echo "PASS: kesif adım kimlikleri ve planSteps betikle tutarlı" >&2
+
+# Yeni regenerable adımlar kuru çalışmada görünmeli: cache fikstürü (yalnızca
+# yeniden oluşan önbellekler) ölçülür, sistem adımları (crash/coredump/oldlogs/
+# aptlists) bölüm başlıklarıyla listelenir. Ayrı ev fikstürü kullanılır ki
+# sonraki taramalar kirlenmesin.
+YENI_HOME=$(mktemp -d)
+mkdir -p "$YENI_HOME/.cache/thumbnails" "$YENI_HOME/.cache/fontconfig" \
+    "$YENI_HOME/.cache/mesa_shader_cache" "$YENI_HOME/.cache/go-build"
+head -c 4096 /dev/zero | tr '\0' 'x' > "$YENI_HOME/.cache/thumbnails/fikstur.bin"
+printf 'shader-fiksturu\n' > "$YENI_HOME/.cache/mesa_shader_cache/fikstur.bin"
+YENI_ADIM_OUT="$TEST_HOME/yeni-adim.out"
+env HOME="$YENI_HOME" XDG_STATE_HOME="$TEST_STATE" XDG_CACHE_HOME="$YENI_HOME/.cache" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece cache,crash,coredump,oldlogs,aptlists \
+    >"$YENI_ADIM_OUT" 2>&1 || true
+require_text "$YENI_ADIM_OUT" "8. YENİDEN OLUŞAN KULLANICI ÖNBELLEKLERİ" || exit 1
+require_text "$YENI_ADIM_OUT" "9. ÇÖKME RAPORLARI" || exit 1
+require_text "$YENI_ADIM_OUT" "10. ÇEKİRDEK DÖKÜMLERİ" || exit 1
+require_text "$YENI_ADIM_OUT" "11. ESKİ (ROTASYONLU) GÜNLÜKLER" || exit 1
+require_text "$YENI_ADIM_OUT" "12. APT PAKET LİSTELERİ" || exit 1
+require_text "$YENI_ADIM_OUT" "Kuru çalıştırma: Yeniden oluşan kullanıcı önbellekleri temizlenirdi" || exit 1
+rm -rf "$YENI_HOME"
+echo "PASS: yeni regenerable adımlar kuru çalışmada görünüyor" >&2
 
 # Diğer modlarla birleşim reddedilmeli; hata stderr'e, stdout boş kalmalı.
 KESIF_CONFLICT_OUT="$TEST_HOME/kesif-conflict.out"
@@ -4012,8 +4035,8 @@ echo "PASS: zamanlanmış birimler kaynak sınırlarıyla kurulu" >&2
 # --- --kesif-zamanla: anlık görüntü + büyüme uyarısı + bildirim --------------
 KESIF_ZMN_BIN="$TEST_HOME/kesif-zmn-bin"
 KESIF_NOTIFY_LOG="$TEST_HOME/kesif-notify.log"
-mkdir -p "$KESIF_ZMN_BIN" "$TEST_HOME/.cache"
-head -c 50 /dev/zero | tr '\0' 'x' > "$TEST_HOME/.cache/fill"
+mkdir -p "$KESIF_ZMN_BIN" "$TEST_HOME/.cache/thumbnails"
+head -c 50 /dev/zero | tr '\0' 'x' > "$TEST_HOME/.cache/thumbnails/fill"
 cat > "$KESIF_ZMN_BIN/notify-send" <<'STUBEOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$KESIF_NOTIFY_LOG"
@@ -4021,17 +4044,17 @@ STUBEOF
 chmod +x "$KESIF_ZMN_BIN/notify-send"
 KESIF_STATE="$TEST_HOME/.local/state/guvenli-temizlik"
 mkdir -p "$KESIF_STATE"
-printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t1\tok\n' "$TEST_HOME/.cache" > "$KESIF_STATE/kesif-son.tsv"
+printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t1\tok\n' "$TEST_HOME/.cache/thumbnails" > "$KESIF_STATE/kesif-son.tsv"
 KESIF_ZMN_OUT="$TEST_HOME/kesif-zmn.out"
 KESIF_NOTIFY_LOG="$KESIF_NOTIFY_LOG" PATH="$KESIF_ZMN_BIN:$PATH" KESIF_ALERT_BYTES=1 KESIF_ALERT_PCT=1 \
     "$TEST_HOME/guvenli-temizlik.sh" --kesif-zamanla >"$KESIF_ZMN_OUT" 2>&1 || {
     echo "FAIL: --kesif-zamanla başarısız oldu" >&2; exit 1; }
 require_text "$KESIF_ZMN_OUT" "BÜYÜME UYARISI" || exit 1
-require_text "$KESIF_ZMN_OUT" "$TEST_HOME/.cache" || exit 1
+require_text "$KESIF_ZMN_OUT" "$TEST_HOME/.cache/thumbnails" || exit 1
 [[ -f $KESIF_NOTIFY_LOG ]] && grep -Fq ".cache" "$KESIF_NOTIFY_LOG" || {
     echo "FAIL: büyüme bildirimi gönderilmedi" >&2; exit 1; }
 KESIF_TAB=$'\t'
-grep -Eq "^$TEST_HOME/.cache${KESIF_TAB}[0-9]+${KESIF_TAB}ok$" "$KESIF_STATE/kesif-son.tsv" || {
+grep -Eq "^$TEST_HOME/.cache/thumbnails${KESIF_TAB}[0-9]+${KESIF_TAB}ok$" "$KESIF_STATE/kesif-son.tsv" || {
     echo "FAIL: keşif görüntüsü güncellenmedi" >&2; exit 1; }
 # İkinci koşu: taban güncel, uyarı yok.
 KESIF_NOTIFY_LOG="$KESIF_NOTIFY_LOG" PATH="$KESIF_ZMN_BIN:$PATH" KESIF_ALERT_BYTES=1 KESIF_ALERT_PCT=1 \
@@ -4050,12 +4073,12 @@ echo "PASS: --kesif-zamanla görüntü + büyüme uyarısı + bildirim" >&2
 KESIF_TASI_STATE="$TEST_HOME/.local/state-kesif-tasi/guvenli-temizlik"
 mkdir -p "$KESIF_TASI_STATE"
 KESIF_TASI_SNAP="$KESIF_TASI_STATE/kesif-son.tsv"
-printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t4000000\tok\n' "$TEST_HOME/.cache" > "$KESIF_TASI_SNAP"
-# Koşu 2: .cache ölçülemez (du stub'ı hatayla düşer) ama .npm ölçülür;
-# görüntüde .cache satırı son bilinen değerle 'eski' olarak kalmalı.
+printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t4000000\tok\n' "$TEST_HOME/.cache/thumbnails" > "$KESIF_TASI_SNAP"
+# Koşu 2: thumbnails ölçülemez (du stub'ı hatayla düşer) ama .npm ölçülür;
+# görüntüde thumbnails satırı son bilinen değerle 'eski' olarak kalmalı.
 KESIF_TASI_BIN="$TEST_HOME/kesif-tasi-bin"
 mkdir -p "$KESIF_TASI_BIN"
-sed 's|case $path in|case $path in\n    "$HOME/.cache") echo "du: cannot read directory: Permission denied" >\&2; exit 1 ;;|' \
+sed 's|case $path in|case $path in\n    "$HOME/.cache/thumbnails") echo "du: cannot read directory: Permission denied" >\&2; exit 1 ;;|' \
     "$KESIF_BIN/du" > "$KESIF_TASI_BIN/du"
 chmod +x "$KESIF_TASI_BIN/du"
 KESIF_NOTIFY_LOG="$KESIF_NOTIFY_LOG" PATH="$KESIF_TASI_BIN:$KESIF_ZMN_BIN:$PATH" KESIF_ALERT_BYTES=1 KESIF_ALERT_PCT=1 \
@@ -4063,17 +4086,17 @@ KESIF_NOTIFY_LOG="$KESIF_NOTIFY_LOG" PATH="$KESIF_TASI_BIN:$KESIF_ZMN_BIN:$PATH"
     "$TEST_HOME/guvenli-temizlik.sh" --kesif-zamanla >"$TEST_HOME/kesif-tasi.out" 2>&1 || {
     echo "FAIL: --kesif-zamanla (ölçülemeyen koşu) başarısız oldu" >&2; exit 1; }
 require_text "$TEST_HOME/kesif-tasi.out" "son bilinen değeri korundu (eski)" || exit 1
-grep -Eq "^$TEST_HOME/.cache${KESIF_TAB}4000000${KESIF_TAB}eski$" "$KESIF_TASI_SNAP" || {
+grep -Eq "^$TEST_HOME/.cache/thumbnails${KESIF_TAB}4000000${KESIF_TAB}eski$" "$KESIF_TASI_SNAP" || {
     echo "FAIL: ölçülemeyen konumun son bilinen değeri korunmadı" >&2; exit 1; }
-# Koşu 3: .cache 600 MB'a sıçradı (korunan taban 4 MB, eşikler 1 bayt/%1):
+# Koşu 3: thumbnails 600 MB'a sıçradı (korunan taban 4 MB, eşikler 1 bayt/%1):
 # kıyas korunan tabana karşı yapılmalı, uyarı yine basılmalı.
 KESIF_NOTIFY_LOG="$KESIF_NOTIFY_LOG" PATH="$KESIF_ZMN_BIN:$KESIF_BIN:$PATH" KESIF_ALERT_BYTES=1 KESIF_ALERT_PCT=1 \
     env XDG_STATE_HOME="$TEST_HOME/.local/state-kesif-tasi" \
     "$TEST_HOME/guvenli-temizlik.sh" --kesif-zamanla >"$TEST_HOME/kesif-tasi.out.3" 2>&1 || {
     echo "FAIL: --kesif-zamanla (geri dönüş koşusu) başarısız oldu" >&2; exit 1; }
 require_text "$TEST_HOME/kesif-tasi.out.3" "BÜYÜME UYARISI" || exit 1
-require_text "$TEST_HOME/kesif-tasi.out.3" "$TEST_HOME/.cache" || exit 1
-grep -Eq "^$TEST_HOME/.cache${KESIF_TAB}[0-9]+${KESIF_TAB}partial$" "$KESIF_TASI_SNAP" || {
+require_text "$TEST_HOME/kesif-tasi.out.3" "$TEST_HOME/.cache/thumbnails" || exit 1
+grep -Eq "^$TEST_HOME/.cache/thumbnails${KESIF_TAB}[0-9]+${KESIF_TAB}partial$" "$KESIF_TASI_SNAP" || {
     echo "FAIL: yeniden ölçülen konum normal satıra dönmedi" >&2; exit 1; }
 echo "PASS: --kesif-zamanla ölçülemeyen konumun son bilinen değerini korur ve kıyası sürdürür" >&2
 
@@ -4081,13 +4104,13 @@ echo "PASS: --kesif-zamanla ölçülemeyen konumun son bilinen değerini korur v
 KESIF_AYAR_CONF=$(mktemp -d)
 printf 'KESIF_ALERT_BYTES=1\nKESIF_ALERT_PCT=0\n' > "$KESIF_AYAR_CONF/guvenli-temizlik.conf"
 KESIF_AYAR_SNAP="$KESIF_STATE/kesif-son.tsv"
-printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t1\tok\n' "$TEST_HOME/.cache" > "$KESIF_AYAR_SNAP"
+printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t1\tok\n' "$TEST_HOME/.cache/thumbnails" > "$KESIF_AYAR_SNAP"
 KESIF_AYAR_OUT="$TEST_HOME/kesif-ayar.out"
 if ! env -u KESIF_ALERT_BYTES -u KESIF_ALERT_PCT XDG_CONFIG_HOME="$KESIF_AYAR_CONF" PATH="$KESIF_ZMN_BIN:$PATH" "$TEST_HOME/guvenli-temizlik.sh" --kesif-zamanla >"$KESIF_AYAR_OUT" 2>&1; then
     echo "FAIL: conf eşikli --kesif-zamanla başarısız oldu" >&2; exit 1
 fi
 require_text "$KESIF_AYAR_OUT" "BÜYÜME UYARISI" || exit 1
-printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t1\tok\n' "$TEST_HOME/.cache" > "$KESIF_AYAR_SNAP"
+printf '# guvenli-temizlik kesif-tsv v1\n#at\t1\n%s\t1\tok\n' "$TEST_HOME/.cache/thumbnails" > "$KESIF_AYAR_SNAP"
 if ! env KESIF_ALERT_BYTES=999999999999 KESIF_ALERT_PCT=100 XDG_CONFIG_HOME="$KESIF_AYAR_CONF" PATH="$KESIF_ZMN_BIN:$PATH" "$TEST_HOME/guvenli-temizlik.sh" --kesif-zamanla >"$KESIF_AYAR_OUT.2" 2>&1; then
     echo "FAIL: env eşikli --kesif-zamanla başarısız oldu" >&2; exit 1
 fi
