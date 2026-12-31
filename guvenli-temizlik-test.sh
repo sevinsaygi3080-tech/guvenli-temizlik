@@ -489,6 +489,41 @@ fi
 echo "PASS: temizlik adımı makbuzu (önce/sonra + günlük)" >&2
 rm -rf "$PYC_RC_HOME"
 
+# Kontrol: adım günlüğü (islem-gunlugu-adimlar.tsv) her gerçek koşumda STEP_TABLE
+# kimliğiyle terminal olay yazar; GUI adım kartları bunu okur. Dry-run yazmamalı.
+JG_HOME="$TEST_HOME/journal-home"
+JG_OUT="$TEST_HOME/journal.out"
+JG_FILE="$JG_HOME/.local/state/guvenli-temizlik/islem-gunlugu-adimlar.tsv"
+mkdir -p "$JG_HOME/proj/__pycache__" "$JG_HOME/.config" "$JG_HOME/.local/state"
+printf 'xxxxxx\n' > "$JG_HOME/proj/__pycache__/a.pyc"
+# Dry-run hiçbir kayıt yazmamalı.
+"$TEST_HOME/guvenli-temizlik.sh" --sadece pycache --dry-run </dev/null >"$JG_OUT" 2>&1 || true
+if [[ -e $JG_FILE ]]; then
+    echo "FAIL: dry-run adım günlüğüne kayıt yazdı" >&2
+    exit 1
+fi
+# Evet: basladi + bitti (kazanç ayrıntısıyla) adım kimliğiyle yazılmalı.
+run_real "$JG_OUT" "e" \
+    env HOME="$JG_HOME" XDG_CONFIG_HOME="$JG_HOME/.config" \
+    XDG_STATE_HOME="$JG_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece pycache || true
+if [[ ! -r $JG_FILE ]]; then
+    echo "FAIL: adım günlüğü oluşmadı (JG_FILE yok)" >&2
+    exit 1
+fi
+grep -Eq $'^basladi\tpycache\t[0-9]{4}-' "$JG_FILE" || { echo "FAIL: basladi kaydı yok" >&2; cat "$JG_FILE" >&2; exit 1; }
+grep -Eq $'^bitti\tpycache\t[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\tkazanç ' "$JG_FILE" || { echo "FAIL: bitti kaydı (kazanç) yok" >&2; exit 1; }
+# Hayır: kullanıcı atladı kaydı gelmeli.
+mkdir -p "$JG_HOME/proj/__pycache__"
+printf 'yyyyyy\n' > "$JG_HOME/proj/__pycache__/b.pyc"
+run_real "$JG_OUT" "h" \
+    env HOME="$JG_HOME" XDG_CONFIG_HOME="$JG_HOME/.config" \
+    XDG_STATE_HOME="$JG_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece pycache || true
+grep -Eq $'^atlandi\tpycache\t[0-9]{4}-.*kullanıcı atladı' "$JG_FILE" || { echo "FAIL: atlandi (kullanıcı) kaydı yok" >&2; exit 1; }
+echo "PASS: adım günlüğü (basladi/bitti/atlandi, dry-run sessiz)" >&2
+rm -rf "$JG_HOME"
+
 # Kontrol: etkileşimli büyük dosya adımı da makbuz üretir; silinen yol
 # ikinci kez denetlenir ve log satırı doğrulanan sayısını taşır.
 BIG_RC_HOME="$TEST_HOME/big-receipt-home"
