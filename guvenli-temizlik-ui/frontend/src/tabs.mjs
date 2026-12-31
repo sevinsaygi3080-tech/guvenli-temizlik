@@ -1,6 +1,6 @@
-// Sekme adları, alt sekme listeleri ve sonuç kartı → sekme eşlemesi.
-// Saf yardımcılar: DOM işi main.js'de kalır, burası birim testle kilitlenir
-// (tabs.test.mjs).
+// Sekme adları, alt sekme listeleri, sonuç kartı → sekme eşlemesi ve ortak
+// alt sekme iskeleti/tıklaması. Saf yardımcılar birim testle kilitlenir
+// (tabs.test.mjs); DOM dinleyicisi tek noktadan initSubtabClicks ile kurulur.
 
 export const TAB_NAMES = ['temizlik', 'envanter', 'tarama', 'sistem'];
 
@@ -87,4 +87,26 @@ export function subtabLabel(id, count) {
   const key = SUBTAB_I18N_KEYS[id];
   const base = key ? t(key) : (SUBTAB_LABELS[id] ?? id);
   return tabLabel(base, count);
+}
+
+// Alt sekme başlık/panel iskeleti (plan ve paket kartları paylaşır); ilk
+// panel varsayılan açıktır, tıklamalar initSubtabClicks ile değişir.
+export function subTabsHtml(sections, escapeHTML) {
+  const tabs = sections.map((s, i) =>
+    `<button type="button" class="pill-tab subtab${i === 0 ? ' active' : ''}" data-sub="${i}">${escapeHTML(s.label)}</button>`).join('');
+  const panels = sections.map((s, i) =>
+    `<div class="subpanel" data-subpanel="${i}"${i === 0 ? '' : ' hidden'}>${s.html}</div>`).join('');
+  return `<div class="subtabs-host"><div class="subtabs">${tabs}</div>${panels}</div>`;
+}
+
+// Alt sekme tıklama yetkilendirmesi: belgede bir kez kurulur (main.js).
+export function initSubtabClicks(doc) {
+  doc.addEventListener('click', (e) => {
+    const tab = e.target.closest('.subtab');
+    if (!tab) return;
+    const host = tab.closest('.subtabs-host');
+    if (!host) return;
+    host.querySelectorAll('.subtab').forEach((t) => t.classList.toggle('active', t === tab));
+    host.querySelectorAll('.subpanel').forEach((p) => { p.hidden = p.dataset.subpanel !== tab.dataset.sub; });
+  });
 }
