@@ -488,11 +488,11 @@ type RememberedInventory struct {
 // inventoryStatePath mirrors the script's state location:
 // ${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/envanter.tsv.
 func inventoryStatePath() string {
-	dir, err := xdgDir("XDG_STATE_HOME", ".local", "state")
+	dir, err := scriptStateDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "guvenli-temizlik", "envanter.tsv")
+	return filepath.Join(dir, "envanter.tsv")
 }
 
 // parseInventoryState parses the envanter.tsv state format (v1): "#"

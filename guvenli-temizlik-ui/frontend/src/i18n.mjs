@@ -20,7 +20,7 @@
 // table.
 
 export const DEFAULT_LOCALE = 'tr';
-export const SUPPORTED_LOCALES = ['tr', 'en', 'de'];
+const SUPPORTED_LOCALES = ['tr', 'en', 'de'];
 export const LOCALE_STORAGE_KEY = 'gt-ui-locale';
 
 const LOCALE_TAGS = {tr: 'tr-TR', en: 'en-US', de: 'de-DE'};

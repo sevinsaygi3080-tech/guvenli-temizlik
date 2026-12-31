@@ -3827,6 +3827,12 @@ adim_gunlugu_dosyasi() {
     printf '%s/islem-gunlugu-adimlar.tsv' "$kok"
 }
 
+# Adım günlüğü olayı: $1 durum (basladi|bitti|hata|atlandi), $2 adım kimliği,
+# $3 ayrıntı. Zaman damgası betiğin yerel saatiyle buradan basılır.
+adim_gunlugu_olay() {
+    islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "$1" "$2" "$(date '+%Y-%m-%d %H:%M:%S')" "$3"
+}
+
 # Kararlar adım kimliğiyle saklanır (dup/big dâhil). Kayıt hiçbir zaman temizliği
 # durdurmaz: yazılamazsa sessizce atlanır.
 record_decision() {
@@ -4349,7 +4355,7 @@ clean_step() {
             SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             RESULTS+=("$name|atlandı (temizlenecek bir şey yok)")
             log_line "$name: 0 B, sorulmadı"
-            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "atlandi" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "0 B"
+            adim_gunlugu_olay "atlandi" "$step_id" "0 B"
             if [[ $DRY_RUN -eq 1 ]]; then
                 JSON_ENTRIES+=("{\"name\":\"$name\",\"estimate_bytes\":0,\"estimate\":\"0 B\"}")
             fi
@@ -4361,7 +4367,7 @@ clean_step() {
             SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             RESULTS+=("$name|atlandı (eşik altı: $(human_bytes "$bytes"))")
             log_line "$name: $(human_bytes "$bytes"), --min altı, sorulmadı"
-            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "atlandi" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "esik alti: $(human_bytes "$bytes")"
+            adim_gunlugu_olay "atlandi" "$step_id" "esik alti: $(human_bytes "$bytes")"
             if [[ $DRY_RUN -eq 1 ]]; then
                 JSON_ENTRIES+=("{\"name\":\"$name\",\"estimate_bytes\":$bytes,\"estimate\":\"$(human_bytes "$bytes")\"}")
             fi
@@ -4373,7 +4379,7 @@ clean_step() {
     # Kesinti mesajı hangi adımda kalındığını söyleyebilsin diye işaretlenir.
     CURRENT_STEP=$name
     if [[ $DRY_RUN -eq 0 ]]; then
-        islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "basladi" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" ""
+        adim_gunlugu_olay "basladi" "$step_id" ""
     fi
     if confirm "$prompt"; then
         local before="" after="" gain="" status=0 status_text="" basis_text=""
@@ -4425,13 +4431,13 @@ clean_step() {
             printf '  Makbuz: %s\n' "$receipt"
         fi
         if [[ $status -ne 0 ]]; then
-            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "hata" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "çıkış kodu $status; kazanç $(gain_text "${gain:-}")"
+            adim_gunlugu_olay "hata" "$step_id" "çıkış kodu $status; kazanç $(gain_text "${gain:-}")"
         elif [[ $after =~ ^[0-9]+$ && $before =~ ^[0-9]+$ ]] && (( after > before )); then
-            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "hata" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "ölçüm arttı; kazanç $(gain_text "${gain:-}")"
+            adim_gunlugu_olay "hata" "$step_id" "ölçüm arttı; kazanç $(gain_text "${gain:-}")"
         elif [[ -n $before && -n $after ]]; then
-            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "bitti" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "kazanç $(gain_text "${gain:-}")"
+            adim_gunlugu_olay "bitti" "$step_id" "kazanç $(gain_text "${gain:-}")"
         else
-            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "bitti" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "kazanç ölçülemedi"
+            adim_gunlugu_olay "bitti" "$step_id" "kazanç ölçülemedi"
         fi
         record_decision "$name" evet
     else
@@ -4440,7 +4446,7 @@ clean_step() {
         echo "Atlandı."
         log_line "$name: atıldı"
         if [[ $DRY_RUN -eq 0 ]]; then
-            islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "atlandi" "$step_id" "$(date '+%Y-%m-%d %H:%M:%S')" "kullanıcı atladı"
+            adim_gunlugu_olay "atlandi" "$step_id" "kullanıcı atladı"
         fi
         record_decision "$name" hayır
     fi

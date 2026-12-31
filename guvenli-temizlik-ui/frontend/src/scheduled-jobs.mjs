@@ -35,7 +35,7 @@ function taskActions(task) {
   }
   const isOn = Boolean(task.enabled || task.active);
   const toggle = `<button type="button" class="btn small scheduled-action" data-action="toggle" data-task-id="${id}" data-enabled="${isOn}">${isOn ? t('sched.disable') : t('sched.enable')}</button>`;
-  const remove = `<button type="button" class="btn small scheduled-action" data-action="uninstall" data-task-id="${id}">${t('sched.uninstall')}</button>`;
+  const remove = `<button type="button" class="btn danger small scheduled-action" data-action="uninstall" data-task-id="${id}">${t('sched.uninstall')}</button>`;
   return `<div class="scheduled-actions">${toggle}${remove}</div>`;
 }
 
