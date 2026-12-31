@@ -2,7 +2,6 @@
 """SPDX 2.3 JSON SBOM üretir (Madde 12).
 
 Kapsam: birinci taraf kaynak dosyaları (SHA-256 program özetleriyle) +
-Kapsam: birinci taraf kaynak dosyaları (SHA-256 program özetleriyle) +
 Go modülü ve npm kilit dosyasından bağımlılık envanteri. Lisanslar:
 birinci taraf AGPL-3.0-or-later (kökteki LICENSE); Nunito yazı tipi
 OFL-1.1. Bağımlılık paketleri için lisans beyan edilmez (NOASSERTION):

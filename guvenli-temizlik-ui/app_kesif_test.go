@@ -28,7 +28,7 @@ func TestKesifHistoryRoundtrip(t *testing.T) {
 	}
 }
 
-func TestKesifHistoryLoadsV1(t *testing.T) {
+func TestKesifHistoryIgnoresUnversionedJSON(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", base)
 	dir := filepath.Join(base, "guvenli-temizlik-ui")
@@ -39,9 +39,10 @@ func TestKesifHistoryLoadsV1(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, kesifCacheFile), []byte(v1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := loadKesifHistory()
-	if len(got) != 1 || got[0].AtUnix != 1700000000 || len(got[0].Spots) != 1 || got[0].Spots[0].Bytes != 10 {
-		t.Fatalf("v1 geçmiş yanlış okundu: %+v", got)
+	// Sürümsüz (v1 biçimi) dosya okunmaz: hiçbir yayınlanmış sürüm onu
+	// yazmadı; yanlışlıkla v2 sanılıp geçmişe karışması da istenmez.
+	if got := loadKesifHistory(); len(got) != 0 {
+		t.Fatalf("sürümsüz geçmiş yok sayılmalıydı, gelen: %+v", got)
 	}
 }
 
@@ -140,9 +141,9 @@ func TestCancelScanBloatAbortsRun(t *testing.T) {
 	}()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		app.scanMu.Lock()
-		registered := app.scanCancel != nil
-		app.scanMu.Unlock()
+		app.scanCancel.mu.Lock()
+		registered := app.scanCancel.fn != nil
+		app.scanCancel.mu.Unlock()
 		if registered {
 			break
 		}
@@ -176,9 +177,9 @@ func TestCancelScanInventoryAbortsRun(t *testing.T) {
 	}()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		app.scanMu.Lock()
-		registered := app.invCancel != nil
-		app.scanMu.Unlock()
+		app.invCancel.mu.Lock()
+		registered := app.invCancel.fn != nil
+		app.invCancel.mu.Unlock()
 		if registered {
 			break
 		}
