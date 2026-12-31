@@ -688,6 +688,9 @@ export namespace main {
 	    id: string;
 	    label: string;
 	    semantics: string;
+	    lastStatus: string;
+	    lastWhen: string;
+	    lastDetail: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new StepInfo(source);
@@ -698,6 +701,9 @@ export namespace main {
 	        this.id = source["id"];
 	        this.label = source["label"];
 	        this.semantics = source["semantics"];
+	        this.lastStatus = source["lastStatus"];
+	        this.lastWhen = source["lastWhen"];
+	        this.lastDetail = source["lastDetail"];
 	    }
 	}
 	export class SystemProfile {

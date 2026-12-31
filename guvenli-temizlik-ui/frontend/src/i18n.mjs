@@ -419,6 +419,10 @@ export const MESSAGES = {
     'scanTab.explore': 'Keşif',
     'scanTab.apps': 'Uygulamalar',
 
+    'steps.lastRunOk': 'Son koşum {when}: başarılı',
+    'steps.lastRunError': 'Son koşum {when}: hata',
+    'steps.lastRunSkipped': 'Son koşum {when}: atlandı',
+    'steps.lastRunInterrupted': 'Son koşum {when}: kesildi (sonuçsuz)',
     'steps.title': 'Temizlik adımları',
     'steps.note': 'Sistem adımları doğrudan, dosya adımları plan ile çalışır',
     'steps.selectAll': 'Tümünü seç',
@@ -922,6 +926,10 @@ export const MESSAGES = {
     'scanTab.explore': 'Explore',
     'scanTab.apps': 'Apps',
 
+    'steps.lastRunOk': 'Last run {when}: succeeded',
+    'steps.lastRunError': 'Last run {when}: failed',
+    'steps.lastRunSkipped': 'Last run {when}: skipped',
+    'steps.lastRunInterrupted': 'Last run {when}: interrupted',
     'steps.title': 'Cleanup steps',
     'steps.note': 'System steps run directly; file steps run through a plan',
     'steps.selectAll': 'Select all',

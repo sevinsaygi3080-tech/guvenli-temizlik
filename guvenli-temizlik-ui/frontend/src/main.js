@@ -11,6 +11,7 @@ import {createPackagesRemover} from './packages-remove.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {createArmGuard} from './arm-guard.mjs';
 import {filterLogLines, highlightHTML} from './log-filter.mjs';
+import {lastRunChipHTML} from './step-last-run.mjs';
 import {UPDATE_CACHE_KEY, UPDATE_DISMISSED_KEY, LATEST_RELEASE_URL, shouldCheckNow, updateCardVisible} from './update-check.mjs';
 import {buildErrorReport} from './error-report.mjs';
 import {diskWarnings} from './insights.mjs';
@@ -414,6 +415,7 @@ function renderSteps() {
         ${SEMANTICS_KEYS[s.semantics] ? `<span class="tag sem"${SEMANTICS_TITLE_KEYS[s.semantics] ? ` title="${escapeHTML(t(SEMANTICS_TITLE_KEYS[s.semantics]))}"` : ''}>${t(SEMANTICS_KEYS[s.semantics])}</span>` : ''}
       </span>
       <span class="step-desc">${escapeHTML(localizedStepLabel(s.id, s.label))}</span>
+      ${lastRunChipHTML(s, t, escapeHTML)}
     </label>
   `).join("");
   syncStepCards();

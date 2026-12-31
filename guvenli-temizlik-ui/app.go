@@ -197,6 +197,10 @@ type StepInfo struct {
 	// Semantics is the step's deletion semantics (see semantics constants);
 	// README'deki silme semantiği matrisiyle aynı kaynak.
 	Semantics string `json:"semantics"`
+	// LastStatus/LastWhen/LastDetail: adım günlüğündeki son koşum (islem-gunlugu-adimlar.tsv).
+	LastStatus string `json:"lastStatus"`
+	LastWhen   string `json:"lastWhen"`
+	LastDetail string `json:"lastDetail"`
 }
 
 // Deletion semantics for cleanup steps.
@@ -233,9 +237,70 @@ func (a *App) GetCategories() []CategoryInfo {
 	}
 }
 
+// stepRunJournalPath, betiğin düzenli adımlar için tuttuğu koşum günlüğüdür
+// (islem_gunlugu_olay biçimi: durum, adım, zaman damgası, ayrıntı). GUI adım
+// kartlarında "son koşum" bilgisini buradan gösterir.
+func stepRunJournalPath() (string, error) {
+	dir, err := xdgDir("XDG_STATE_HOME", ".local", "state")
+	if err != nil {
+		return "", err
+	}
+	md := filepath.Join(dir, "guvenli-temizlik")
+	if err := os.MkdirAll(md, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(md, "islem-gunlugu-adimlar.tsv"), nil
+}
+
+type StepRunInfo struct {
+	StepID string `json:"stepId"`
+	Status string `json:"status"` // bitti | hata | atlandi | basladi (kesinti)
+	When   string `json:"when"`   // YYYY-MM-DD HH:MM:SS (betik yerel saati)
+	Detail string `json:"detail"`
+}
+
+// readStepRuns, adım günlüğünü okuyup adım başına SON terminal olayı (ya da
+// kesintide takılı kalan "basladi") döndürür. Bozuk kayıtlar sessizce atlanır;
+// günlük yoksa boş harita döner.
+func readStepRuns(path string) map[string]StepRunInfo {
+	out := map[string]StepRunInfo{}
+	f, err := os.Open(path)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		for len(parts) < 4 {
+			parts = append(parts, "")
+		}
+		status := strings.TrimSpace(parts[0])
+		step := strings.TrimSpace(parts[1])
+		when := strings.TrimSpace(parts[2])
+		detail := strings.TrimSpace(parts[3])
+		switch status {
+		case "bitti", "hata", "atlandi":
+			out[step] = StepRunInfo{StepID: step, Status: status, When: when, Detail: detail}
+		case "basladi":
+			// Kesinti olayı: yalnızca adın hiç terminali yoksa kalır; bulunan
+			// terminal "basladi"yı ezmemelidir ama yeni koşumun "basladi"sı ezmeli.
+			if cur, ok := out[step]; !ok || cur.Status == "basladi" {
+				out[step] = StepRunInfo{StepID: step, Status: status, When: when, Detail: detail}
+			}
+		}
+	}
+	return out
+}
+
 // GetAvailableSteps returns the list of cleanup steps the script supports.
 func (a *App) GetAvailableSteps() []StepInfo {
-	return []StepInfo{
+	infos := []StepInfo{
 		{ID: "apt", Label: "APT paket önbelleği", Semantics: SemanticsRedownloadable},
 		{ID: "journal", Label: "14 günden eski systemd günlükleri", Semantics: SemanticsRealDelete},
 		{ID: "tmpfiles", Label: "Süresi dolmuş geçici dosyalar", Semantics: SemanticsRealDelete},
@@ -252,6 +317,17 @@ func (a *App) GetAvailableSteps() []StepInfo {
 		{ID: "dup", Label: "Birebir aynı dosyalar", Semantics: SemanticsUserFile},
 		{ID: "big", Label: "Büyük dosyalar", Semantics: SemanticsUserFile},
 	}
+	if jp, err := stepRunJournalPath(); err == nil {
+		runs := readStepRuns(jp)
+		for i := range infos {
+			if r, ok := runs[infos[i].ID]; ok {
+				infos[i].LastStatus = r.Status
+				infos[i].LastWhen = r.When
+				infos[i].LastDetail = r.Detail
+			}
+		}
+	}
+	return infos
 }
 
 // runScript runs the cleanup script with the given arguments and returns its
