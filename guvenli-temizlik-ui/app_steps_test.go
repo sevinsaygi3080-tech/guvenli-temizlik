@@ -75,8 +75,9 @@ func TestSetStepSkippedAddRemove(t *testing.T) {
 			t.Fatal("bilinmeyen kimlik çıkarmada da reddedilmeli")
 		}
 	}
-	if got, ok := readConfigValue(path, "ATLA"); !ok || got != "" {
-		t.Fatalf("boş liste boş değer yazmalı: %q ok=%v", got, ok)
+	// Bilinmeyen token korunur; yalnızca bilinen kimlikler çıkar.
+	if got, _ := readConfigValue(path, "ATLA"); got != "bilinmeyen_adim" {
+		t.Fatalf("bilinmeyen token korunmalı: %q", got)
 	}
 	// Diğer satırlar korunur.
 	if v, ok := readConfigValue(path, "MIN_FILE_BYTES"); !ok || v != "1024" {
@@ -86,6 +87,18 @@ func TestSetStepSkippedAddRemove(t *testing.T) {
 	t.Setenv("ATLA", "apt")
 	if err := app.SetStepSkipped("apt", true); err == nil {
 		t.Fatal("ortam ATLA varken yazma reddedilmeli")
+	}
+}
+
+func TestSetStepSkippedEmptyListWritesBlank(t *testing.T) {
+	path := atlaConfPath(t)
+	writeAtlaConf(t, path, "ATLA=docker\n")
+	app := &App{}
+	if err := app.SetStepSkipped("docker", false); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := readConfigValue(path, "ATLA"); !ok || got != "" {
+		t.Fatalf("boş liste boş değer yazmalı: %q ok=%v", got, ok)
 	}
 }
 
