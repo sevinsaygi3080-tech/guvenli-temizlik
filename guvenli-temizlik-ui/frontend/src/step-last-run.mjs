@@ -10,16 +10,26 @@ const LAST_RUN_KEYS = {
   basladi: 'steps.lastRunInterrupted',
 };
 
-// Kalıcı kapalı (ATLA) adımda yeniden-inceleme ipucu. Kapatma kararı
-// uzun süre incelenmeden sürerse yaşı gösterilir; karar kaydı hiç yoksa
-// (config'den elle eklenmiş ya da budanmış) gerekçenin bilinmediği açıkça
+// Kalıcı kapalı (ATLA) adımda yeniden-inceleme ipucu. Önce karşı örnek
+// tetikleyicisi (karar sonrası ölçülen potansiyel, bölüm 15); sonra
+// kapatma kararı uzun süre incelenmeden sürerse yaşı gösterilir; karar
+// kaydı hiç yoksa (config'den elle eklenmiş ya da budanmış) gerekçenin
+// bilinmediği açıkça
 // söylenir — ikisi de "kapatma gerekçesiz" hükmü değildir, yalnızca
 // yeniden bakma önerisidir.
 export const SKIP_RECHECK_DAYS = 30;
 
-export function skipRecheckHintHTML(step, t, escapeHTML) {
+export function skipRecheckHintHTML(step, t, escapeHTML, formatBytes) {
   if (!step?.disabled || step.decisionAgeDays === undefined) {
     return '';
+  }
+  // Karşı örnek tetikleyicisi (15): karar sonrası taramada ölçülen
+  // potansiyel, karar öncesinde ölçülmüş değilse koşul değişmiş
+  // sayılır; ipucu olguyu söyler, hüküm kurmaz. Kısmi ölçüm eksik sayar.
+  if (step.conditionChanged && step.potentialBytes > 0) {
+    const bytes = formatBytes ? formatBytes(step.potentialBytes) : String(step.potentialBytes);
+    const shown = step.potentialPartial ? `≥ ${bytes}` : bytes;
+    return `<span class="step-recheck-hint">${escapeHTML(t('steps.skipPotential', {bytes: shown}))}</span>`;
   }
   if (step.decisionAgeDays < 0) {
     return `<span class="step-recheck-hint">${escapeHTML(t('steps.skipNoRecord'))}</span>`;

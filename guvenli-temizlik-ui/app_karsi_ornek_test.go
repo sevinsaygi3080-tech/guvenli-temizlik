@@ -1,0 +1,142 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// Karşı örnek tetikleyicisi (15): karar öncesi/sonrası tarama kayıtları
+// karşılaştırılır. Ölçülen = spotMeasured (ok/partial).
+
+func spot(step, status string, bytes int64) BloatSpot {
+	return BloatSpot{Step: step, Status: status, Bytes: bytes}
+}
+
+func scan(at int64, spots ...BloatSpot) kesifCacheEntry {
+	return kesifCacheEntry{AtUnix: at, Spots: spots}
+}
+
+func TestScanStepPotential(t *testing.T) {
+	p := scanStepPotential([]BloatSpot{
+		spot("apt", "ok", 1000),
+		spot("apt", "partial", 500),
+		spot("apt", "eski", 999999), // taşınmış değer ölçü sayılmaz
+		spot("docker", "ok", 777),   // başka adım
+	}, "apt")
+	if !p.measured || p.bytes != 1500 || !p.partial {
+		t.Fatalf("toplam yanlış: %+v", p)
+	}
+	none := scanStepPotential([]BloatSpot{spot("apt", "eski", 5)}, "apt")
+	if none.measured || none.bytes != -1 {
+		t.Fatalf("ölçüm yoksa -1 beklenirdi: %+v", none)
+	}
+}
+
+func TestConditionChanged(t *testing.T) {
+	const karar = int64(1000)
+	cases := []struct {
+		name    string
+		history []kesifCacheEntry
+		want    bool
+	}{
+		{"sonrası >0, öncesi yok", []kesifCacheEntry{
+			scan(2000, spot("apt", "ok", 5000)),
+		}, true},
+		{"sonrası >0, öncesi 0 ölçülmüş", []kesifCacheEntry{
+			scan(500, spot("apt", "ok", 0)),
+			scan(2000, spot("apt", "ok", 5000)),
+		}, true},
+		{"sonrası >0, öncesi ölçülmemiş (eski)", []kesifCacheEntry{
+			scan(500, spot("apt", "eski", 9000)),
+			scan(2000, spot("apt", "ok", 5000)),
+		}, true},
+		{"potansiyel kararda zaten biliniyordu", []kesifCacheEntry{
+			scan(500, spot("apt", "ok", 3000)),
+			scan(2000, spot("apt", "ok", 5000)),
+		}, false},
+		{"sonrası 0", []kesifCacheEntry{
+			scan(500, spot("apt", "ok", 0)),
+			scan(2000, spot("apt", "ok", 0)),
+		}, false},
+		{"yalnız öncesi tarama", []kesifCacheEntry{
+			scan(500, spot("apt", "ok", 0)),
+		}, false},
+		{"sonrası ölçülmemiş", []kesifCacheEntry{
+			scan(2000, spot("apt", "eski", 5000)),
+		}, false},
+		{"başka adımın noktası sayılmaz", []kesifCacheEntry{
+			scan(2000, spot("docker", "ok", 5000)),
+		}, false},
+		{"geçmiş sırasız olsa da en yeniler karşılaştırılır", []kesifCacheEntry{
+			scan(2000, spot("apt", "ok", 5000)),
+			scan(500, spot("apt", "ok", 3000)),
+			scan(1500, spot("apt", "ok", 6000)),
+		}, false},
+	}
+	for _, tc := range cases {
+		got, _ := conditionChangedForStep(tc.history, "apt", karar)
+		if got != tc.want {
+			t.Fatalf("%s: ConditionChanged=%v, beklenen %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestConditionChangedPartialAfter(t *testing.T) {
+	changed, after := conditionChangedForStep([]kesifCacheEntry{
+		scan(2000, spot("apt", "partial", 5000)),
+	}, "apt", 1000)
+	if !changed || after.bytes != 5000 || !after.partial {
+		t.Fatalf("kısmi sonrası da tetikleyici olmalı: changed=%v after=%+v", changed, after)
+	}
+}
+
+func TestGetAvailableStepsConditionChanged(t *testing.T) {
+	path := atlaConfPath(t)
+	writeAtlaConf(t, path, "ATLA=apt docker\n")
+	stateDir, err := scriptStateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dec := time.Date(2026, 1, 15, 10, 0, 0, 0, time.Local)
+	body := fmt.Sprintf("%s\tapt\thayır\n", dec.Format("2006-01-02 15:04:05"))
+	if err := os.WriteFile(filepath.Join(stateDir, "kararlar.tsv"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	planDirPath, err := planDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(planDirPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	history := kesifCacheV2{Version: 2, Scans: []kesifCacheEntry{
+		{AtUnix: dec.Unix() - 86400, Spots: []BloatSpot{spot("apt", "ok", 0)}},
+		{AtUnix: dec.Unix() + 86400, Spots: []BloatSpot{spot("apt", "partial", 5000)}},
+	}}
+	data, err := json.Marshal(history)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(planDirPath, kesifCacheFile), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range (&App{}).GetAvailableSteps() {
+		switch s.ID {
+		case "apt":
+			if !s.ConditionChanged || s.PotentialBytes != 5000 || !s.PotentialPartial {
+				t.Fatalf("apt tetikleyici yanlış: %+v", s)
+			}
+		case "docker":
+			if s.ConditionChanged || s.PotentialBytes != -1 {
+				t.Fatalf("docker'da karar kaydı yok; tetikleyici kurulamamalı: %+v", s)
+			}
+		}
+	}
+}

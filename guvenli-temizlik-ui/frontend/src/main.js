@@ -540,7 +540,7 @@ function renderSteps() {
       <span class="step-desc">${escapeHTML(localizedStepLabel(s.id, s.label))}</span>
       ${lastRunChipHTML(s, t, escapeHTML)}
       ${s.disabled ? `<span class="step-enable-row"><button type="button" class="btn small enable-step" data-step="${escapeHTML(s.id)}">${t('steps.enable')}</button></span>` : ''}
-      ${skipRecheckHintHTML(s, t, escapeHTML)}
+      ${skipRecheckHintHTML(s, t, escapeHTML, formatBytes)}
     </label>
   `).join("");
   syncStepCards();

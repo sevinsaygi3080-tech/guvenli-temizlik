@@ -735,6 +735,9 @@ export namespace main {
 	    lastDetail: string;
 	    disabled: boolean;
 	    decisionAgeDays: number;
+	    potentialBytes: number;
+	    potentialPartial: boolean;
+	    conditionChanged: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new StepInfo(source);
@@ -750,6 +753,9 @@ export namespace main {
 	        this.lastDetail = source["lastDetail"];
         this.disabled = source["disabled"];
         this.decisionAgeDays = source["decisionAgeDays"];
+        this.potentialBytes = source["potentialBytes"];
+        this.potentialPartial = source["potentialPartial"];
+        this.conditionChanged = source["conditionChanged"];
 	    }
 	}
 	export class SystemProfile {
