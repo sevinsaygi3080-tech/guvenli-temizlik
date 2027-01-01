@@ -5447,7 +5447,7 @@ apply_plan() {
     if (( PLAN_SUM_RUNS <= 1 )); then
         _deneme_beklenen=$(LC_ALL=C awk -F'\t' '
             ($1 == "big" || $1 == "dup") && $6 ~ /^[0-9]+$/ { s += $6; n++ }
-            END { if (n > 0) print s }
+            END { if (n > 0) printf "%.0f\n", s }
         ' "$file" 2>/dev/null)
     fi
     if [[ -n $_deneme_beklenen ]]; then

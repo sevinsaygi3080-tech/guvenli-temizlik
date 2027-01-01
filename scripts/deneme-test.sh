@@ -86,4 +86,16 @@ env HOME="$HOME2" XDG_STATE_HOME="$work/durum2" XDG_CONFIG_HOME="$XDG_CONFIG_HOM
     fail "satırsız plan deneme kaydı yazmamalı"
 pass "satırsız plan kayıtsız"
 
+# --- 5) Büyük toplam düz ondalık yazılır (bilimsel gösterim yok) -------------
+# Gerçek 2 GiB dosyası yazmadan, sentetik planın awk toplamını doğrularız.
+buyuk_plan="$work/buyuk.tsv"
+printf 'big\tx\ty\tz\tw\t3000000000\n' >"$buyuk_plan"
+printf 'dup\tx\ty\tz\tw\t2000000000\n' >>"$buyuk_plan"
+toplam=$(LC_ALL=C awk -F'\t' '
+    ($1 == "big" || $1 == "dup") && $6 ~ /^[0-9]+$/ { s += $6; n++ }
+    END { if (n > 0) printf "%.0f\n", s }
+' "$buyuk_plan")
+[[ $toplam == 5000000000 ]] || fail "büyük toplam düz ondalık olmalı: [$toplam]"
+pass "büyük toplam düz ondalık"
+
 echo "PASS: deneme fixture" >&2
