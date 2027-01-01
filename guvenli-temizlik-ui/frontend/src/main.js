@@ -4,7 +4,7 @@ import './app.css';
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
   ExcludePlanPaths, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SystemProfile, TrashStatus, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
 import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime';
-import {barPercent, escapeHTML, formatBytes, growingSpots, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
+import {barPercent, escapeHTML, formatBytes, growingSpots, growthForecastText, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
 import {createPackagesLoader} from './packages-loader.mjs';
 import {createPackagesRemover} from './packages-remove.mjs';
@@ -1019,6 +1019,8 @@ function renderScan(scan) {
       ? signedDelta((spot.bytes || 0) - (prev.bytes || 0)) : null;
     const trend = measured(spot) ? trendDelta(spot.trend) : null;
     const trendHtml = trend ? ` <span class="trend delta ${trend.delta > 0 ? 'up' : 'down'}" title="${t('scan.trendTitle', {count: trend.points})}"><svg class="spark" viewBox="0 0 48 14" width="48" height="14" aria-hidden="true"><polyline points="${sparklinePoints(spot.trend, 48, 14)}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg> ${signedDelta(trend.delta).text} ${t('scan.trendWord')}</span>` : '';
+    const forecast = growthForecastText(spot, t);
+    const forecastHtml = forecast ? ` <span class="muted">${escapeHTML(forecast)}</span>` : '';
     const reason = spot.note === 'sudo'
       ? t('scan.reasonSudo')
       : spot.status === 'denied' ? t('scan.reasonDenied')
@@ -1056,7 +1058,7 @@ function renderScan(scan) {
         <span class="scan-desc">${escapeHTML(localizedSpotLabel(spot.label))}${spot.hint ? ` · ${escapeHTML(localizedSpotHint(spot.hint))}` : ''}${reason ? ` · <span class="scan-note">${escapeHTML(reason)}</span>` : ''}</span>
       </span>
       <div class="bar-track"><i style="width:${measured(spot) ? barPercent(spot.bytes, maxBytes) : 0}%"></i></div>
-      <span class="v">${spotSizeText(spot)}${delta && delta.kind !== 'flat' ? ` <span class="delta ${delta.kind}">${delta.text}</span>` : ''}${trendHtml}</span>
+      <span class="v">${spotSizeText(spot)}${delta && delta.kind !== 'flat' ? ` <span class="delta ${delta.kind}">${delta.text}</span>` : ''}${trendHtml}${forecastHtml}</span>
       <span class="scan-actions">${acts.join('')}</span>
       <div class="scan-detail" aria-hidden="true">
         <div class="scan-detail-grid">

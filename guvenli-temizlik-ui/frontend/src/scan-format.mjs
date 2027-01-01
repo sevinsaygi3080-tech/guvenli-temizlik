@@ -73,6 +73,16 @@ export function barPercent(value, max) {
   return pct > 0 && pct < 3 ? 3 : Math.round(pct);
 }
 
+// Büyüme modeli tahmini (Go tarafında eğitilir): günlük değişim ve +30 gün
+// öngörüsü tek solukta. Tahmin yoksa boş döner (çağıran göstermez).
+export function growthForecastText(spot, t) {
+  if (!spot?.forecast30dBytes) return '';
+  return t('scan.growthForecast', {
+    perDay: signedDelta(spot.growthPerDayBytes || 0).text,
+    size: formatBytes(spot.forecast30dBytes),
+  });
+}
+
 // Envanter dosya etiketini rozet sınıfına eşler: eski amber, korumali mor,
 // sparse mavi-gri, cache/cop nötr gri; bilinmeyen etiket nötr kalır.
 export function labelClass(label) {

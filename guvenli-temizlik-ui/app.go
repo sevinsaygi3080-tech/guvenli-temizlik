@@ -529,6 +529,10 @@ type BloatSpot struct {
 	// Trend is this spot's measured bytes across recent scans, oldest
 	// first, current scan last. Empty when there is no usable history.
 	Trend []int64 `json:"trend,omitempty"`
+	// Mikro büyüme modeli tahmini (app_growth.go): günlük değişim ve
+	// son ölçümden +30 gün sonrası öngörülen boyut. Yetersiz geçmişte 0.
+	GrowthPerDayBytes int64 `json:"growthPerDayBytes,omitempty"`
+	Forecast30dBytes  int64 `json:"forecast30dBytes,omitempty"`
 }
 
 // ScanInfo is the bloat report: what takes space, how much, and the safe next
@@ -1042,8 +1046,13 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 		prevSpots = history[len(history)-1].Spots
 		prevAt = history[len(history)-1].AtUnix
 	}
+	scanAt := time.Now().Unix()
 	for i := range report.Spots {
 		report.Spots[i].Trend = kesifTrend(history, report.Spots[i])
+		if f, ok := fitGrowth(kesifTrendPoints(history, report.Spots[i], scanAt)); ok {
+			report.Spots[i].GrowthPerDayBytes = f.perDayBytes
+			report.Spots[i].Forecast30dBytes = f.in30dBytes
+		}
 	}
 	// Cache the current scan (without nested trend series) and keep only
 	// the most recent kesifHistoryMax scans for per-spot trends. The
@@ -1053,6 +1062,8 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 	copy(cached, report.Spots)
 	for i := range cached {
 		cached[i].Trend = nil
+		cached[i].GrowthPerDayBytes = 0
+		cached[i].Forecast30dBytes = 0
 	}
 	if record {
 		at := time.Now().Unix()
@@ -1084,6 +1095,10 @@ func (a *App) LastKesif() (ScanInfo, error) {
 	var total int64
 	for i := range spots {
 		spots[i].Trend = kesifTrend(history[:len(history)-1], spots[i])
+		if f, ok := fitGrowth(kesifTrendPoints(history[:len(history)-1], spots[i], last.AtUnix)); ok {
+			spots[i].GrowthPerDayBytes = f.perDayBytes
+			spots[i].Forecast30dBytes = f.in30dBytes
+		}
 		if spotMeasured(spots[i]) {
 			total += spots[i].Bytes
 		}
@@ -1139,22 +1154,38 @@ func spotMeasured(s BloatSpot) bool {
 // a partial total sitting next to a full one would fake a rise or a dip.
 // Nil when the current scan itself is not measured or there is no
 // earlier comparable value.
-func kesifTrend(history []kesifCacheEntry, current BloatSpot) []int64 {
+// kesifTrendPoints, kesifTrend değerlerinin zaman damgalı karşılığıdır:
+// her değer, geldiği taramanın AtUnix değeriyle eşlenir; güncel nokta
+// currentAt ile basılır. Böylece aynı seri hem sparkline hem de büyüme
+// modeline (app_growth.go) beslenebilir.
+func kesifTrendPoints(history []kesifCacheEntry, current BloatSpot, currentAt int64) []growthPoint {
 	if !spotMeasured(current) {
 		return nil
 	}
-	var values []int64
+	var points []growthPoint
 	for _, entry := range history {
 		for _, s := range entry.Spots {
 			if s.Path == current.Path && s.Status == current.Status && spotMeasured(s) {
-				values = append(values, s.Bytes)
+				points = append(points, growthPoint{atUnix: entry.AtUnix, bytes: s.Bytes})
 				break
 			}
 		}
 	}
-	values = append(values, current.Bytes)
-	if len(values) < 2 {
+	points = append(points, growthPoint{atUnix: currentAt, bytes: current.Bytes})
+	if len(points) < 2 {
 		return nil
+	}
+	return points
+}
+
+func kesifTrend(history []kesifCacheEntry, current BloatSpot) []int64 {
+	points := kesifTrendPoints(history, current, 0)
+	if points == nil {
+		return nil
+	}
+	values := make([]int64, len(points))
+	for i, p := range points {
+		values[i] = p.bytes
 	}
 	return values
 }
