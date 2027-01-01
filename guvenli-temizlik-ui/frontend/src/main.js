@@ -20,7 +20,7 @@ import {diskWarnings} from './insights.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
 import {createAnnouncer} from './announce.mjs';
-import {createBootFailureCollector, createBootFailureReporter} from './boot-failures.mjs';
+import {createBootFailureReporter} from './boot-failures.mjs';
 import {TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, isTabName, isSubtab, nextTabName, nextSubtab, tabForCard, tabLabel, subTabsHtml, initSubtabClicks} from './tabs.mjs';
 import {breadcrumbParts, parentRelPath, filterBrowseEntries, sortBrowseEntries, mergeShortcuts, browseSummary} from './folder-browser.mjs';
 import {t, plural, initBrowserLocale, getLocale, saveLocale, formatInt, formatDateTime, formatDate, translateSignalText, translateRecommendation, stepLabel as localizedStepLabel, categoryLabel as localizedCategoryLabel, spotLabel as localizedSpotLabel, spotHint as localizedSpotHint, doctorLevel, logLabel, translateKnownMessage} from './i18n.mjs';
@@ -363,7 +363,6 @@ let busy = false;
 // reporter mühürlendikten sonra tazeleme yüklemeleri özet toplamaz.
 let bootLogWriter = null;
 const bootReporter = createBootFailureReporter({
-  collector: createBootFailureCollector(),
   showStatus,
   writeLog: (text, label, open) => {
     if (bootLogWriter) bootLogWriter(text, label, open);

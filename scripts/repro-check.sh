@@ -7,7 +7,7 @@
 #
 # Aşama çıkış kodları (tanı için): 11 kopya, 12 .deb derleme,
 # 13 .deb uyuşmazlığı, 14 arşiv derleme, 15 arşiv uyuşmazlığı,
-# 16 .rpm, 17 AppImage.
+# 16 .rpm derleme, 17 AppImage, 18 .rpm uyuşmazlığı.
 set -Eeuo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

@@ -6,59 +6,37 @@
 // summary the reporter seals itself — later refresh-loads of the same
 // sections keep their in-context placeholders and are not re-reported.
 
-export function errorText(err) {
+function errorText(err) {
   if (err == null) return '';
   return String(err.message ?? err);
 }
 
-export function createBootFailureCollector() {
+export function createBootFailureReporter({showStatus, writeLog, t, plural, translateMessage}) {
   const failures = [];
-  return {
-    note(nameKey, err) {
-      failures.push({nameKey, message: errorText(err)});
-    },
-    drain() {
-      return failures.splice(0, failures.length);
-    },
-    get size() {
-      return failures.length;
-    },
-  };
-}
-
-// Pure summary for a drained failure list. Returns null when nothing
-// failed so callers can skip touching the status pill entirely.
-export function summarizeBootFailures(failures, {t, plural, translateMessage = (s) => s} = {}) {
-  if (!failures || failures.length === 0) return null;
-  const lines = failures.map((f) => {
-    const name = t(f.nameKey);
-    return f.message ? `[HATA] ${name}: ${translateMessage(f.message)}` : `[HATA] ${name}`;
-  });
-  return {
-    count: failures.length,
-    statusText: plural('boot.failed', failures.length),
-    logText: lines.join('\n'),
-  };
-}
-
-export function createBootFailureReporter({collector, showStatus, writeLog, t, plural, translateMessage}) {
   let sealed = false;
   return {
     note(nameKey, err) {
-      if (!sealed) collector.note(nameKey, err);
+      if (!sealed) failures.push({nameKey, message: errorText(err)});
     },
-    // One-shot: drains the collector, shows the summary on the status pill
-    // and appends the details to the output log without opening the drawer.
+    // One-shot: shows the summary on the status pill and appends the
+    // details to the output log without opening the drawer. Returns the
+    // summary, or null when nothing failed.
     report() {
       sealed = true;
-      const summary = summarizeBootFailures(collector.drain(), {t, plural, translateMessage});
-      if (!summary) return null;
+      const drained = failures.splice(0, failures.length);
+      if (drained.length === 0) return null;
+      const lines = drained.map((f) => {
+        const name = t(f.nameKey);
+        return f.message ? `[HATA] ${name}: ${translateMessage(f.message)}` : `[HATA] ${name}`;
+      });
+      const summary = {
+        count: drained.length,
+        statusText: plural('boot.failed', drained.length),
+        logText: lines.join('\n'),
+      };
       showStatus(summary.statusText, 'error');
       writeLog?.(summary.logText, 'açılış', false);
       return summary;
-    },
-    get pending() {
-      return collector.size;
     },
   };
 }

@@ -25,7 +25,6 @@ runs="${GT_COLDSTART_RUNS:-5}"
 shell_max_ms="${GT_COLDSTART_SHELL_MAX_MS:-2000}"
 gui_max_ms="${GT_COLDSTART_GUI_MAX_MS:-20000}"
 gui_timeout_ms="${GT_COLDSTART_GUI_TIMEOUT_MS:-20000}"
-window_title="${GT_COLDSTART_WINDOW_TITLE:-Güvenli Temizlik}"
 ui_bin="${GT_UI_BIN:-}"
 
 if ! [[ $runs =~ ^[0-9]+$ ]] || (( runs < 1 )); then
@@ -121,7 +120,7 @@ else
                 start_ms="$(now_ms)"
                 found=""
                 while true; do
-                    if DISPLAY=":$disp" xdotool search --name "$window_title" >/dev/null 2>&1; then
+                    if DISPLAY=":$disp" xdotool search --name "Güvenli Temizlik" >/dev/null 2>&1; then
                         found="$(( $(now_ms) - start_ms ))"
                         break
                     fi
