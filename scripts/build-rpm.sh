@@ -19,6 +19,13 @@ version=${version#v}
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
+# Tekrarlanabilir derleme: damgalar kaynak sürümün commit zamanına kilitlenir
+# (dışarıdan SOURCE_DATE_EPOCH verilirse o öncelikli; .git yoksa sabit yedek).
+if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
+    SOURCE_DATE_EPOCH=$(git -C "$root" log -1 --format=%ct 2>/dev/null || echo 1704067200)
+    export SOURCE_DATE_EPOCH
+fi
+
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
     echo "geçersiz sürüm: $version (X.Y.Z biçimi gerekli)" >&2
     exit 1
@@ -89,8 +96,8 @@ if [[ -n $ui_bin_abs ]]; then
     build_args+=(--with prebuilt_ui)
 fi
 
-tar -czf "$work/SOURCES/guvenli-temizlik-$version.tar.gz" \
-    -C "$src_root" "guvenli-temizlik-$version"
+tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+    -cf - -C "$src_root" "guvenli-temizlik-$version" | gzip -n > "$work/SOURCES/guvenli-temizlik-$version.tar.gz"
 cp "$root/packaging/fedora/guvenli-temizlik.spec" "$work/SPECS/"
 
 rpmbuild -bb "${build_args[@]}" "$work/SPECS/guvenli-temizlik.spec"

@@ -44,6 +44,7 @@ jobs:
         run: |
           cd guvenli-temizlik-ui
           export PATH=$PATH:$(go env GOPATH)/bin
+          export GOFLAGS='-trimpath -buildvcs=false'
           wails build -tags webkit2_41
           cp build/bin/guvenli-temizlik-ui "../guvenli-temizlik-ui-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}"
       - name: ISA denetimi (eski CPU uyumluluğu)
