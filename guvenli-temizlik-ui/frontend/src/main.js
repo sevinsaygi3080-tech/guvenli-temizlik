@@ -20,6 +20,7 @@ import {diskWarnings} from './insights.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
 import {createAnnouncer} from './announce.mjs';
+import {createBootFailureCollector, createBootFailureReporter} from './boot-failures.mjs';
 import {TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, isTabName, isSubtab, nextTabName, nextSubtab, tabForCard, tabLabel, subTabsHtml, initSubtabClicks} from './tabs.mjs';
 import {breadcrumbParts, parentRelPath, filterBrowseEntries, sortBrowseEntries, mergeShortcuts, browseSummary} from './folder-browser.mjs';
 import {t, plural, initBrowserLocale, getLocale, saveLocale, formatInt, formatDateTime, formatDate, translateSignalText, translateRecommendation, stepLabel as localizedStepLabel, categoryLabel as localizedCategoryLabel, spotLabel as localizedSpotLabel, spotHint as localizedSpotHint, doctorLevel, logLabel, translateKnownMessage} from './i18n.mjs';
@@ -356,6 +357,26 @@ let currentPlan = null;
 let excludedPaths = new Set();
 let busy = false;
 
+// Açılış hataları: yükleyiciler bölüm yer tutucularını çizmeyi sürdürür;
+// boot() bitince tek özet durum hapına ve (çekmece kapalıyken) günlük
+// girdisine yazılır. Günlük yazıcısı logDrawer kurulunca bağlanır;
+// reporter mühürlendikten sonra tazeleme yüklemeleri özet toplamaz.
+let bootLogWriter = null;
+const bootReporter = createBootFailureReporter({
+  collector: createBootFailureCollector(),
+  showStatus,
+  writeLog: (text, label, open) => {
+    if (bootLogWriter) bootLogWriter(text, label, open);
+    else console.error(text);
+  },
+  t, plural,
+  translateMessage: translateKnownMessage,
+});
+function noteBootFailure(nameKey, err) {
+  console.error(err);
+  bootReporter.note(nameKey, err);
+}
+
 // Load and render steps, then restore a plan left by an interrupted apply.
 function loadStepsAndPendingPlan() {
   return GetAvailableSteps()
@@ -372,7 +393,7 @@ function loadStepsAndPendingPlan() {
       }
     })
     .catch((err) => {
-      console.error(err);
+      noteBootFailure('steps.title', err);
       if (availableSteps.length === 0) {
         stepsGrid.innerHTML = `<p class="error-text">${t('steps.loadError')}</p>`;
       }
@@ -386,7 +407,7 @@ function loadCategories() {
       renderCategories();
     })
     .catch((err) => {
-      console.error(err);
+      noteBootFailure('cats.title', err);
     });
 }
 
@@ -401,28 +422,37 @@ function loadLastInventory() {
 }
 
 // Açılış yüklemeleri tek akışta: adımlar bu sırayla başlar (deterministik
-// başlatma sırası), her adım kendi hatasını yutar ve biri düşerse
-// diğerleri sürer; boot() tamamlama sözü Promise.allSettled ile izlenir.
+// başlatma sırası), her adım kendi hatasını yer tutucu ile yutar ve biri
+// düşerse diğerleri sürer; boot() tamamlama sözü Promise.allSettled ile
+// izlenir. Adım içi hatalar yükleyicinin .catch'inde not edilir; adım
+// dışına taşan (senkron fırlama vb.) reddler burada aynı havuza girer ve
+// açılış bitince tek özet durum hapı + günlük girdisi olur. Son tarama,
+// son envanter ve güncelleme denetimindeki beklenen-boş/çevrimdışı
+// durumları hata sayılmaz — iç .catch'leri bilinçli sessizdir.
 async function boot() {
   const steps = [
-    loadStepsAndPendingPlan,
-    loadCategories,
-    loadProfile,
-    loadScheduledTasks,
-    loadKesifAyarlar,
-    loadTrashStatus,
-    loadDoctorHealth,
-    checkForUpdates,
-    loadLastInventory,
-    loadLastScan,
+    ['steps.title', loadStepsAndPendingPlan],
+    ['cats.title', loadCategories],
+    ['profile.title', loadProfile],
+    ['sched.title', loadScheduledTasks],
+    ['kesif.title', loadKesifAyarlar],
+    ['trash.title', loadTrashStatus],
+    ['health.title', loadDoctorHealth],
+    ['update.title', checkForUpdates],
+    ['inv.title', loadLastInventory],
+    ['scanPanel.title', loadLastScan],
   ];
-  await Promise.allSettled(steps.map((step) => {
+  const results = await Promise.allSettled(steps.map(([, step]) => {
     try {
       return step();
     } catch (err) {
       return Promise.reject(err);
     }
   }));
+  results.forEach((result, i) => {
+    if (result.status === 'rejected') noteBootFailure(steps[i][0], result.reason);
+  });
+  bootReporter.report();
 }
 
 boot();
@@ -552,6 +582,7 @@ const logDrawer = createLogDrawer({
   },
 });
 const setOutput = logDrawer.setOutput;
+bootLogWriter = setOutput;
 
 function planHasWork(plan) {
   return !!plan && ((plan.fileCount || 0) > 0 || (plan.dirCount || 0) > 0);
@@ -1414,7 +1445,8 @@ function renderProfile(p) {
 }
 
 function loadProfile() {
-  return SystemProfile().then(renderProfile).catch(() => {
+  return SystemProfile().then(renderProfile).catch((err) => {
+    noteBootFailure('profile.title', err);
     profileEl.innerHTML = `<div class="result-empty">${t('profile.failed')}</div>`;
   });
 }
@@ -1443,7 +1475,7 @@ function loadScheduledTasks() {
     scheduledTasksEl.innerHTML = renderScheduledTasks(data);
     document.getElementById('scheduled-task-refresh')?.addEventListener('click', loadScheduledTasks);
   }).catch((err) => {
-    console.error(err);
+    noteBootFailure('sched.title', err);
     scheduledTasksEl.innerHTML = `<div class="result-empty">${t('sched.failed')}</div>`;
   });
 }
@@ -1507,7 +1539,8 @@ function renderKesifAyarlar(a) {
 }
 
 function loadKesifAyarlar() {
-  return KesifAyarlari().then(renderKesifAyarlar).catch(() => {
+  return KesifAyarlari().then(renderKesifAyarlar).catch((err) => {
+    noteBootFailure('kesif.title', err);
     kesifAyarEl.innerHTML = `<div class="result-empty">${t('kesif.failed')}</div>`;
   });
 }
@@ -1568,7 +1601,8 @@ function renderTrashStatus(st) {
 }
 
 function loadTrashStatus() {
-  return TrashStatus().then(renderTrashStatus).catch(() => {
+  return TrashStatus().then(renderTrashStatus).catch((err) => {
+    noteBootFailure('trash.title', err);
     const el = document.getElementById('trash-card');
     if (el) el.innerHTML = `<div class="result-empty">${t('trash.failed')}</div>`;
   });
@@ -1706,7 +1740,8 @@ document.getElementById('btn-error-report')?.addEventListener('click', copyError
 function loadDoctorHealth() {
   const el = document.getElementById('health-card');
   if (el) el.innerHTML = `<div class="result-empty">${t('health.running')}</div>`;
-  return DoctorHealth().then(renderDoctorHealth).catch(() => {
+  return DoctorHealth().then(renderDoctorHealth).catch((err) => {
+    noteBootFailure('health.title', err);
     if (el) el.innerHTML = `<div class="result-empty">${t('health.failed')}</div>`;
     announcer.announce(t('health.failed'), true);
   });

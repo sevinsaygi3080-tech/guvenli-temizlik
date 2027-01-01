@@ -352,6 +352,7 @@ const LOG_LABELS_EN = {
   'paket taraması': 'package scan',
   'envanter': 'inventory',
   'temizlik': 'cleanup',
+  'açılış': 'startup',
   'genel': 'general',
 };
 
@@ -366,6 +367,7 @@ const LOG_LABELS_DE = {
   'paket taraması': 'Paketscan',
   'envanter': 'Bestand',
   'temizlik': 'Bereinigung',
+  'açılış': 'Start',
   'genel': 'Allgemein',
 };
 
@@ -586,6 +588,9 @@ export const MESSAGES = {
     'app.ready': 'Hazır',
     'app.readyTitle': 'Hazır. Hiçbir dosya silinmez.',
     'app.retry': 'Yeniden dene',
+    'boot.failed': 'Açılışta {count} bölüm yüklenemedi; ayrıntılar çıktı günlüğünde.',
+    'boot.failed.one': 'Açılışta {count} bölüm yüklenemedi; ayrıntılar çıktı günlüğünde.',
+    'boot.failed.other': 'Açılışta {count} bölüm yüklenemedi; ayrıntılar çıktı günlüğünde.',
 
     'tab.cleanup': 'Temizlik',
     'tab.inventory': 'Envanter',
@@ -1093,6 +1098,9 @@ export const MESSAGES = {
     'app.ready': 'Ready',
     'app.readyTitle': 'Ready. Nothing will be deleted.',
     'app.retry': 'Retry',
+    'boot.failed': '{count} section(s) failed to load at startup; see the output log for details.',
+    'boot.failed.one': '{count} section failed to load at startup; see the output log for details.',
+    'boot.failed.other': '{count} sections failed to load at startup; see the output log for details.',
 
     'tab.cleanup': 'Cleanup',
     'tab.inventory': 'Inventory',
@@ -1567,6 +1575,9 @@ export const MESSAGES = {
     'app.ready': 'Bereit',
     'app.readyTitle': 'Bereit. Es wird nichts gelöscht.',
     'app.retry': 'Erneut versuchen',
+    'boot.failed': '{count} Bereich/Bereiche konnten beim Start nicht geladen werden; Details im Ausgabeprotokoll.',
+    'boot.failed.one': '{count} Bereich konnte beim Start nicht geladen werden; Details im Ausgabeprotokoll.',
+    'boot.failed.other': '{count} Bereiche konnten beim Start nicht geladen werden; Details im Ausgabeprotokoll.',
 
     'tab.cleanup': 'Bereinigung',
     'tab.inventory': 'Bestand',
