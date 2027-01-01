@@ -980,6 +980,7 @@ DECISIONS_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/kararlar.
 # kullanıcının işaretlediği hariçler. Biçim ve türetme: iz_kaydi_yaz /
 # iz_haric_dizinler (aşağıda, record_decision yanında).
 IZLER_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/klasor-izleri.tsv"
+DENEMELER_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/denemeler.tsv"
 if [[ -r $CONFIG_FILE ]]; then
     while IFS='=' read -r cfg_key cfg_value || [[ -n ${cfg_key:-} ]]; do
         cfg_key=${cfg_key%%#*}
@@ -3988,6 +3989,29 @@ iz_haric_dizinler() {
     ' "$IZLER_FILE" 2>/dev/null
 }
 
+# Deneme kaydı (21.3): bir --apply koşusunun beklenen/gerçekleşen kazancı
+# yan yana kalır. Biçim: zaman<TAB>beklenen_bayt<TAB>gerceklesen_bayt<TAB>hukum
+# (boş bayt = ölçülemedi). Hüküm düz karşılaştırmadır; katsayılar sonradan
+# değiştirilmez. Yazıcı çağıranı asla durdurmaz (iz_kaydi_yaz sözleşmesi).
+deneme_kaydi_yaz() {
+    local beklenen=$1 gerceklesen=$2 hukum=$3 tmp=""
+    [[ -d ${DENEMELER_FILE%/*} ]] || mkdir -p -- "${DENEMELER_FILE%/*}" 2>/dev/null || return 0
+    if [[ -f $DENEMELER_FILE ]] \
+        && (( $(wc -c <"$DENEMELER_FILE" 2>/dev/null || echo 0) > 65536 )); then
+        tmp=$(mktemp "${DENEMELER_FILE}.tmp.XXXXXX" 2>/dev/null) || tmp=""
+        if [[ -n $tmp ]]; then
+            if tail -n 200 -- "$DENEMELER_FILE" >"$tmp" 2>/dev/null; then
+                mv -f -- "$tmp" "$DENEMELER_FILE" 2>/dev/null || rm -f -- "$tmp" 2>/dev/null || true
+            else
+                rm -f -- "$tmp" 2>/dev/null || true
+            fi
+        fi
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
+        "$beklenen" "$gerceklesen" "$hukum" >>"$DENEMELER_FILE" 2>/dev/null || true
+    return 0
+}
+
 # Görünen adı adım kimliğine çevirir ("APT paket önbelleği" -> apt).
 step_id_for_label() {
     local entry
@@ -5414,7 +5438,32 @@ apply_plan() {
     _j_ozet="durum=$plan_durum silinen=$deleted eski=$stale atlanan=$skipped hata=$failed bekleyen=0"
     islem_gunlugu_bitir "$islem_gunlugu" "$plan_durum" "$_j_ozet"
     onceki_durum_temizle "$file"
-    print_receipt_block "plan: silinen $deleted yol ($(human_bytes "$deleted_bytes")), doğrulanan $verified/$deleted, doğrulanamayan $unverified, eski $stale, atlanan $skipped, başarısız $failed"
+    # Deneme kaydı (21.3): planın uygulama öncesi yazılı beklentisi (big/dup
+    # satır boyutları toplamı) ile gerçekleşen kazanç yan yana kaydedilir;
+    # hüküm katsayısız düz karşılaştırmadır. Devam koşusu (koşu > 1) temiz
+    # bir deneme değildir — gerçekleşen o koşunun kazancı olurdu — o yüzden
+    # kayıt yazılmaz. Ölçülebilir satır yoksa beklenti de kayıt da yoktur.
+    local _deneme_beklenen="" _deneme_satir=""
+    if (( PLAN_SUM_RUNS <= 1 )); then
+        _deneme_beklenen=$(LC_ALL=C awk -F'\t' '
+            ($1 == "big" || $1 == "dup") && $6 ~ /^[0-9]+$/ { s += $6; n++ }
+            END { if (n > 0) print s }
+        ' "$file" 2>/dev/null)
+    fi
+    if [[ -n $_deneme_beklenen ]]; then
+        local _deneme_hukum="tutmadı"
+        if (( deleted_bytes >= _deneme_beklenen )); then
+            _deneme_hukum="tuttu"
+        fi
+        deneme_kaydi_yaz "$_deneme_beklenen" "$deleted_bytes" "$_deneme_hukum"
+        _deneme_satir="deneme: beklenen $(human_bytes "$_deneme_beklenen") · gerçekleşen $(human_bytes "$deleted_bytes") · $_deneme_hukum"
+        log_line "$_deneme_satir"
+    fi
+    if [[ -n $_deneme_satir ]]; then
+        print_receipt_block "plan: silinen $deleted yol ($(human_bytes "$deleted_bytes")), doğrulanan $verified/$deleted, doğrulanamayan $unverified, eski $stale, atlanan $skipped, başarısız $failed" "$_deneme_satir"
+    else
+        print_receipt_block "plan: silinen $deleted yol ($(human_bytes "$deleted_bytes")), doğrulanan $verified/$deleted, doğrulanamayan $unverified, eski $stale, atlanan $skipped, başarısız $failed"
+    fi
     printf 'Plan yaşam döngüsü: durum=%s koşu=%s satır=%s silinen=%s eski=%s atlanan=%s hatalı=%s\n' "$plan_durum" "$PLAN_SUM_RUNS" "$planned" "$deleted" "$stale" "$skipped" "$failed"
     printf 'İşlem günlüğü: %s\n' "$islem_gunlugu"
     log_line "Plan yaşam döngüsü: durum=$plan_durum koşu=$PLAN_SUM_RUNS satır=$planned silinen=$deleted eski=$stale atlanan=$skipped hatalı=$failed"
