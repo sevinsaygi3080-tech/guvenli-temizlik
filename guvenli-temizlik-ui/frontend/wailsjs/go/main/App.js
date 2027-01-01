@@ -86,6 +86,10 @@ export function InventoryShortcuts() {
   return window['go']['main']['App']['InventoryShortcuts']();
 }
 
+export function LastTrial() {
+  return window['go']['main']['App']['LastTrial']();
+}
+
 export function LastInventory() {
   return window['go']['main']['App']['LastInventory']();
 }

@@ -50,6 +50,24 @@ export namespace main {
 	        this.when = source["when"];
 	    }
 	}
+	export class TrialRecord {
+	    when: string;
+	    expectedBytes: number;
+	    actualBytes: number;
+	    verdict: string;
+
+	    static createFrom(source: any = {}) {
+	        return new TrialRecord(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.when = source["when"];
+	        this.expectedBytes = source["expectedBytes"];
+	        this.actualBytes = source["actualBytes"];
+	        this.verdict = source["verdict"];
+	    }
+	}
 	export class CategoryInfo {
 	    id: string;
 	    label: string;
