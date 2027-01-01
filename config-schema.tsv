@@ -38,7 +38,7 @@ KESIF_SPOT_TIMEOUT	180	-	-	sn	conf,env,man,dogrula,readme	KESIF_SPOT_TIMEOUT	hay
 TRASH_RETENTION_DAYS	30	1	3650	gün	conf,env,man,dogrula,readme	TRASH_RETENTION_DAYS	hayir	Cop kutusu oturumlarinin saklama suresi (gun).
 TRASH_MAX_BYTES	0	0	-	bayt	conf,env,man,dogrula,readme	TRASH_MAX_BYTES	hayir	Cop kutusu toplam boyut ust siniri (bayt, 0=sinirsiz).
 TRASH_MAX_SESSIONS	0	0	100000	adet	conf,env,man,dogrula,readme	TRASH_MAX_SESSIONS	hayir	Cop kutusu oturum sayisi ust siniri (0=sinirsiz).
-ATLA	-	-	-	metin	conf,env,man,dogrula,ayarlar,readme	ATLA	hayir	Kalici olarak atlanacak adimlar (virgul/ bosluk ayrimli).
+ATLA	-	-	-	metin	conf,env,man,dogrula,ayarlar,readme,go	ATLA	evet	Kalici olarak atlanacak adimlar (virgul/ bosluk ayrimli).
 TRASH_DIR	-	-	-	yol	conf,env,man,dogrula,readme	TRASH_DIR	hayir	Cop kutusu kok dizini (mutlak yol; bos=varsayilan).
 KORUNAN	-	-	-	metin	conf,env,man,dogrula,ayarlar,readme	KORUNAN	hayir	Kullanici tarafindan korunan yollar (virgul/ bosluk ayrimli).
 DOCKER_KORU_IMAJLAR	-	-	-	metin	conf,env,man,dogrula,readme	DOCKER_KORU_IMAJLAR	hayir	Docker'da korunacak imaj ad/desenleri.
