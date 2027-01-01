@@ -6713,8 +6713,9 @@ if (( RESTORE_MODE == 1 )); then
         echo "Güvenli silme yardımcısı bulunamadı: $SAFE_DELETE_HELPER" >&2
         exit 1
     fi
-    _iz_restore_out=$(python3 "$SAFE_DELETE_HELPER" restore "$HOME" "$RESTORE_TARGET")
-    _iz_restore_rc=$?
+    _iz_restore_rc=0
+    _iz_restore_out=$(python3 "$SAFE_DELETE_HELPER" restore "$HOME" "$RESTORE_TARGET") \
+        || _iz_restore_rc=$?
     [[ -n $_iz_restore_out ]] && printf '%s\n' "$_iz_restore_out"
     while IFS= read -r _iz_line; do
         case $_iz_line in
