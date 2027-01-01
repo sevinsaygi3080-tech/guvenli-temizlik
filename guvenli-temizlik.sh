@@ -981,6 +981,9 @@ DECISIONS_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/kararlar.
 # iz_haric_dizinler (aşağıda, record_decision yanında).
 IZLER_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/klasor-izleri.tsv"
 DENEMELER_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/denemeler.tsv"
+# Kesintiye uğramış denemenin bekleyen kaydı: yazıldıktan sonra koşu
+# normal biterse silinir; kalırsa sonraki koşu onu "belirlenemiyor"a çevirir.
+DENEME_BEKLIYOR_FILE="${DENEMELER_FILE}.bekleniyor"
 if [[ -r $CONFIG_FILE ]]; then
     while IFS='=' read -r cfg_key cfg_value || [[ -n ${cfg_key:-} ]]; do
         cfg_key=${cfg_key%%#*}
@@ -3992,15 +3995,16 @@ iz_haric_dizinler() {
 # Deneme kaydı (21.3): bir --apply koşusunun beklenen/gerçekleşen kazancı
 # yan yana kalır. Biçim: zaman<TAB>beklenen_bayt<TAB>gerceklesen_bayt<TAB>hukum
 # (boş bayt = ölçülemedi). Hüküm düz karşılaştırmadır; katsayılar sonradan
-# değiştirilmez. Yazıcı çağıranı asla durdurmaz (iz_kaydi_yaz sözleşmesi).
+# değiştirilmez. Dönüş durumu yazım başarısıdır: çağıran, yazılamayan
+# kaydı "yazılmış" gibi gösteremez (makbuz satırı yalnız başarıda basılır).
 deneme_kaydi_yaz() {
     local beklenen=$1 gerceklesen=$2 hukum=$3 tmp=""
-    [[ -d ${DENEMELER_FILE%/*} ]] || mkdir -p -- "${DENEMELER_FILE%/*}" 2>/dev/null || return 0
+    [[ -d ${DENEMELER_FILE%/*} ]] || mkdir -p -- "${DENEMELER_FILE%/*}" 2>/dev/null || return 1
     if [[ -f $DENEMELER_FILE ]] \
-        && (( $(wc -c <"$DENEMELER_FILE" 2>/dev/null || echo 0) > 65536 )); then
+        && (( $(wc -c <"$DENEMELER_FILE" 2>/dev/null || echo 0) > 524288 )); then
         tmp=$(mktemp "${DENEMELER_FILE}.tmp.XXXXXX" 2>/dev/null) || tmp=""
         if [[ -n $tmp ]]; then
-            if tail -n 200 -- "$DENEMELER_FILE" >"$tmp" 2>/dev/null; then
+            if tail -n 2000 -- "$DENEMELER_FILE" >"$tmp" 2>/dev/null; then
                 mv -f -- "$tmp" "$DENEMELER_FILE" 2>/dev/null || rm -f -- "$tmp" 2>/dev/null || true
             else
                 rm -f -- "$tmp" 2>/dev/null || true
@@ -4008,7 +4012,7 @@ deneme_kaydi_yaz() {
         fi
     fi
     printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
-        "$beklenen" "$gerceklesen" "$hukum" >>"$DENEMELER_FILE" 2>/dev/null || true
+        "$beklenen" "$gerceklesen" "$hukum" >>"$DENEMELER_FILE" 2>/dev/null || return 1
     return 0
 }
 
@@ -5271,8 +5275,35 @@ apply_plan() {
     echo "  Yalnızca plandaki yollar işlenir; her yol silinmeden hemen önce yeniden doğrulanır."
 
     local line step keeper path snapshot current keeper_arg f _f1 _f2 _f3 _f4 _f5 _f6 _f7 _f8 _sig _rec
-    local -a fields=() deleted_paths=()
+    local -a fields=() deleted_paths=() deleted_sizes=()
     local planned=0 deleted=0 skipped=0 stale=0 failed=0 deleted_bytes=0 invalid
+    # Deneme başlangıcı (21.3): kesintiye uğramış önceki koşunun bekleyen
+    # kaydı önce "belirlenemiyor"a çevrilir (gerçekleşen o koşuda
+    # ölçülemeden kapanmıştır); bu koşunun beklentisi (yinelenen yol tek
+    # sayılır, toplam tam sayı basılır) bekleyen kayda yazılır. Koşu normal
+    # biterse kayıt kesinleşir ve bekleyen silinir.
+    local _deneme_beklenen=""
+    if [[ -r $DENEME_BEKLIYOR_FILE ]]; then
+        local _db_zaman="" _db_beklenen=""
+        IFS=$'\t' read -r _db_zaman _db_beklenen <"$DENEME_BEKLIYOR_FILE" || true
+        if [[ $_db_beklenen =~ ^[0-9]+$ ]]; then
+            if deneme_kaydi_yaz "$_db_beklenen" "" "belirlenemiyor"; then
+                rm -f -- "$DENEME_BEKLIYOR_FILE"
+            fi
+        else
+            rm -f -- "$DENEME_BEKLIYOR_FILE"
+        fi
+    fi
+    _deneme_beklenen=$(LC_ALL=C awk -F'\t' '
+        ($1 == "big" || $1 == "dup") && $6 ~ /^[0-9]+$/ && !($3 in gorulen) {
+            gorulen[$3] = 1; s += $6; n++
+        }
+        END { if (n > 0) printf "%.0f", s }
+    ' "$file" 2>/dev/null)
+    if [[ -n $_deneme_beklenen ]]; then
+        printf '%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$_deneme_beklenen" \
+            >"$DENEME_BEKLIYOR_FILE" 2>/dev/null || true
+    fi
     while IFS= read -r line; do
         case $line in
             "" | "#"*) continue ;;
@@ -5351,6 +5382,7 @@ apply_plan() {
             deleted=$((deleted + 1))
             deleted_bytes=$((deleted_bytes + 10#${fields[2]}))
             deleted_paths+=("$path")
+            deleted_sizes+=("${fields[2]}")
             log_line "plan: silindi: $path ($(human_bytes "${fields[2]}"))"
         else
             printf '  Silinemedi: %s\n' "$path" >&2
@@ -5443,21 +5475,37 @@ apply_plan() {
     # hüküm katsayısız düz karşılaştırmadır. Devam koşusu (koşu > 1) temiz
     # bir deneme değildir — gerçekleşen o koşunun kazancı olurdu — o yüzden
     # kayıt yazılmaz. Ölçülebilir satır yoksa beklenti de kayıt da yoktur.
-    local _deneme_beklenen="" _deneme_satir=""
-    if (( PLAN_SUM_RUNS <= 1 )); then
-        _deneme_beklenen=$(LC_ALL=C awk -F'\t' '
-            ($1 == "big" || $1 == "dup") && $6 ~ /^[0-9]+$/ { s += $6; n++ }
-            END { if (n > 0) print s }
-        ' "$file" 2>/dev/null)
-    fi
+    local _deneme_satir=""
     if [[ -n $_deneme_beklenen ]]; then
-        local _deneme_hukum="tutmadı"
-        if (( deleted_bytes >= _deneme_beklenen )); then
-            _deneme_hukum="tuttu"
+        local _deneme_gerceklesen="" _deneme_hukum="belirlenemiyor"
+        if (( TRASH_MODE != 1 )); then
+            # Gerçekleşen: yalnız kalıcı silinip doğrulanan baytlar sayılır.
+            # Yeniden oluşan yol kazanç değildir; çöp modu da disk boşaltmaz
+            # (o durumda gerçekleşen hücre boş kalır, hüküm belirlenemez).
+            local _ddi
+            _deneme_gerceklesen=0
+            if (( ${#deleted_paths[@]} > 0 )); then
+                for _ddi in "${!deleted_paths[@]}"; do
+                    if [[ ! -e ${deleted_paths[_ddi]} && ! -L ${deleted_paths[_ddi]} ]]; then
+                        _deneme_gerceklesen=$((_deneme_gerceklesen + deleted_sizes[_ddi]))
+                    fi
+                done
+            fi
+            if (( _deneme_gerceklesen >= _deneme_beklenen )); then
+                _deneme_hukum="tuttu"
+            else
+                _deneme_hukum="tutmadı"
+            fi
         fi
-        deneme_kaydi_yaz "$_deneme_beklenen" "$deleted_bytes" "$_deneme_hukum"
-        _deneme_satir="deneme: beklenen $(human_bytes "$_deneme_beklenen") · gerçekleşen $(human_bytes "$deleted_bytes") · $_deneme_hukum"
-        log_line "$_deneme_satir"
+        if (( PLAN_SUM_RUNS <= 1 )); then
+            if deneme_kaydi_yaz "$_deneme_beklenen" "$_deneme_gerceklesen" "$_deneme_hukum"; then
+                rm -f -- "$DENEME_BEKLIYOR_FILE"
+                _deneme_satir="deneme: beklenen $(gain_text "$_deneme_beklenen") · gerçekleşen $(gain_text "$_deneme_gerceklesen") · $_deneme_hukum"
+                log_line "$_deneme_satir"
+            fi
+        else
+            rm -f -- "$DENEME_BEKLIYOR_FILE"
+        fi
     fi
     if [[ -n $_deneme_satir ]]; then
         print_receipt_block "plan: silinen $deleted yol ($(human_bytes "$deleted_bytes")), doğrulanan $verified/$deleted, doğrulanamayan $unverified, eski $stale, atlanan $skipped, başarısız $failed" "$_deneme_satir"

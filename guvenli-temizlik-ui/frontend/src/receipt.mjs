@@ -12,7 +12,8 @@ export function receiptLines(output) {
     .filter((line) => line.length > 0);
   const ozet = lines.filter((line) => line.startsWith("Makbuz özeti:"));
   if (ozet.length > 0) {
-    return [...ozet, ...lines.filter((line) => line.startsWith("Plan yaşam döngüsü:") || line.startsWith("Boşaltma makbuzu:"))];
+    // deneme: satırı da özetle birlikte gelir (21.3 deneme kaydı).
+    return [...ozet, ...lines.filter((line) => line.startsWith("Plan yaşam döngüsü:") || line.startsWith("Boşaltma makbuzu:") || line.startsWith("deneme:"))];
   }
-  return lines.filter((line) => line.startsWith("Makbuz:") || line.startsWith("Doğrulama:") || line.startsWith("Plan yaşam döngüsü:") || line.startsWith("Boşaltma makbuzu:"));
+  return lines.filter((line) => line.startsWith("Makbuz:") || line.startsWith("Doğrulama:") || line.startsWith("Plan yaşam döngüsü:") || line.startsWith("Boşaltma makbuzu:") || line.startsWith("deneme:"));
 }

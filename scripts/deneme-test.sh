@@ -6,7 +6,10 @@
 #   1) tam uygulama: beklenen == gerçekleşen -> "tuttu", makbuz satırı var,
 #   2) eskimiş satır: gerçekleşen < beklenen -> "tutmadı",
 #   3) aynı planın ikinci koşusu yeni kayıt yazmaz (koşu > 1 koruması),
-#   4) satırsız plan kayıt yazmaz.
+#   4) satırsız plan kayıt yazmaz,
+#   5) kesintili koşunun bekleyen kaydı sonraki koşuda "belirlenemiyor"a
+#      çevrilir,
+#   6) çöp modu gerçekleşeni boş bırakır (hüküm belirlenemiyor).
 #
 # Yalıtım: sahte HOME/XDG altında koşar; gerçek ev dizinine dokunmaz.
 set -Eeuo pipefail
@@ -86,4 +89,29 @@ env HOME="$HOME2" XDG_STATE_HOME="$work/durum2" XDG_CONFIG_HOME="$XDG_CONFIG_HOM
     fail "satırsız plan deneme kaydı yazmamalı"
 pass "satırsız plan kayıtsız"
 
+# --- 5) Kesintili koşunun bekleyen kaydı -------------------------------------
+# Koşu kayıt tamamlanmadan kesilirse bekleyen kayıt kalır; sonraki koşu onu
+# gerçekleşeni ölçülememiş, hükmü belirlenemiyor olarak kesinleştirir.
+DENEME_BEKLIYOR="$XDG_STATE_HOME/guvenli-temizlik/denemeler.tsv.bekleniyor"
+printf '2026-01-01 09:00:00\t6000\n' >"$DENEME_BEKLIYOR"
+set +e
+run_script --apply "$plan2" >/dev/null 2>&1
+set -e
+[[ ! -e $DENEME_BEKLIYOR ]] || fail "bekleyen kayıt temizlenmedi"
+grep -q $'\t6000\t\tbelirlenemiyor$' "$DENEMELER" ||
+    fail "kesintili koşu belirlenemiyor olarak yazılmadı: $(tail -n 1 "$DENEMELER")"
+pass "kesintili koşunun bekleyen kaydı belirsizleşir"
+
+# --- 6) Çöp modu -------------------------------------------------------------
+# Çöp kutusuna taşınan baytlar diskten kazanılmamıştır; deneme kaydı sürer
+# ama gerçekleşen hücre boş, hüküm belirlenemiyor olur.
+set +e
+run_script --apply "$plan2" --cop-kutusu >/dev/null 2>&1
+set -e
+[[ ! -e $DENEME_BEKLIYOR ]] || fail "çöp koşusu bekleyen kayıt bıraktı"
+son=$(deneme_son)
+[[ $son == $'6000\t\tbelirlenemiyor' ]] ||
+    fail "çöp modu gerçekleşeni boş bırakmalı: [$son]"
+
+pass "çöp modu boş gerçekleşen ve belirsiz hüküm"
 echo "PASS: deneme fixture" >&2

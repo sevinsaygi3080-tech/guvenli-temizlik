@@ -64,6 +64,36 @@ func TestLastTrialUnmeasuredCells(t *testing.T) {
 	if rec.ExpectedBytes != -1 || rec.ActualBytes != -1 {
 		t.Fatalf("boş bayt -1 (ölçülemedi) olmalı: %+v", rec)
 	}
+	if rec.Verdict != "belirlenemiyor" {
+		t.Fatalf("hücre ölçülemediyse hüküm belirlenemiyor olmalı: %+v", rec)
+	}
+}
+
+func TestLastTrialLargeNumbers(t *testing.T) {
+	path := denemeTestEnv(t)
+	writeTrialFile(t, path, "2026-01-01 10:00:00\t9007199254740993\t9007199254740993\ttuttu\n")
+	rec, err := readLastTrial(path)
+	if err != nil || rec == nil {
+		t.Fatalf("büyük sayı okunamadı: %+v err=%v", rec, err)
+	}
+	if rec.ExpectedBytes != 9007199254740993 || rec.ActualBytes != 9007199254740993 {
+		t.Fatalf("tam sayı korunmadı: %+v", rec)
+	}
+}
+
+func TestLastTrialMalformedNumbers(t *testing.T) {
+	path := denemeTestEnv(t)
+	body := "2026-01-01 09:00:00\t6000\t6000\ttuttu\n" +
+		"2026-01-02 09:00:00\t6e+06\t6000\ttutmadı\n" +
+		"2026-01-03 09:00:00\t-5\t0\ttutmadı\n"
+	writeTrialFile(t, path, body)
+	rec, err := readLastTrial(path)
+	if err != nil || rec == nil {
+		t.Fatalf("geçerli kayıt bulunamadı: %+v err=%v", rec, err)
+	}
+	if rec.When != "2026-01-01 09:00:00" || rec.Verdict != "tuttu" {
+		t.Fatalf("bozuk satırlar geçmiş kaydı ezmemeli: %+v", rec)
+	}
 }
 
 func TestLastTrialUnknownVerdictReduced(t *testing.T) {

@@ -33,16 +33,18 @@ func trialPath() (string, error) {
 	return filepath.Join(dir, trialFileName), nil
 }
 
-func parseTrialBytes(s string) int64 {
+// parseTrialBytes boş alanı ölçülemedi (-1) sayar; sayı olmayan ya da
+// negatif içerik satırı geçersiz kılar (ikinci dönüş false).
+func parseTrialBytes(s string) (int64, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return -1
+		return -1, true
 	}
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n < 0 {
-		return -1
+		return -1, false
 	}
-	return n
+	return n, true
 }
 
 // parseTrialLine tek deneme satırını ayrıştırır. Hüküm tanınan üç değerden
@@ -53,16 +55,26 @@ func parseTrialLine(line string) (TrialRecord, bool) {
 	if len(parts) < 4 {
 		return TrialRecord{}, false
 	}
+	beklenen, okB := parseTrialBytes(parts[1])
+	gerceklesen, okG := parseTrialBytes(parts[2])
+	if !okB || !okG {
+		return TrialRecord{}, false
+	}
 	verdict := strings.TrimSpace(parts[3])
 	switch verdict {
 	case "tuttu", "tutmadı", "belirlenemiyor":
 	default:
 		verdict = "belirlenemiyor"
 	}
+	// Ölçülemeyen hücre hükmü taşıyamaz: tuttu/tutmadı ancak iki sayı da
+	// ölçülmüşse geçerlidir (kayıt ilkesi).
+	if beklenen < 0 || gerceklesen < 0 {
+		verdict = "belirlenemiyor"
+	}
 	return TrialRecord{
 		When:          strings.TrimSpace(parts[0]),
-		ExpectedBytes: parseTrialBytes(parts[1]),
-		ActualBytes:   parseTrialBytes(parts[2]),
+		ExpectedBytes: beklenen,
+		ActualBytes:   gerceklesen,
 		Verdict:       verdict,
 	}, true
 }
