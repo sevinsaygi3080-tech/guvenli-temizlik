@@ -15,6 +15,13 @@ out=${4:?çıktı .deb yolu gerekli}
 version=${raw_version#v}
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# Tekrarlanabilir derleme: damgalar kaynak sürümün commit zamanına kilitlenir
+# (dışarıdan SOURCE_DATE_EPOCH verilirse o öncelikli; .git yoksa sabit yedek).
+if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
+    SOURCE_DATE_EPOCH=$(git -C "$root" log -1 --format=%ct 2>/dev/null || echo 1704067200)
+    export SOURCE_DATE_EPOCH
+fi
 # İndirilen artefaktlar çalıştırma bitini korumaz; install -m0755 zaten
 # modu ayarladığından varlık denetimi yeterli.
 [[ -f $ui_bin ]] || { echo "Arayüz ikilisi bulunamadı: $ui_bin" >&2; exit 1; }

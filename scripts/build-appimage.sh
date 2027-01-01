@@ -15,6 +15,13 @@ out=${4:?çıktı AppImage yolu gerekli}
 version=${raw_version#v}
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# Tekrarlanabilir derleme: damgalar kaynak sürümün commit zamanına kilitlenir
+# (dışarıdan SOURCE_DATE_EPOCH verilirse o öncelikli; .git yoksa sabit yedek).
+if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
+    SOURCE_DATE_EPOCH=$(git -C "$root" log -1 --format=%ct 2>/dev/null || echo 1704067200)
+    export SOURCE_DATE_EPOCH
+fi
 # İndirilen artefaktlar çalıştırma bitini korumaz; install -m0755 zaten
 # modu ayarladığından varlık denetimi yeterli.
 [[ -f $ui_bin ]] || { echo "Arayüz ikilisi bulunamadı: $ui_bin" >&2; exit 1; }
@@ -114,6 +121,10 @@ if [[ -z $runtime_file ]]; then
         "https://github.com/AppImage/type2-runtime/releases/download/${RUNTIME_VERSION}/$runtime_asset" \
         "$runtime_file" "$runtime_sha"
 fi
+
+# Tekrarlanabilirlik: AppDir dosya zamanlarını epoch'a kilitle (install
+# zaman damgalarını derleme anına ayarlar).
+find "$appdir" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 
 # --appimage-extract-and-run FUSE gerektirmez; geçici dizinde çalıştır ki
 # açılan squashfs-root kaynak ağacına düşmesin.
