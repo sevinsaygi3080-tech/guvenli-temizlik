@@ -118,6 +118,14 @@ export function SetStepSkipped(arg1, arg2) {
   return window['go']['main']['App']['SetStepSkipped'](arg1, arg2);
 }
 
+export function FolderExclusions() {
+  return window['go']['main']['App']['FolderExclusions']();
+}
+
+export function MarkFolderExcluded(arg1, arg2) {
+  return window['go']['main']['App']['MarkFolderExcluded'](arg1, arg2);
+}
+
 export function ScanBloat() {
   return window['go']['main']['App']['ScanBloat']();
 }
