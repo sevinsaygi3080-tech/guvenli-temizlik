@@ -22,8 +22,8 @@ type growthForecast struct {
 	perDayBytes int64
 	in30dBytes  int64
 	// bandLoBytes/bandHiBytes: ufuk tahmininin kuşağı. Kuşak yoksa
-	// (n<3: kalıntı serbestlik derecesi sıfır) ikisi de 0 kalır ve
-	// BloatSpot alanları omitempty ile hiç gönderilmez.
+	// (n<3 ya da sıfır yarı-genişlik) ikisi de 0 kalır; BloatSpot'ta
+	// üst sınır omitempty ile varlık işaretidir.
 	bandLoBytes int64
 	bandHiBytes int64
 }
@@ -107,12 +107,17 @@ func fitGrowth(points []growthPoint) (growthForecast, bool) {
 				half = errBT
 			}
 		}
-		lo := atHorizon - half
-		if lo < 0 {
-			lo = 0
+		// Sıfır yarı-genişlik (kusursuz uyum) kuşak sayılmaz: kalıntı
+		// yokluğu belirsizliğin yokluğu değildir; alanlar 0 kalır ve
+		// kuşak "ölçülemiyor" olarak yok sayılır (n=2 ile aynı durum).
+		if half > 0 {
+			lo := atHorizon - half
+			if lo < 0 {
+				lo = 0
+			}
+			f.bandLoBytes = int64(math.Round(lo))
+			f.bandHiBytes = int64(math.Round(atHorizon + half))
 		}
-		f.bandLoBytes = int64(math.Round(lo))
-		f.bandHiBytes = int64(math.Round(atHorizon + half))
 	}
 	return f, true
 }

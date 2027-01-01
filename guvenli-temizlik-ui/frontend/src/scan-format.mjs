@@ -83,10 +83,12 @@ export function growthForecastText(spot, t) {
   };
   // Kuşak varsa nokta tahmin tek başına sunulmaz: aralık da yazılır.
   // (Kısmi sıralama: kesin sıralama iddiası yerine belirsizlik görünür.)
-  if (spot.forecastHi30dBytes > spot.forecastLo30dBytes) {
+  // Kuşak varlığı üst sınır alanının gönderilmesiyle gösterilir; alt
+  // sınır geniş kuşakta 0'a kenetlenir ve anlamlı bir değerdir.
+  if (spot.forecastHi30dBytes !== undefined) {
     return t('scan.growthForecastBand', {
       ...params,
-      lo: formatBytes(spot.forecastLo30dBytes),
+      lo: formatBytes(spot.forecastLo30dBytes ?? 0),
       hi: formatBytes(spot.forecastHi30dBytes),
     });
   }

@@ -141,10 +141,15 @@ test("growthForecastText kuşak varken aralık anahtarını kullanır", () => {
     growthForecastText({forecast30dBytes: 2048, growthPerDayBytes: 1024, forecastLo30dBytes: 1024, forecastHi30dBytes: 4096}, bandT),
     "scan.growthForecastBand|1.0 KB..4.0 KB"
   );
-  // Kuşak yok/dejenere ise eski anahtar.
+  // Üst sınır yoksa kuşak da yok: eski anahtar.
   const plainT = (key, params) => `${key}|${params.size}`;
   assert.equal(
-    growthForecastText({forecast30dBytes: 2048, growthPerDayBytes: 1024, forecastLo30dBytes: 2048, forecastHi30dBytes: 2048}, plainT),
+    growthForecastText({forecast30dBytes: 2048, growthPerDayBytes: 1024}, plainT),
     "scan.growthForecast|2.0 KB"
+  );
+  // Geniş kuşakta alt sınır 0'a kenetlenir; kuşak yine de gösterilir.
+  assert.equal(
+    growthForecastText({forecast30dBytes: 2048, growthPerDayBytes: 1024, forecastLo30dBytes: 0, forecastHi30dBytes: 4096}, bandT),
+    "scan.growthForecastBand|0 B..4.0 KB"
   );
 });

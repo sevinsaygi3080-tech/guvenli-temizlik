@@ -42,8 +42,10 @@ eklenmişse, veya durum budaması kaydı silmişse).
 - Go `readDecisionTimes` (app.go) adım başına son karar zamanını okur;
   `StepInfo.decisionAgeDays` kayıtsızsa -1 gönderilir.
 - Ön yüzde `skipRecheckHintHTML` (step-last-run.mjs):
-  - Adım kapalı ve karar ≥90 gün önceyse: "Kapatma kararı N gün önce
-    alındı; yeniden inceleyin" ipucu.
+  - Adım kapalı ve karar ≥30 gün önceyse: "Kapatma kararı N gün önce
+    alındı; yeniden inceleyin" ipucu. (Eşik, karar kayıtlarının
+    varsayılan saklama ufku olan 90 günün altında tutulur; üstünde
+    kayıt budanmış olur ve ipucu yerine "kayıt yok" durumu görünür.)
   - Adım kapalı ve karar kaydı yoksa: "Kapatma gerekçesi kayıtta yok".
   - İkisi de uyarı değil, *yeniden bakma önerisidir*; "gerekçesiz
     kapatıldı" hükmü kurulmaz (kaynak gerekçenin içeriğini aktarmıyor —
@@ -67,6 +69,8 @@ yanına kuşak verir:
   örneklemlik bu hata kuşağı *daraltamaz*, genişletebilir.
 - n=2'de kalıntı sıfırdır ve kuşak sahte kesinlik üretirdi; bu yüzden
   kuşak gönderilmez (bilinmiyorluk gizlenmez, gösterilmez de — alan yok).
+  Aynı gerekçe sıfır yarı-genişlik için de geçerlidir: kusursuz uyum,
+  belirsizliğin yokluğu değildir; kuşak yine gönderilmez.
 - Arayüz, kuşak varken aralığı yazar (`scan.growthForecastBand`):
   nokta tahmin tek başına "sıralama kesin" izlenimi vermez.
 
@@ -89,7 +93,7 @@ yasağı, 21.5).
 | Kayıt | Kurulabilecek sonuç | Kurulamayacak sonuç |
 |---|---|---|
 | Adım günlüğünde `bitti` + "kazanç ölçülemedi" | Koşum tamamlandı; kazanç bilinmiyor | "Adım sorunsuz çalışıyor" |
-| `kararlar.tsv`'de ≥90 günlük "hayır" + `ATLA` | Kapatma kararı eski; yeniden inceleme önerilir | "Kapatma gerekçesiz / kilitlenme var" |
+| `kararlar.tsv`'de ≥30 günlük "hayır" + `ATLA` | Kapatma kararı eski; yeniden inceleme önerilir | "Kapatma gerekçesiz / kilitlenme var" |
 | `kararlar.tsv`'de adım kaydı yok + `ATLA` | Gerekçe bu kayıtlardan belirlenemiyor | "Kullanıcı gerekçesiz kapattı" |
 | Büyüme kuşağı nokta tahmini içeriyor | +30g tahmini bu aralıkta (model beklentisi katmanı) | "30 gün sonra kesin olarak X bayt" |
 | Kuşak yok (n=2) | Eğim tahmini var; belirsizlik ölçülemiyor | Nokta değerin kesinliği |

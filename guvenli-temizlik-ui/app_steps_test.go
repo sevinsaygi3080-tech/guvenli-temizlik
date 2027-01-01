@@ -130,17 +130,27 @@ func TestReadDecisionTimes(t *testing.T) {
 	body := "2026-01-01 10:00:00\tapt\thayır\n" +
 		"2026-06-01 10:00:00\tapt\tevet\n" +
 		"bozuk satır\n" +
-		"2026-03-01 10:00:00\tdocker\thayır\n"
+		"2026-03-01 10:00:00\tdocker\thayır\n" +
+		"2026-02-01 10:00:00\tnpm\tevet\n" +
+		"2026-05-01 10:00:00\tnpm\thayır\n"
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	times := readDecisionTimes(path)
+	// apt: son karar evet (red sonrası onay) -> haritada yok; güncel
+	// kapatma kayıt dışı olurdu ve yaşı bilinemez.
+	// npm: evetin ardından hayır -> reddetme zamanı tutulur.
 	if len(times) != 2 {
-		t.Fatalf("2 adım bekleniyordu: %v", times)
+		t.Fatalf("docker ve npm bekleniyordu: %v", times)
 	}
-	// Son karar (tarihçe sırası değil, zaman sırası) kazanır.
-	if got := times["apt"]; got.Month() != 6 {
-		t.Fatalf("apt son kararı Haziran olmalı: %v", got)
+	if _, ok := times["apt"]; ok {
+		t.Fatalf("apt son kararı evetken haritada olmamalı: %v", times)
+	}
+	if got := times["npm"]; got.Month() != 5 {
+		t.Fatalf("npm reddetme zamanı Mayıs olmalı: %v", got)
+	}
+	if got := times["docker"]; got.Month() != 3 {
+		t.Fatalf("docker reddetme zamanı Mart olmalı: %v", got)
 	}
 	if got := readDecisionTimes(filepath.Join(dir, "yok.tsv")); len(got) != 0 {
 		t.Fatalf("yok dosya boş harita dönmeli: %v", got)

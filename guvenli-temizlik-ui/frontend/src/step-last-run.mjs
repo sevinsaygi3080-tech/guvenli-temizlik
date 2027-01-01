@@ -15,7 +15,7 @@ const LAST_RUN_KEYS = {
 // (config'den elle eklenmiş ya da budanmış) gerekçenin bilinmediği açıkça
 // söylenir — ikisi de "kapatma gerekçesiz" hükmü değildir, yalnızca
 // yeniden bakma önerisidir.
-export const SKIP_RECHECK_DAYS = 90;
+export const SKIP_RECHECK_DAYS = 30;
 
 export function skipRecheckHintHTML(step, t, escapeHTML) {
   if (!step?.disabled || step.decisionAgeDays === undefined) {

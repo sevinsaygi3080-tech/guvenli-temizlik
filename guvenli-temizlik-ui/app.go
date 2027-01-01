@@ -255,20 +255,28 @@ type stepRunInfo struct {
 // readStepRuns, adım günlüğünü okuyup adım başına SON terminal olayı (ya da
 // kesintide takılı kalan "basladi") döndürür. Bozuk kayıtlar sessizce atlanır;
 // günlük yoksa boş harita döner.
-// readDecisionTimes, kararlar.tsv'deki adım başına son karar zamanını
-// döndürür (betik record_decision biçimi: "zaman\tadım\tevet|hayır").
+// readDecisionTimes, kararlar.tsv'de son kararı "hayır" olan adımın o
+// kararın zamanını döndürür (betik record_decision biçimi:
+// "zaman\tadım\tevet|hayır"). Son karar evet ise adım reddin ardından
+// çalıştırılmış demektir; güncel kapatma kayıt dışı bir config
+// düzenlemesinden gelmiş olmalı ve yaşı bilinemez — haritada yer almaz
+// (çağıran -1 ile "kayıt yok" sayar).
 func readDecisionTimes(path string) map[string]time.Time {
-	out := map[string]time.Time{}
+	type lastDecision struct {
+		when    time.Time
+		refusal bool
+	}
+	last := map[string]lastDecision{}
 	f, err := os.Open(path)
 	if err != nil {
-		return out
+		return map[string]time.Time{}
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
 		parts := strings.Split(sc.Text(), "\t")
-		if len(parts) < 2 {
+		if len(parts) < 3 {
 			continue
 		}
 		when, err := time.ParseInLocation("2006-01-02 15:04:05", strings.TrimSpace(parts[0]), time.Local)
@@ -276,8 +284,14 @@ func readDecisionTimes(path string) map[string]time.Time {
 			continue
 		}
 		id := strings.TrimSpace(parts[1])
-		if cur, ok := out[id]; !ok || when.After(cur) {
-			out[id] = when
+		if cur, ok := last[id]; !ok || !when.Before(cur.when) {
+			last[id] = lastDecision{when: when, refusal: strings.TrimSpace(parts[2]) == "hayır"}
+		}
+	}
+	out := map[string]time.Time{}
+	for id, d := range last {
+		if d.refusal {
+			out[id] = d.when
 		}
 	}
 	return out
@@ -596,8 +610,9 @@ type BloatSpot struct {
 	// son ölçümden +30 gün sonrası öngörülen boyut. Yetersiz geçmişte 0.
 	GrowthPerDayBytes int64 `json:"growthPerDayBytes,omitempty"`
 	Forecast30dBytes  int64 `json:"forecast30dBytes,omitempty"`
-	// Tahmin kuşağı (app_growth.go): yoksa ikisi de 0 (gönderilmez).
-	ForecastLo30dBytes int64 `json:"forecastLo30dBytes,omitempty"`
+	// Tahmin kuşağı (app_growth.go): varlık üst sınırın gönderilmesiyle
+	// gösterilir; alt sınır 0'a kenetlenebilir (omitempty yok).
+	ForecastLo30dBytes int64 `json:"forecastLo30dBytes"`
 	ForecastHi30dBytes int64 `json:"forecastHi30dBytes,omitempty"`
 }
 
@@ -1170,6 +1185,8 @@ func (a *App) LastKesif() (ScanInfo, error) {
 		if f, ok := fitGrowth(pts); ok {
 			spots[i].GrowthPerDayBytes = f.perDayBytes
 			spots[i].Forecast30dBytes = f.in30dBytes
+			spots[i].ForecastLo30dBytes = f.bandLoBytes
+			spots[i].ForecastHi30dBytes = f.bandHiBytes
 		}
 		if spotMeasured(spots[i]) {
 			total += spots[i].Bytes

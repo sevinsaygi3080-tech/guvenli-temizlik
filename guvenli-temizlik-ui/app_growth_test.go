@@ -135,3 +135,18 @@ func TestFitGrowthBandClampsAtZero(t *testing.T) {
 		t.Fatalf("kuşak [0, üst] aralığında olmalı: %+v", f)
 	}
 }
+
+func TestFitGrowthBandAbsentWhenPerfectFit(t *testing.T) {
+	// Kaleıntı ve geri-test hatası sıfırsa kuşak gönderilmez:
+	// belirsizlik ölçülemiyor durumudur, kesinlik değil.
+	f, ok := fitGrowth([]growthPoint{growthPt(0, 0), growthPt(5, 5000), growthPt(10, 10000)})
+	if !ok {
+		t.Fatal("tahmin üretilmeli")
+	}
+	if f.bandLoBytes != 0 || f.bandHiBytes != 0 {
+		t.Fatalf("kusursuz uyumda kuşak olmamalı: %+v", f)
+	}
+	if f.in30dBytes != 40000 {
+		t.Fatalf("nokta tahmin yine de üretilmeli: %+v", f)
+	}
+}
