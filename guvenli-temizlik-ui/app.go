@@ -203,6 +203,10 @@ type StepInfo struct {
 	LastDetail string `json:"lastDetail"`
 	// Disabled: adım kalıcı atlama listesinde (ATLA); betik bu adımı koşmaz.
 	Disabled bool `json:"disabled,omitempty"`
+	// DecisionAgeDays: adımın son kullanıcı kararından (kararlar.tsv)
+	// bu yana geçen gün; -1 = kayıt yok. Kalıcı kapalı adımda
+	// yeniden-inceleme ipucunu besler (ön yüzde skipRecheckHintHTML).
+	DecisionAgeDays int64 `json:"decisionAgeDays"`
 }
 
 // Deletion semantics for cleanup steps.
@@ -251,6 +255,34 @@ type stepRunInfo struct {
 // readStepRuns, adım günlüğünü okuyup adım başına SON terminal olayı (ya da
 // kesintide takılı kalan "basladi") döndürür. Bozuk kayıtlar sessizce atlanır;
 // günlük yoksa boş harita döner.
+// readDecisionTimes, kararlar.tsv'deki adım başına son karar zamanını
+// döndürür (betik record_decision biçimi: "zaman\tadım\tevet|hayır").
+func readDecisionTimes(path string) map[string]time.Time {
+	out := map[string]time.Time{}
+	f, err := os.Open(path)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for sc.Scan() {
+		parts := strings.Split(sc.Text(), "\t")
+		if len(parts) < 2 {
+			continue
+		}
+		when, err := time.ParseInLocation("2006-01-02 15:04:05", strings.TrimSpace(parts[0]), time.Local)
+		if err != nil {
+			continue
+		}
+		id := strings.TrimSpace(parts[1])
+		if cur, ok := out[id]; !ok || when.After(cur) {
+			out[id] = when
+		}
+	}
+	return out
+}
+
 func readStepRuns(path string) map[string]stepRunInfo {
 	out := map[string]stepRunInfo{}
 	f, err := os.Open(path)
@@ -319,6 +351,9 @@ func knownStepID(id string) bool {
 func (a *App) GetAvailableSteps() []StepInfo {
 	infos := make([]StepInfo, len(stepCatalog))
 	copy(infos, stepCatalog)
+	for i := range infos {
+		infos[i].DecisionAgeDays = -1
+	}
 	if dir, err := scriptStateDir(); err == nil {
 		runs := readStepRuns(filepath.Join(dir, "islem-gunlugu-adimlar.tsv"))
 		for i := range infos {
@@ -326,6 +361,13 @@ func (a *App) GetAvailableSteps() []StepInfo {
 				infos[i].LastStatus = r.Status
 				infos[i].LastWhen = r.When
 				infos[i].LastDetail = r.Detail
+			}
+		}
+		times := readDecisionTimes(filepath.Join(dir, "kararlar.tsv"))
+		now := time.Now()
+		for i := range infos {
+			if when, ok := times[infos[i].ID]; ok {
+				infos[i].DecisionAgeDays = int64(now.Sub(when).Hours() / 24)
 			}
 		}
 	}

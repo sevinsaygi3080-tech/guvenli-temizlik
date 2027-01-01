@@ -691,6 +691,8 @@ export namespace main {
 	    lastStatus: string;
 	    lastWhen: string;
 	    lastDetail: string;
+	    disabled: boolean;
+	    decisionAgeDays: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new StepInfo(source);
@@ -704,6 +706,8 @@ export namespace main {
 	        this.lastStatus = source["lastStatus"];
 	        this.lastWhen = source["lastWhen"];
 	        this.lastDetail = source["lastDetail"];
+        this.disabled = source["disabled"];
+        this.decisionAgeDays = source["decisionAgeDays"];
 	    }
 	}
 	export class SystemProfile {

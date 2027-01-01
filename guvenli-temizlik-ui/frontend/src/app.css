@@ -436,6 +436,13 @@ textarea:focus-visible,
   margin-top: 0.35rem;
 }
 
+.step-recheck-hint {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.72rem;
+  color: var(--warn, #b7791f);
+}
+
 .hint {
   margin: 0.6rem 0 0 0;
   font-size: 0.72rem;
