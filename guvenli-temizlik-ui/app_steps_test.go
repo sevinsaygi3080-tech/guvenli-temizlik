@@ -62,18 +62,27 @@ func TestSetStepSkippedAddRemove(t *testing.T) {
 	if got, _ := readConfigValue(path, "ATLA"); got != "docker bilinmeyen_adim big" {
 		t.Fatalf("tekrar ekleme ATLA'yı değiştirmemeli: %q", got)
 	}
-	// Bilinmeyen adım kimliği reddedilir.
+	// Bilinmeyen adım kimliği reddedilir (ekleme de çıkarma da).
 	if err := app.SetStepSkipped("yok-boyle", true); err == nil {
 		t.Fatal("bilinmeyen adım kabul edilmemeli")
 	}
-	// Çıkarma ve son durumda boş liste "ATLA=" satırı olarak kalır.
-	for _, id := range []string{"docker", "bilinmeyen_adim", "big"} {
-		skipped := id != "bilinmeyen_adim"
-		if err := app.SetStepSkipped(id, !skipped); skipped && err != nil {
-			t.Fatal(err)
-		} else if !skipped && err == nil {
-			t.Fatal("bilinmeyen kimlik çıkarmada da reddedilmeli")
-		}
+	if err := app.SetStepSkipped("bilinmeyen_adim", false); err == nil {
+		t.Fatal("bilinmeyen kimlik çıkarmada da reddedilmeli")
+	}
+	// Çıkarma bilinenleri düşürür; bilinmeyen token korunur (kullanıcı verisi).
+	if err := app.SetStepSkipped("docker", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.SetStepSkipped("big", false); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := readConfigValue(path, "ATLA"); got != "bilinmeyen_adim" {
+		t.Fatalf("bilinmeyen token korunmalı: %q", got)
+	}
+	// Son bilinen adım çıkınca liste "ATLA=" satırı olarak kalır.
+	writeAtlaConf(t, path, "MIN_FILE_BYTES=1024\nATLA=apt\n")
+	if err := app.SetStepSkipped("apt", false); err != nil {
+		t.Fatal(err)
 	}
 	if got, ok := readConfigValue(path, "ATLA"); !ok || got != "" {
 		t.Fatalf("boş liste boş değer yazmalı: %q ok=%v", got, ok)
