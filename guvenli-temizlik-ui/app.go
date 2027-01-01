@@ -1048,8 +1048,9 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 	}
 	scanAt := time.Now().Unix()
 	for i := range report.Spots {
-		report.Spots[i].Trend = kesifTrend(history, report.Spots[i])
-		if f, ok := fitGrowth(kesifTrendPoints(history, report.Spots[i], scanAt)); ok {
+		pts := kesifTrendPoints(history, report.Spots[i], scanAt)
+		report.Spots[i].Trend = trendValues(pts)
+		if f, ok := fitGrowth(pts); ok {
 			report.Spots[i].GrowthPerDayBytes = f.perDayBytes
 			report.Spots[i].Forecast30dBytes = f.in30dBytes
 		}
@@ -1094,8 +1095,9 @@ func (a *App) LastKesif() (ScanInfo, error) {
 	copy(spots, last.Spots)
 	var total int64
 	for i := range spots {
-		spots[i].Trend = kesifTrend(history[:len(history)-1], spots[i])
-		if f, ok := fitGrowth(kesifTrendPoints(history[:len(history)-1], spots[i], last.AtUnix)); ok {
+		pts := kesifTrendPoints(history[:len(history)-1], spots[i], last.AtUnix)
+		spots[i].Trend = trendValues(pts)
+		if f, ok := fitGrowth(pts); ok {
 			spots[i].GrowthPerDayBytes = f.perDayBytes
 			spots[i].Forecast30dBytes = f.in30dBytes
 		}
@@ -1147,17 +1149,13 @@ func spotMeasured(s BloatSpot) bool {
 	return s.Status == "ok" || s.Status == "partial"
 }
 
-// kesifTrend returns the spot's measured byte values across the stored
-// scans (oldest first) plus the current scan, skipping scans where the
-// spot was missing or unmeasured. Values measured at a different
-// completeness than the current scan (ok vs partial) are also skipped:
-// a partial total sitting next to a full one would fake a rise or a dip.
-// Nil when the current scan itself is not measured or there is no
-// earlier comparable value.
-// kesifTrendPoints, kesifTrend değerlerinin zaman damgalı karşılığıdır:
-// her değer, geldiği taramanın AtUnix değeriyle eşlenir; güncel nokta
-// currentAt ile basılır. Böylece aynı seri hem sparkline hem de büyüme
-// modeline (app_growth.go) beslenebilir.
+// kesifTrendPoints collects the spot's comparable measurements across the
+// stored scans (oldest first) plus the current one at currentAt, skipping
+// scans where the spot was missing, unmeasured, or measured at a different
+// completeness (ok vs partial): a partial total next to a full one would
+// fake a rise or a dip. Nil when the current scan is unmeasured or no
+// comparable history exists. The same series feeds both the sparkline
+// (trendValues) and the growth model (app_growth.go).
 func kesifTrendPoints(history []kesifCacheEntry, current BloatSpot, currentAt int64) []growthPoint {
 	if !spotMeasured(current) {
 		return nil
@@ -1178,8 +1176,7 @@ func kesifTrendPoints(history []kesifCacheEntry, current BloatSpot, currentAt in
 	return points
 }
 
-func kesifTrend(history []kesifCacheEntry, current BloatSpot) []int64 {
-	points := kesifTrendPoints(history, current, 0)
+func trendValues(points []growthPoint) []int64 {
 	if points == nil {
 		return nil
 	}

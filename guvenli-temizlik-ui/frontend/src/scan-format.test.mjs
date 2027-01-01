@@ -128,7 +128,8 @@ test("growthForecastText yalnız tahmin varken metin üretir", () => {
   const fakeT = (key, params) => `${params.perDay}|${params.size}`;
   assert.equal(growthForecastText({}, fakeT), "");
   assert.equal(growthForecastText(null, fakeT), "");
-  assert.equal(growthForecastText({forecast30dBytes: 0, growthPerDayBytes: 1024}, fakeT), "");
+  assert.equal(growthForecastText({forecast30dBytes: 0, growthPerDayBytes: 1024}, fakeT), "▲ +1.0 KB|0 B");
+  assert.equal(growthForecastText({growthPerDayBytes: -512}, fakeT), "▼ -512 B|0 B");
   assert.equal(growthForecastText({forecast30dBytes: 2048, growthPerDayBytes: 1024}, fakeT), "▲ +1.0 KB|2.0 KB");
   assert.equal(growthForecastText({forecast30dBytes: 512, growthPerDayBytes: -512}, fakeT), "▼ -512 B|512 B");
   assert.equal(growthForecastText({forecast30dBytes: 512}, fakeT), "—|512 B");

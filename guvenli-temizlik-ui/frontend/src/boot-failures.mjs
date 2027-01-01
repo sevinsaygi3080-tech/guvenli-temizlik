@@ -35,7 +35,7 @@ export function createBootFailureReporter({showStatus, writeLog, t, plural, tran
         logText: lines.join('\n'),
       };
       showStatus(summary.statusText, 'error');
-      writeLog?.(summary.logText, 'açılış', false);
+      writeLog(summary.logText, 'açılış', false);
       return summary;
     },
   };
