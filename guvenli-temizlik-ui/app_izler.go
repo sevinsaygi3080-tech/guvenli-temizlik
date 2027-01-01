@@ -171,9 +171,18 @@ func deriveFolderExclusions(events []folderTraceEvent) []FolderExclusion {
 		if !mOn && !rOn {
 			continue
 		}
-		win := r.ev
-		if mOn && (!rOn || m.idx > r.idx) {
+		var win folderTraceEvent
+		switch {
+		case mOn && rOn:
+			if m.idx > r.idx {
+				win = m.ev
+			} else {
+				win = r.ev
+			}
+		case mOn:
 			win = m.ev
+		default:
+			win = r.ev
 		}
 		out = append(out, FolderExclusion{Path: key, Source: win.source, When: win.when})
 	}
