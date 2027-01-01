@@ -8,6 +8,12 @@ def rand_name():
 
 def main():
     n = int(sys.argv[1]) if len(sys.argv)>1 else 10000
+    # Deterministik seed: aynı argv ile aynı vakalar üretilir; hata olursa
+    # SEED satırı koşuyu tekrarlanabilir kılar. GT_FUZZ_SEED ortam değişkeni
+    # ya da 2. argüman tohumu ezer (geniş tarama için farklı tohumlar).
+    seed = int(sys.argv[2]) if len(sys.argv)>2 else int(os.environ.get("GT_FUZZ_SEED", "1"))
+    random.seed(seed)
+    print("SEED", seed, "N", n)
     with tempfile.TemporaryDirectory() as home:
         os.makedirs(os.path.join(home,"sub"), exist_ok=True)
         # create a symlink trap
