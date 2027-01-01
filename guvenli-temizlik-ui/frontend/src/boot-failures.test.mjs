@@ -1,95 +1,62 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {createBootFailureCollector, createBootFailureReporter, errorText, summarizeBootFailures} from './boot-failures.mjs';
-
-test('errorText: Error objects, plain strings and empty values', () => {
-  assert.equal(errorText(new Error('boom')), 'boom');
-  assert.equal(errorText('plain'), 'plain');
-  assert.equal(errorText(null), '');
-  assert.equal(errorText(undefined), '');
-  assert.equal(errorText(42), '42');
-});
-
-test('collector notes failures in order and drains them', () => {
-  const collector = createBootFailureCollector();
-  assert.equal(collector.size, 0);
-  collector.note('profile.title', new Error('profil yok'));
-  collector.note('trash.title', 'çöp yok');
-  assert.equal(collector.size, 2);
-  assert.deepEqual(collector.drain(), [
-    {nameKey: 'profile.title', message: 'profil yok'},
-    {nameKey: 'trash.title', message: 'çöp yok'},
-  ]);
-  assert.equal(collector.size, 0);
-  assert.deepEqual(collector.drain(), []);
-});
+import {createBootFailureReporter} from './boot-failures.mjs';
 
 const fakeT = (key) => ({'profile.title': 'Profil', 'trash.title': 'Çöp'}[key] ?? key);
 const fakePlural = (key, count) => `${key}:${count}`;
 
-test('summarizeBootFailures is null without failures', () => {
-  assert.equal(summarizeBootFailures([], {t: fakeT, plural: fakePlural}), null);
-  assert.equal(summarizeBootFailures(null, {t: fakeT, plural: fakePlural}), null);
-});
-
-test('summarizeBootFailures builds one status line and one log line per failure', () => {
-  const collector = createBootFailureCollector();
-  collector.note('profile.title', new Error('boom'));
-  collector.note('trash.title', null);
-  const summary = summarizeBootFailures(collector.drain(), {t: fakeT, plural: fakePlural});
-  assert.equal(summary.count, 2);
-  assert.equal(summary.statusText, 'boot.failed:2');
-  assert.equal(summary.logText, '[HATA] Profil: boom\n[HATA] Çöp');
-});
-
-test('summarizeBootFailures passes messages through the injected translator', () => {
-  const summary = summarizeBootFailures(
-    [{nameKey: 'profile.title', message: 'bilinen hata'}],
-    {t: fakeT, plural: fakePlural, translateMessage: (s) => s.toUpperCase()},
-  );
-  assert.equal(summary.logText, '[HATA] Profil: BILINEN HATA');
-});
-
-test('reporter shows one status + one closed log entry, then seals', () => {
+function setup(overrides = {}) {
   const statuses = [];
   const logs = [];
   const reporter = createBootFailureReporter({
-    collector: createBootFailureCollector(),
     showStatus: (text, kind) => statuses.push([text, kind]),
     writeLog: (text, label, open) => logs.push([text, label, open]),
     t: fakeT,
     plural: fakePlural,
+    translateMessage: (s) => s,
+    ...overrides,
   });
+  return {reporter, statuses, logs};
+}
 
-  // Nothing noted: report is a no-op and seals the reporter.
+test('hatasız açılışta rapor sessizdir ve sonraki notları toplamaz', () => {
+  const {reporter, statuses, logs} = setup();
   assert.equal(reporter.report(), null);
   assert.deepEqual(statuses, []);
   assert.deepEqual(logs, []);
   reporter.note('profile.title', new Error('geç'));
-  assert.equal(reporter.pending, 0);
+  assert.equal(reporter.report(), null);
+  assert.deepEqual(statuses, []);
 });
 
-test('reporter aggregates all boot failures into a single report', () => {
-  const statuses = [];
-  const logs = [];
-  const reporter = createBootFailureReporter({
-    collector: createBootFailureCollector(),
-    showStatus: (text, kind) => statuses.push([text, kind]),
-    writeLog: (text, label, open) => logs.push([text, label, open]),
-    t: fakeT,
-    plural: fakePlural,
-  });
+test('tek hata tek durum satırı ve tek günlük girdisi olur', () => {
+  const {reporter, statuses, logs} = setup();
+  reporter.note('profile.title', new Error('boom'));
+  const summary = reporter.report();
+  assert.equal(summary.count, 1);
+  assert.equal(summary.statusText, 'boot.failed:1');
+  assert.deepEqual(statuses, [['boot.failed:1', 'error']]);
+  assert.deepEqual(logs, [['[HATA] Profil: boom', 'açılış', false]]);
+});
+
+test('birden çok hata tek özette toplanır; ikinci rapor boştur', () => {
+  const {reporter, statuses, logs} = setup();
   reporter.note('profile.title', new Error('boom'));
   reporter.note('trash.title', 'kapalı');
-  assert.equal(reporter.pending, 2);
-
+  reporter.note('trash.title', null);
   const summary = reporter.report();
-  assert.equal(summary.count, 2);
-  assert.deepEqual(statuses, [['boot.failed:2', 'error']]);
-  assert.deepEqual(logs, [['[HATA] Profil: boom\n[HATA] Çöp: kapalı', 'açılış', false]]);
-
-  // Second report finds nothing left.
+  assert.equal(summary.count, 3);
+  assert.deepEqual(statuses, [['boot.failed:3', 'error']]);
+  assert.deepEqual(logs, [['[HATA] Profil: boom\n[HATA] Çöp: kapalı\n[HATA] Çöp', 'açılış', false]]);
   assert.equal(reporter.report(), null);
   assert.equal(statuses.length, 1);
+  assert.equal(logs.length, 1);
+});
+
+test('hata metinleri enjekte edilen çeviriden geçer', () => {
+  const {reporter, logs} = setup({translateMessage: (s) => s.replace('hata', 'HATA')});
+  reporter.note('profile.title', 'bilinen hata geldi');
+  reporter.report();
+  assert.deepEqual(logs, [['[HATA] Profil: bilinen HATA geldi', 'açılış', false]]);
 });
