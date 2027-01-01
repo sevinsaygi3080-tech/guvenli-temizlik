@@ -596,6 +596,9 @@ type BloatSpot struct {
 	// son ölçümden +30 gün sonrası öngörülen boyut. Yetersiz geçmişte 0.
 	GrowthPerDayBytes int64 `json:"growthPerDayBytes,omitempty"`
 	Forecast30dBytes  int64 `json:"forecast30dBytes,omitempty"`
+	// Tahmin kuşağı (app_growth.go): yoksa ikisi de 0 (gönderilmez).
+	ForecastLo30dBytes int64 `json:"forecastLo30dBytes,omitempty"`
+	ForecastHi30dBytes int64 `json:"forecastHi30dBytes,omitempty"`
 }
 
 // ScanInfo is the bloat report: what takes space, how much, and the safe next
@@ -1116,6 +1119,8 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 		if f, ok := fitGrowth(pts); ok {
 			report.Spots[i].GrowthPerDayBytes = f.perDayBytes
 			report.Spots[i].Forecast30dBytes = f.in30dBytes
+			report.Spots[i].ForecastLo30dBytes = f.bandLoBytes
+			report.Spots[i].ForecastHi30dBytes = f.bandHiBytes
 		}
 	}
 	// Cache the current scan (without nested trend series) and keep only
@@ -1128,6 +1133,8 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 		cached[i].Trend = nil
 		cached[i].GrowthPerDayBytes = 0
 		cached[i].Forecast30dBytes = 0
+		cached[i].ForecastLo30dBytes = 0
+		cached[i].ForecastHi30dBytes = 0
 	}
 	if record {
 		at := time.Now().Unix()

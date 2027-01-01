@@ -75,3 +75,63 @@ func TestKesifTrendPointsAlignsHistoryAndCurrent(t *testing.T) {
 		t.Fatalf("ölçülemeyen güncel konum nokta üretmemeli: %+v", got)
 	}
 }
+
+func TestFitGrowthBandAbsentWithTwoPoints(t *testing.T) {
+	// n=2'de kalıntı sıfırdır; kuşak sahte kesinlik üretirdi.
+	f, ok := fitGrowth([]growthPoint{growthPt(0, 0), growthPt(10, 10000)})
+	if !ok || f.bandLoBytes != 0 || f.bandHiBytes != 0 {
+		t.Fatalf("iki noktada kuşak olmamalı: %+v ok=%v", f, ok)
+	}
+}
+
+func TestFitGrowthBandWrapsPointEstimate(t *testing.T) {
+	// Gürültülü seri: kuşak nokta tahminini içermeli, alt sınır ≥ 0.
+	pts := []growthPoint{
+		growthPt(0, 10000), growthPt(3, 14000), growthPt(6, 12500),
+		growthPt(9, 19000), growthPt(12, 17500), growthPt(15, 23000),
+	}
+	f, ok := fitGrowth(pts)
+	if !ok {
+		t.Fatal("tahmin üretilmeli")
+	}
+	if f.bandHiBytes <= f.in30dBytes || f.bandLoBytes >= f.in30dBytes {
+		t.Fatalf("kuşak tahminin iki yanında olmalı: %+v", f)
+	}
+	if f.bandLoBytes < 0 {
+		t.Fatalf("alt sınır negatif olamaz: %+v", f)
+	}
+}
+
+func TestFitGrowthBandBacktestWidens(t *testing.T) {
+	// İlk 4 nokta düz eğri; son nokta ani sıçrama yapar. Geri-test
+	// hatası kalıntı σ'sından büyükse kuşağı o hata genişletir:
+	// kuşak, son noktanın sürprizini de içeren genişlikte olmalı.
+	pts := []growthPoint{
+		growthPt(0, 10000), growthPt(2, 11000), growthPt(4, 12000),
+		growthPt(6, 13000), growthPt(8, 40000),
+	}
+	f, ok := fitGrowth(pts)
+	if !ok {
+		t.Fatal("tahmin üretilmeli")
+	}
+	// Alt-seri eğimi 500/gün; son nokta öngörüsü 14000, hatası 26000.
+	// Kuşak yarı-genişliği en az geri-test hatası kadar olmalı.
+	half := f.bandHiBytes - f.in30dBytes
+	if half < 26000 {
+		t.Fatalf("geri-test hatası kuşağı genişletmeli: yarı=%d tahmin=%+v", half, f)
+	}
+}
+
+func TestFitGrowthBandClampsAtZero(t *testing.T) {
+	pts := []growthPoint{
+		growthPt(0, 90000), growthPt(3, 60000), growthPt(6, 75000),
+		growthPt(9, 40000), growthPt(12, 55000),
+	}
+	f, ok := fitGrowth(pts)
+	if !ok {
+		t.Fatal("tahmin üretilmeli")
+	}
+	if f.bandLoBytes < 0 || f.bandHiBytes < f.bandLoBytes {
+		t.Fatalf("kuşak [0, üst] aralığında olmalı: %+v", f)
+	}
+}

@@ -77,10 +77,20 @@ export function barPercent(value, max) {
 // öngörüsü tek solukta. Tahmin yoksa boş döner (çağıran göstermez).
 export function growthForecastText(spot, t) {
   if (spot?.forecast30dBytes === undefined && spot?.growthPerDayBytes === undefined) return '';
-  return t('scan.growthForecast', {
+  const params = {
     perDay: signedDelta(spot.growthPerDayBytes).text,
     size: formatBytes(spot.forecast30dBytes),
-  });
+  };
+  // Kuşak varsa nokta tahmin tek başına sunulmaz: aralık da yazılır.
+  // (Kısmi sıralama: kesin sıralama iddiası yerine belirsizlik görünür.)
+  if (spot.forecastHi30dBytes > spot.forecastLo30dBytes) {
+    return t('scan.growthForecastBand', {
+      ...params,
+      lo: formatBytes(spot.forecastLo30dBytes),
+      hi: formatBytes(spot.forecastHi30dBytes),
+    });
+  }
+  return t('scan.growthForecast', params);
 }
 
 // Envanter dosya etiketini rozet sınıfına eşler: eski amber, korumali mor,
