@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install deps
-        run: sudo apt-get update && sudo apt-get install -y python3 shellcheck libwebkit2gtk-4.1-dev libgtk-3-dev pkg-config xvfb
+        run: sudo apt-get update && sudo apt-get install -y python3 shellcheck libwebkit2gtk-4.1-dev libgtk-3-dev pkg-config xvfb xdotool
       - name: Shellcheck (tests)
         run: |
           shellcheck -s bash -S warning guvenli-temizlik-test.sh
@@ -38,7 +38,7 @@ jobs:
       - name: Shellcheck (main script)
         run: shellcheck -s bash -S warning guvenli-temizlik.sh install.sh
       - name: Shellcheck (packaging scripts)
-        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh scripts/ci-deb-roundtrip.sh scripts/ci-arm64-smoke.sh scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh scripts/packaging-test.sh scripts/restore-drill-test.sh scripts/release-imza-kur.sh scripts/surum-artir.sh scripts/aur-yayin.sh scripts/ppa-yayin.sh scripts/repro-check.sh
+        run: shellcheck -s bash -S warning scripts/build-deb.sh scripts/package.sh scripts/ci-deb-roundtrip.sh scripts/ci-arm64-smoke.sh scripts/build-rpm.sh scripts/build-ppa-source.sh scripts/ci-rpm-roundtrip.sh scripts/packaging-test.sh scripts/restore-drill-test.sh scripts/release-imza-kur.sh scripts/surum-artir.sh scripts/aur-yayin.sh scripts/ppa-yayin.sh scripts/repro-check.sh scripts/coldstart-check.sh
       - name: Run unit tests
         env:
           GUVENLI_TEMIZLIK_SHELLCHECK_ZORUNLU: "1"
@@ -87,6 +87,8 @@ jobs:
           if grep -qi panic /tmp/ui-smoke.log; then echo 'arayüz panikle düştü'; exit 1; fi
           if [ "$rc" -ne 124 ]; then echo "arayüz erken sonlandı (rc=$rc)"; exit 1; fi
           echo 'smoke OK: arayüz 25 sn ayakta kaldı'
+      - name: Cold-start benchmark
+        run: bash scripts/coldstart-check.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-amd64
