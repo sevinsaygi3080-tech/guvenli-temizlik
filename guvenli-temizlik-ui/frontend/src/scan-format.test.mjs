@@ -134,3 +134,22 @@ test("growthForecastText yalnız tahmin varken metin üretir", () => {
   assert.equal(growthForecastText({forecast30dBytes: 512, growthPerDayBytes: -512}, fakeT), "▼ -512 B|512 B");
   assert.equal(growthForecastText({forecast30dBytes: 512}, fakeT), "—|512 B");
 });
+
+test("growthForecastText kuşak varken aralık anahtarını kullanır", () => {
+  const bandT = (key, params) => `${key}|${params.lo}..${params.hi}`;
+  assert.equal(
+    growthForecastText({forecast30dBytes: 2048, growthPerDayBytes: 1024, forecastLo30dBytes: 1024, forecastHi30dBytes: 4096}, bandT),
+    "scan.growthForecastBand|1.0 KB..4.0 KB"
+  );
+  // Üst sınır yoksa kuşak da yok: eski anahtar.
+  const plainT = (key, params) => `${key}|${params.size}`;
+  assert.equal(
+    growthForecastText({forecast30dBytes: 2048, growthPerDayBytes: 1024}, plainT),
+    "scan.growthForecast|2.0 KB"
+  );
+  // Geniş kuşakta alt sınır 0'a kenetlenir; kuşak yine de gösterilir.
+  assert.equal(
+    growthForecastText({forecast30dBytes: 2048, growthPerDayBytes: 1024, forecastLo30dBytes: 0, forecastHi30dBytes: 4096}, bandT),
+    "scan.growthForecastBand|0 B..4.0 KB"
+  );
+});

@@ -10,7 +10,7 @@ import {createPackagesLoader} from './packages-loader.mjs';
 import {createPackagesRemover} from './packages-remove.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {createArmGuard} from './arm-guard.mjs';
-import {lastRunChipHTML} from './step-last-run.mjs';
+import {lastRunChipHTML, skipRecheckHintHTML} from './step-last-run.mjs';
 import {UPDATE_CACHE_KEY, UPDATE_DISMISSED_KEY, LATEST_RELEASE_URL, shouldCheckNow, updateCardVisible} from './update-check.mjs';
 import {createLogDrawer} from './log-drawer.mjs';
 import {createPlanView} from './plan-view.mjs';
@@ -521,6 +521,7 @@ function renderSteps() {
       <span class="step-desc">${escapeHTML(localizedStepLabel(s.id, s.label))}</span>
       ${lastRunChipHTML(s, t, escapeHTML)}
       ${s.disabled ? `<span class="step-enable-row"><button type="button" class="btn small enable-step" data-step="${escapeHTML(s.id)}">${t('steps.enable')}</button></span>` : ''}
+      ${skipRecheckHintHTML(s, t, escapeHTML)}
     </label>
   `).join("");
   syncStepCards();

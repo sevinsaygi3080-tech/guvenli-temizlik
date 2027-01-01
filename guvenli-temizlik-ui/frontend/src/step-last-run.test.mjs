@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import {lastRunChipHTML} from "./step-last-run.mjs";
+import {lastRunChipHTML, skipRecheckHintHTML, SKIP_RECHECK_DAYS} from "./step-last-run.mjs";
 
 function escapeHTML(s) {
   return String(s ?? "")
@@ -15,9 +15,14 @@ const STR = {
   'steps.lastRunError': "Son koşum {when}: hata",
   'steps.lastRunSkipped': "Son koşum {when}: atlandı",
   'steps.lastRunInterrupted': "Son koşum {when}: kesildi",
+  'steps.skipStale': 'Kapatma kararı {days} gün önce alındı',
+  'steps.skipNoRecord': 'gerekçe kayıtta yok',
+  'steps.lastRunUnmeasured': 'Son koşum {when}: kazanç ölçülemedi',
 };
-function t(key, {when}) {
-  return STR[key].replace("{when}", when || "");
+function t(key, params = {}) {
+  return (STR[key] || key)
+    .replace("{when}", params.when || "")
+    .replace("{days}", String(params.days ?? ""));
 }
 
 function chip(step) {
@@ -57,4 +62,35 @@ test("ayrıntı ve zaman HTML'den kaçar", () => {
   const html = chip({id: "apt", lastStatus: "hata", lastWhen: "<script>", lastDetail: "<b>x</b>"});
   assert.ok(!html.includes("<script>"));
   assert.ok(html.includes("&lt;script&gt;"));
+});
+
+test("eski kapatma kararı yeniden-inceleme ipucu gösterir", () => {
+  const html = skipRecheckHintHTML({disabled: true, decisionAgeDays: 214}, t, escapeHTML);
+  assert.match(html, /214 gün önce alındı/);
+  assert.match(html, /step-recheck-hint/);
+});
+
+test("sınır: SKIP_RECHECK_DAYS dolunca ipucu, altında yok", () => {
+  assert.notEqual(skipRecheckHintHTML({disabled: true, decisionAgeDays: SKIP_RECHECK_DAYS}, t, escapeHTML), "");
+  assert.equal(skipRecheckHintHTML({disabled: true, decisionAgeDays: SKIP_RECHECK_DAYS - 1}, t, escapeHTML), "");
+});
+
+test("karar kaydı yoksa gerekçe yokluğu açıkça söylenir", () => {
+  const html = skipRecheckHintHTML({disabled: true, decisionAgeDays: -1}, t, escapeHTML);
+  assert.match(html, /gerekçe kayıtta yok/);
+});
+
+test("etkin adımda ve tanımsız yaşta ipucu yok", () => {
+  assert.equal(skipRecheckHintHTML({disabled: false, decisionAgeDays: 500}, t, escapeHTML), "");
+  assert.equal(skipRecheckHintHTML({disabled: true}, t, escapeHTML), "");
+  assert.equal(skipRecheckHintHTML({}, t, escapeHTML), "");
+});
+
+test("kazancı ölçülemeyen bitmiş koşum olumlu sayılmaz", () => {
+  const html = chip({id: "apt", lastStatus: "bitti", lastWhen: "2026-12-24 10:00:00", lastDetail: "kazanç ölçülemedi"});
+  assert.match(html, /kazanç ölçülemedi/);
+  assert.match(html, /last-bilinmiyor/);
+  assert.ok(!html.includes("last-bitti"));
+  // Ayrıntı aynı bilgiyi tekrarlamaz.
+  assert.equal(html.split("ölçülemedi").length - 1, 1);
 });

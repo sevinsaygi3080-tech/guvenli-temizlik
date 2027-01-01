@@ -203,6 +203,10 @@ type StepInfo struct {
 	LastDetail string `json:"lastDetail"`
 	// Disabled: adım kalıcı atlama listesinde (ATLA); betik bu adımı koşmaz.
 	Disabled bool `json:"disabled,omitempty"`
+	// DecisionAgeDays: adımın son kullanıcı kararından (kararlar.tsv)
+	// bu yana geçen gün; -1 = kayıt yok. Kalıcı kapalı adımda
+	// yeniden-inceleme ipucunu besler (ön yüzde skipRecheckHintHTML).
+	DecisionAgeDays int64 `json:"decisionAgeDays"`
 }
 
 // Deletion semantics for cleanup steps.
@@ -251,6 +255,48 @@ type stepRunInfo struct {
 // readStepRuns, adım günlüğünü okuyup adım başına SON terminal olayı (ya da
 // kesintide takılı kalan "basladi") döndürür. Bozuk kayıtlar sessizce atlanır;
 // günlük yoksa boş harita döner.
+// readDecisionTimes, kararlar.tsv'de son kararı "hayır" olan adımın o
+// kararın zamanını döndürür (betik record_decision biçimi:
+// "zaman\tadım\tevet|hayır"). Son karar evet ise adım reddin ardından
+// çalıştırılmış demektir; güncel kapatma kayıt dışı bir config
+// düzenlemesinden gelmiş olmalı ve yaşı bilinemez — haritada yer almaz
+// (çağıran -1 ile "kayıt yok" sayar).
+func readDecisionTimes(path string) map[string]time.Time {
+	type lastDecision struct {
+		when    time.Time
+		refusal bool
+	}
+	last := map[string]lastDecision{}
+	f, err := os.Open(path)
+	if err != nil {
+		return map[string]time.Time{}
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for sc.Scan() {
+		parts := strings.Split(sc.Text(), "\t")
+		if len(parts) < 3 {
+			continue
+		}
+		when, err := time.ParseInLocation("2006-01-02 15:04:05", strings.TrimSpace(parts[0]), time.Local)
+		if err != nil {
+			continue
+		}
+		id := strings.TrimSpace(parts[1])
+		if cur, ok := last[id]; !ok || !when.Before(cur.when) {
+			last[id] = lastDecision{when: when, refusal: strings.TrimSpace(parts[2]) == "hayır"}
+		}
+	}
+	out := map[string]time.Time{}
+	for id, d := range last {
+		if d.refusal {
+			out[id] = d.when
+		}
+	}
+	return out
+}
+
 func readStepRuns(path string) map[string]stepRunInfo {
 	out := map[string]stepRunInfo{}
 	f, err := os.Open(path)
@@ -319,6 +365,9 @@ func knownStepID(id string) bool {
 func (a *App) GetAvailableSteps() []StepInfo {
 	infos := make([]StepInfo, len(stepCatalog))
 	copy(infos, stepCatalog)
+	for i := range infos {
+		infos[i].DecisionAgeDays = -1
+	}
 	if dir, err := scriptStateDir(); err == nil {
 		runs := readStepRuns(filepath.Join(dir, "islem-gunlugu-adimlar.tsv"))
 		for i := range infos {
@@ -326,6 +375,13 @@ func (a *App) GetAvailableSteps() []StepInfo {
 				infos[i].LastStatus = r.Status
 				infos[i].LastWhen = r.When
 				infos[i].LastDetail = r.Detail
+			}
+		}
+		times := readDecisionTimes(filepath.Join(dir, "kararlar.tsv"))
+		now := time.Now()
+		for i := range infos {
+			if when, ok := times[infos[i].ID]; ok {
+				infos[i].DecisionAgeDays = int64(now.Sub(when).Hours() / 24)
 			}
 		}
 	}
@@ -554,6 +610,10 @@ type BloatSpot struct {
 	// son ölçümden +30 gün sonrası öngörülen boyut. Yetersiz geçmişte 0.
 	GrowthPerDayBytes int64 `json:"growthPerDayBytes,omitempty"`
 	Forecast30dBytes  int64 `json:"forecast30dBytes,omitempty"`
+	// Tahmin kuşağı (app_growth.go): varlık üst sınırın gönderilmesiyle
+	// gösterilir; alt sınır 0'a kenetlenebilir (omitempty yok).
+	ForecastLo30dBytes int64 `json:"forecastLo30dBytes"`
+	ForecastHi30dBytes int64 `json:"forecastHi30dBytes,omitempty"`
 }
 
 // ScanInfo is the bloat report: what takes space, how much, and the safe next
@@ -1074,6 +1134,8 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 		if f, ok := fitGrowth(pts); ok {
 			report.Spots[i].GrowthPerDayBytes = f.perDayBytes
 			report.Spots[i].Forecast30dBytes = f.in30dBytes
+			report.Spots[i].ForecastLo30dBytes = f.bandLoBytes
+			report.Spots[i].ForecastHi30dBytes = f.bandHiBytes
 		}
 	}
 	// Cache the current scan (without nested trend series) and keep only
@@ -1086,6 +1148,8 @@ func (a *App) scanBloat(record bool) (ScanInfo, error) {
 		cached[i].Trend = nil
 		cached[i].GrowthPerDayBytes = 0
 		cached[i].Forecast30dBytes = 0
+		cached[i].ForecastLo30dBytes = 0
+		cached[i].ForecastHi30dBytes = 0
 	}
 	if record {
 		at := time.Now().Unix()
@@ -1121,6 +1185,8 @@ func (a *App) LastKesif() (ScanInfo, error) {
 		if f, ok := fitGrowth(pts); ok {
 			spots[i].GrowthPerDayBytes = f.perDayBytes
 			spots[i].Forecast30dBytes = f.in30dBytes
+			spots[i].ForecastLo30dBytes = f.bandLoBytes
+			spots[i].ForecastHi30dBytes = f.bandHiBytes
 		}
 		if spotMeasured(spots[i]) {
 			total += spots[i].Bytes

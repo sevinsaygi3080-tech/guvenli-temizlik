@@ -75,3 +75,80 @@ func TestKesifTrendPointsAlignsHistoryAndCurrent(t *testing.T) {
 		t.Fatalf("ölçülemeyen güncel konum nokta üretmemeli: %+v", got)
 	}
 }
+
+func TestFitGrowthBandAbsentWithTwoPoints(t *testing.T) {
+	// n=2'de kalıntı sıfırdır; kuşak sahte kesinlik üretirdi.
+	f, ok := fitGrowth([]growthPoint{growthPt(0, 0), growthPt(10, 10000)})
+	if !ok || f.bandLoBytes != 0 || f.bandHiBytes != 0 {
+		t.Fatalf("iki noktada kuşak olmamalı: %+v ok=%v", f, ok)
+	}
+}
+
+func TestFitGrowthBandWrapsPointEstimate(t *testing.T) {
+	// Gürültülü seri: kuşak nokta tahminini içermeli, alt sınır ≥ 0.
+	pts := []growthPoint{
+		growthPt(0, 10000), growthPt(3, 14000), growthPt(6, 12500),
+		growthPt(9, 19000), growthPt(12, 17500), growthPt(15, 23000),
+	}
+	f, ok := fitGrowth(pts)
+	if !ok {
+		t.Fatal("tahmin üretilmeli")
+	}
+	if f.bandHiBytes <= f.in30dBytes || f.bandLoBytes >= f.in30dBytes {
+		t.Fatalf("kuşak tahminin iki yanında olmalı: %+v", f)
+	}
+	if f.bandLoBytes < 0 {
+		t.Fatalf("alt sınır negatif olamaz: %+v", f)
+	}
+}
+
+func TestFitGrowthBandBacktestWidens(t *testing.T) {
+	// 11 nokta kusursuz eğri (1000 bayt/gün); son nokta +30000 sürpriz
+	// yapar. Kalıntı σ'sı bu yapıda geri-test hatasının (~%58'i)
+	// altında kalır; yarı-genişlik tam geri-test hatasına eşitlenmezse
+	// (geri-test kaldırılırsa) bu sınama düşer.
+	var pts []growthPoint
+	for d := int64(0); d <= 20; d += 2 {
+		pts = append(pts, growthPt(d, 10000+1000*d))
+	}
+	pts[len(pts)-1].bytes += 30000
+	f, ok := fitGrowth(pts)
+	if !ok {
+		t.Fatal("tahmin üretilmeli")
+	}
+	// Alt-seri kusursuz eğri: son nokta öngörüsü 30000, gerçek 60000;
+	// geri-test hatası 30000. Kuşak yarı-genişliği bunu taşımalı.
+	half := f.bandHiBytes - f.in30dBytes
+	if half < 29998 || half > 30002 {
+		t.Fatalf("yarı-genişlik geri-test hatasına (30000) eşitlenmeli: yarı=%d tahmin=%+v", half, f)
+	}
+}
+
+func TestFitGrowthBandClampsAtZero(t *testing.T) {
+	pts := []growthPoint{
+		growthPt(0, 90000), growthPt(3, 60000), growthPt(6, 75000),
+		growthPt(9, 40000), growthPt(12, 55000),
+	}
+	f, ok := fitGrowth(pts)
+	if !ok {
+		t.Fatal("tahmin üretilmeli")
+	}
+	if f.bandLoBytes < 0 || f.bandHiBytes < f.bandLoBytes {
+		t.Fatalf("kuşak [0, üst] aralığında olmalı: %+v", f)
+	}
+}
+
+func TestFitGrowthBandAbsentWhenPerfectFit(t *testing.T) {
+	// Kaleıntı ve geri-test hatası sıfırsa kuşak gönderilmez:
+	// belirsizlik ölçülemiyor durumudur, kesinlik değil.
+	f, ok := fitGrowth([]growthPoint{growthPt(0, 0), growthPt(5, 5000), growthPt(10, 10000)})
+	if !ok {
+		t.Fatal("tahmin üretilmeli")
+	}
+	if f.bandLoBytes != 0 || f.bandHiBytes != 0 {
+		t.Fatalf("kusursuz uyumda kuşak olmamalı: %+v", f)
+	}
+	if f.in30dBytes != 40000 {
+		t.Fatalf("nokta tahmin yine de üretilmeli: %+v", f)
+	}
+}

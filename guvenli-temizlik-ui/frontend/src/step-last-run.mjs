@@ -10,16 +10,41 @@ const LAST_RUN_KEYS = {
   basladi: 'steps.lastRunInterrupted',
 };
 
+// Kalıcı kapalı (ATLA) adımda yeniden-inceleme ipucu. Kapatma kararı
+// uzun süre incelenmeden sürerse yaşı gösterilir; karar kaydı hiç yoksa
+// (config'den elle eklenmiş ya da budanmış) gerekçenin bilinmediği açıkça
+// söylenir — ikisi de "kapatma gerekçesiz" hükmü değildir, yalnızca
+// yeniden bakma önerisidir.
+export const SKIP_RECHECK_DAYS = 30;
+
+export function skipRecheckHintHTML(step, t, escapeHTML) {
+  if (!step?.disabled || step.decisionAgeDays === undefined) {
+    return '';
+  }
+  if (step.decisionAgeDays < 0) {
+    return `<span class="step-recheck-hint">${escapeHTML(t('steps.skipNoRecord'))}</span>`;
+  }
+  if (step.decisionAgeDays >= SKIP_RECHECK_DAYS) {
+    return `<span class="step-recheck-hint">${escapeHTML(t('steps.skipStale', {days: step.decisionAgeDays}))}</span>`;
+  }
+  return '';
+}
+
 export function lastRunChipHTML(step, t, escapeHTML) {
-  const key = LAST_RUN_KEYS[step.lastStatus];
+  // Betik, kazancı ölçülemeyen bitmiş koşumu da "bitti" yazar; ayrıntı
+  // bunu söyler ("kazanç ölçülemedi"). Tamamlanma hükmü, ölçülemeyen
+  // sonucu olumlu bir değere çevirmez: çip bilinmiyorluğu açıkça gösterir.
+  const detail = (step.lastDetail || '').trim();
+  const unmeasured = step.lastStatus === 'bitti' && detail.includes('ölçülemedi');
+  const key = unmeasured ? 'steps.lastRunUnmeasured' : LAST_RUN_KEYS[step.lastStatus];
   if (!key) {
     return '';
   }
   const when = (step.lastWhen || '').trim();
-  const detail = (step.lastDetail || '').trim();
   const parts = [t(key, {when})];
-  if (detail) {
+  if (detail && !unmeasured) {
     parts.push(detail);
   }
-  return `<span class="step-last-run last-${escapeHTML(step.lastStatus)}">${escapeHTML(parts.join(' · '))}</span>`;
+  const cls = unmeasured ? 'bilinmiyor' : step.lastStatus;
+  return `<span class="step-last-run last-${escapeHTML(cls)}">${escapeHTML(parts.join(' · '))}</span>`;
 }

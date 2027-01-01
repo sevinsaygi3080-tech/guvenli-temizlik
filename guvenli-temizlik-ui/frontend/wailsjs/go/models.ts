@@ -9,6 +9,10 @@ export namespace main {
 	    status: string;
 	    note: string;
 	    trend?: number[];
+	    growthPerDayBytes?: number;
+	    forecast30dBytes?: number;
+	    forecastLo30dBytes?: number;
+	    forecastHi30dBytes?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new BloatSpot(source);
@@ -24,6 +28,10 @@ export namespace main {
 	        this.status = source["status"];
 	        this.note = source["note"];
 	        this.trend = source["trend"];
+        this.growthPerDayBytes = source["growthPerDayBytes"];
+        this.forecast30dBytes = source["forecast30dBytes"];
+        this.forecastLo30dBytes = source["forecastLo30dBytes"];
+        this.forecastHi30dBytes = source["forecastHi30dBytes"];
 	    }
 	}
 	export class CategoryInfo {
@@ -691,6 +699,8 @@ export namespace main {
 	    lastStatus: string;
 	    lastWhen: string;
 	    lastDetail: string;
+	    disabled: boolean;
+	    decisionAgeDays: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new StepInfo(source);
@@ -704,6 +714,8 @@ export namespace main {
 	        this.lastStatus = source["lastStatus"];
 	        this.lastWhen = source["lastWhen"];
 	        this.lastDetail = source["lastDetail"];
+        this.disabled = source["disabled"];
+        this.decisionAgeDays = source["decisionAgeDays"];
 	    }
 	}
 	export class SystemProfile {
