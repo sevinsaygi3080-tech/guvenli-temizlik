@@ -61,7 +61,7 @@ npm ci --ignore-scripts
 npm run build
 popd
 pushd guvenli-temizlik-ui
-GOFLAGS=-trimpath -buildvcs=false wails build -tags webkit2_41
+GOFLAGS='-trimpath -buildvcs=false' wails build -tags webkit2_41
 mv build/bin/guvenli-temizlik-ui ../guvenli-temizlik-ui-bin
 popd
 %endif
