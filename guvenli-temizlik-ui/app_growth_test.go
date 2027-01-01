@@ -103,22 +103,24 @@ func TestFitGrowthBandWrapsPointEstimate(t *testing.T) {
 }
 
 func TestFitGrowthBandBacktestWidens(t *testing.T) {
-	// İlk 4 nokta düz eğri; son nokta ani sıçrama yapar. Geri-test
-	// hatası kalıntı σ'sından büyükse kuşağı o hata genişletir:
-	// kuşak, son noktanın sürprizini de içeren genişlikte olmalı.
-	pts := []growthPoint{
-		growthPt(0, 10000), growthPt(2, 11000), growthPt(4, 12000),
-		growthPt(6, 13000), growthPt(8, 40000),
+	// 11 nokta kusursuz eğri (1000 bayt/gün); son nokta +30000 sürpriz
+	// yapar. Kalıntı σ'sı bu yapıda geri-test hatasının (~%58'i)
+	// altında kalır; yarı-genişlik tam geri-test hatasına eşitlenmezse
+	// (geri-test kaldırılırsa) bu sınama düşer.
+	var pts []growthPoint
+	for d := int64(0); d <= 20; d += 2 {
+		pts = append(pts, growthPt(d, 10000+1000*d))
 	}
+	pts[len(pts)-1].bytes += 30000
 	f, ok := fitGrowth(pts)
 	if !ok {
 		t.Fatal("tahmin üretilmeli")
 	}
-	// Alt-seri eğimi 500/gün; son nokta öngörüsü 14000, hatası 26000.
-	// Kuşak yarı-genişliği en az geri-test hatası kadar olmalı.
+	// Alt-seri kusursuz eğri: son nokta öngörüsü 30000, gerçek 60000;
+	// geri-test hatası 30000. Kuşak yarı-genişliği bunu taşımalı.
 	half := f.bandHiBytes - f.in30dBytes
-	if half < 26000 {
-		t.Fatalf("geri-test hatası kuşağı genişletmeli: yarı=%d tahmin=%+v", half, f)
+	if half < 29998 || half > 30002 {
+		t.Fatalf("yarı-genişlik geri-test hatasına (30000) eşitlenmeli: yarı=%d tahmin=%+v", half, f)
 	}
 }
 
