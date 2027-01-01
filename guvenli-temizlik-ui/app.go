@@ -201,6 +201,8 @@ type StepInfo struct {
 	LastStatus string `json:"lastStatus"`
 	LastWhen   string `json:"lastWhen"`
 	LastDetail string `json:"lastDetail"`
+	// Disabled: adım kalıcı atlama listesinde (ATLA); betik bu adımı koşmaz.
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 // Deletion semantics for cleanup steps.
@@ -286,24 +288,37 @@ func readStepRuns(path string) map[string]stepRunInfo {
 }
 
 // GetAvailableSteps returns the list of cleanup steps the script supports.
-func (a *App) GetAvailableSteps() []StepInfo {
-	infos := []StepInfo{
-		{ID: "apt", Label: "APT paket önbelleği", Semantics: SemanticsRedownloadable},
-		{ID: "journal", Label: "14 günden eski systemd günlükleri", Semantics: SemanticsRealDelete},
-		{ID: "tmpfiles", Label: "Süresi dolmuş geçici dosyalar", Semantics: SemanticsRealDelete},
-		{ID: "npm", Label: "NPM indirme önbelleği", Semantics: SemanticsRedownloadable},
-		{ID: "docker", Label: "Docker kullanılmayan imajlar ve build cache", Semantics: SemanticsCommandRemove},
-		{ID: "pip", Label: "pip ve uv paket önbellekleri", Semantics: SemanticsRedownloadable},
-		{ID: "pycache", Label: "Python __pycache__ dizinleri", Semantics: SemanticsRedownloadable},
-		{ID: "cache", Label: "Yeniden oluşan kullanıcı önbellekleri", Semantics: SemanticsRedownloadable},
-		{ID: "crash", Label: "Çökme raporları", Semantics: SemanticsRealDelete},
-		{ID: "coredump", Label: "Çekirdek dökümleri", Semantics: SemanticsRealDelete},
-		{ID: "oldlogs", Label: "Eski (rotasyonlu) günlük dosyaları", Semantics: SemanticsRealDelete},
-		{ID: "aptlists", Label: "APT paket listeleri", Semantics: SemanticsRedownloadable},
-		{ID: "browsercache", Label: "Tarayıcı önbellekleri", Semantics: SemanticsRedownloadable},
-		{ID: "dup", Label: "Birebir aynı dosyalar", Semantics: SemanticsUserFile},
-		{ID: "big", Label: "Büyük dosyalar", Semantics: SemanticsUserFile},
+// stepCatalog, betiğin STEP_TABLE kimlikleriyle aynı listedir.
+var stepCatalog = []StepInfo{
+	{ID: "apt", Label: "APT paket önbelleği", Semantics: SemanticsRedownloadable},
+	{ID: "journal", Label: "14 günden eski systemd günlükleri", Semantics: SemanticsRealDelete},
+	{ID: "tmpfiles", Label: "Süresi dolmuş geçici dosyalar", Semantics: SemanticsRealDelete},
+	{ID: "npm", Label: "NPM indirme önbelleği", Semantics: SemanticsRedownloadable},
+	{ID: "docker", Label: "Docker kullanılmayan imajlar ve build cache", Semantics: SemanticsCommandRemove},
+	{ID: "pip", Label: "pip ve uv paket önbellekleri", Semantics: SemanticsRedownloadable},
+	{ID: "pycache", Label: "Python __pycache__ dizinleri", Semantics: SemanticsRedownloadable},
+	{ID: "cache", Label: "Yeniden oluşan kullanıcı önbellekleri", Semantics: SemanticsRedownloadable},
+	{ID: "crash", Label: "Çökme raporları", Semantics: SemanticsRealDelete},
+	{ID: "coredump", Label: "Çekirdek dökümleri", Semantics: SemanticsRealDelete},
+	{ID: "oldlogs", Label: "Eski (rotasyonlu) günlük dosyaları", Semantics: SemanticsRealDelete},
+	{ID: "aptlists", Label: "APT paket listeleri", Semantics: SemanticsRedownloadable},
+	{ID: "browsercache", Label: "Tarayıcı önbellekleri", Semantics: SemanticsRedownloadable},
+	{ID: "dup", Label: "Birebir aynı dosyalar", Semantics: SemanticsUserFile},
+	{ID: "big", Label: "Büyük dosyalar", Semantics: SemanticsUserFile},
+}
+
+func knownStepID(id string) bool {
+	for _, s := range stepCatalog {
+		if s.ID == id {
+			return true
+		}
 	}
+	return false
+}
+
+func (a *App) GetAvailableSteps() []StepInfo {
+	infos := make([]StepInfo, len(stepCatalog))
+	copy(infos, stepCatalog)
 	if dir, err := scriptStateDir(); err == nil {
 		runs := readStepRuns(filepath.Join(dir, "islem-gunlugu-adimlar.tsv"))
 		for i := range infos {
@@ -313,6 +328,10 @@ func (a *App) GetAvailableSteps() []StepInfo {
 				infos[i].LastDetail = r.Detail
 			}
 		}
+	}
+	skipped, _ := skippedStepIDs()
+	for i := range infos {
+		infos[i].Disabled = skipped[infos[i].ID]
 	}
 	return infos
 }

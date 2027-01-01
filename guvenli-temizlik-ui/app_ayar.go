@@ -113,6 +113,17 @@ func (a *App) KesifAyarlariKaydet(alertBytes int64, alertPct int) error {
 	if err != nil {
 		return fmt.Errorf("yapılandırma yolu belirlenemedi: %w", err)
 	}
+	if err := writeConfigSetting(path, "KESIF_ALERT_BYTES", strconv.FormatInt(alertBytes, 10)); err != nil {
+		return err
+	}
+	return writeConfigSetting(path, "KESIF_ALERT_PCT", strconv.Itoa(alertPct))
+}
+
+// writeConfigSetting, yapılandırma dosyasında anahtarın ilk satırını
+// yerinde değiştirir (sonrakileri düşürür), yoksa sona ekler; dosya aynı
+// dizinde geçici adla atomik yerine konur. Betiğin write_config_setting
+// davranışını aynalar.
+func writeConfigSetting(path, key, value string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -125,29 +136,23 @@ func (a *App) KesifAyarlariKaydet(alertBytes int64, alertPct int) error {
 	}
 	// İlk eşleşme yeni değerle değiştirilir, sonrakiler düşürülür; dosya
 	// tekilleşir (betiğin write_config_setting davranışıyla aynı).
-	setLine := func(key, value string) {
-		replaced := false
-		var kept []string
-		for _, line := range lines {
-			k, _, ok := strings.Cut(line, "=")
-			if ok && strings.TrimSpace(k) == key {
-				if !replaced {
-					kept = append(kept, key+"="+value)
-					replaced = true
-				}
-				continue
+	replaced := false
+	var kept []string
+	for _, line := range lines {
+		k, _, ok := strings.Cut(line, "=")
+		if ok && strings.TrimSpace(k) == key {
+			if !replaced {
+				kept = append(kept, key+"="+value)
+				replaced = true
 			}
-			kept = append(kept, line)
+			continue
 		}
-		if !replaced {
-			kept = append(kept, key+"="+value)
-		}
-		lines = kept
+		kept = append(kept, line)
 	}
-	setLine("KESIF_ALERT_BYTES", strconv.FormatInt(alertBytes, 10))
-	setLine("KESIF_ALERT_PCT", strconv.Itoa(alertPct))
-
-	content := strings.Join(lines, "\n") + "\n"
+	if !replaced {
+		kept = append(kept, key+"="+value)
+	}
+	content := strings.Join(kept, "\n") + "\n"
 	tmp, err := os.CreateTemp(dir, ".guvenli-temizlik.*")
 	if err != nil {
 		return err
@@ -162,6 +167,68 @@ func (a *App) KesifAyarlariKaydet(alertBytes int64, alertPct int) error {
 		return err
 	}
 	return os.Rename(tmpName, path)
+}
+
+// atlaTokens, ATLA değerini boşluk/tab/virgülle ayrıştırır;
+// betiğin parse_step_list token düzeninin aynısı.
+func atlaTokens(raw string) []string {
+	return strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == ','
+	})
+}
+
+// skippedStepIDs, betiğin kalıcı atlama listesini (ATLA) döndürür.
+// Öncelik betikle aynı: ATLA ortam değişkeni config dosyasını ezer.
+func skippedStepIDs() (map[string]bool, bool) {
+	raw := ""
+	envSet := false
+	if v, set := os.LookupEnv("ATLA"); set {
+		raw, envSet = v, true
+	} else if path, err := kesifConfigPath(); err == nil {
+		raw, _ = readConfigValue(path, "ATLA")
+	}
+	out := map[string]bool{}
+	for _, tok := range atlaTokens(raw) {
+		out[tok] = true
+	}
+	return out, envSet
+}
+
+// SetStepSkipped, adımı kalıcı atlama listesine (ATLA) ekler veya çıkarır.
+// Liste betikle paylaşılır: atlanan adım CLI'de de koşmaz. ATLA ortam
+// değişkeni ayarlıyken yazma reddedilir (yazılan değer etkisiz olurdu).
+// Boş liste "ATLA=" satırı olarak kalır; betik de öyle yazar.
+func (a *App) SetStepSkipped(stepID string, skipped bool) error {
+	if !knownStepID(stepID) {
+		return fmt.Errorf("bilinmeyen adım: %s", stepID)
+	}
+	if _, set := os.LookupEnv("ATLA"); set {
+		return fmt.Errorf("ATLA ortam değişkeni ayarlı; önce onu kaldırın")
+	}
+	path, err := kesifConfigPath()
+	if err != nil {
+		return fmt.Errorf("yapılandırma yolu belirlenemedi: %w", err)
+	}
+	var ids []string
+	seen := map[string]bool{}
+	if v, ok := readConfigValue(path, "ATLA"); ok {
+		for _, tok := range atlaTokens(v) {
+			if !seen[tok] {
+				seen[tok] = true
+				ids = append(ids, tok)
+			}
+		}
+	}
+	out := make([]string, 0, len(ids)+1)
+	for _, id := range ids {
+		if id != stepID {
+			out = append(out, id)
+		}
+	}
+	if skipped {
+		out = append(out, stepID)
+	}
+	return writeConfigSetting(path, "ATLA", strings.Join(out, " "))
 }
 
 // DurumAyarlari, aracın kendi kalıcı kayıtlarının büyüme bütçesidir.

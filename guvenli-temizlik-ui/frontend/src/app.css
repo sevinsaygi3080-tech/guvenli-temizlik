@@ -425,6 +425,17 @@ textarea:focus-visible,
   border: 1px solid #0f766e;
 }
 
+.tag.off {
+  background: rgba(127, 29, 29, 0.3);
+  color: #fca5a5;
+  border: 1px solid #991b1b;
+}
+
+.step-enable-row {
+  display: block;
+  margin-top: 0.35rem;
+}
+
 .hint {
   margin: 0.6rem 0 0 0;
   font-size: 0.72rem;

@@ -114,6 +114,10 @@ export function RestoreStateSnapshot() {
   return window['go']['main']['App']['RestoreStateSnapshot']();
 }
 
+export function SetStepSkipped(arg1, arg2) {
+  return window['go']['main']['App']['SetStepSkipped'](arg1, arg2);
+}
+
 export function ScanBloat() {
   return window['go']['main']['App']['ScanBloat']();
 }

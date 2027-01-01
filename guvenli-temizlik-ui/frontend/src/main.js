@@ -2,7 +2,7 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, RestoreStateSnapshot, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SystemProfile, TrashStatus, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, RestoreStateSnapshot, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SetStepSkipped, SystemProfile, TrashStatus, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
 import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime';
 import {barPercent, escapeHTML, formatBytes, growingSpots, growthForecastText, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
@@ -512,13 +512,15 @@ function renderSteps() {
   stepsGrid.innerHTML = availableSteps.map((s) => `
     <label class="step-card${isPlanStepId(s.id) ? ' file-step' : ''}">
       <span class="row">
-        <input type="checkbox" class="step-cb" value="${escapeHTML(s.id)}" checked>
+        <input type="checkbox" class="step-cb" value="${escapeHTML(s.id)}"${s.disabled ? '' : ' checked'}>
         <span class="step-name">${escapeHTML(s.id)}</span>
         <span class="tag ${isPlanStepId(s.id) ? 'file' : 'sys'}">${isPlanStepId(s.id) ? t('steps.tagPlan') : t('steps.tagSystem')}</span>
         ${SEMANTICS_KEYS[s.semantics] ? `<span class="tag sem"${SEMANTICS_TITLE_KEYS[s.semantics] ? ` title="${escapeHTML(t(SEMANTICS_TITLE_KEYS[s.semantics]))}"` : ''}>${t(SEMANTICS_KEYS[s.semantics])}</span>` : ''}
+        ${s.disabled ? `<span class="tag off">${t('steps.off')}</span>` : ''}
       </span>
       <span class="step-desc">${escapeHTML(localizedStepLabel(s.id, s.label))}</span>
       ${lastRunChipHTML(s, t, escapeHTML)}
+      ${s.disabled ? `<span class="step-enable-row"><button type="button" class="btn small enable-step" data-step="${escapeHTML(s.id)}">${t('steps.enable')}</button></span>` : ''}
     </label>
   `).join("");
   syncStepCards();
@@ -813,6 +815,24 @@ stepsGrid.addEventListener("change", (event) => {
     syncStepCards();
     syncCats();
     invalidatePlan();
+  }
+});
+
+// Kalıcı kapalı adımın "Etkinleştir" düğmesi: ATLA listesinden çıkarır ve
+// kartları tazeler. Düğme <label> içinde; preventDefault, kartın
+// işaretlenmesini engeller (geri alma Go tarafında kalıcıdır).
+stepsGrid.addEventListener("click", async (event) => {
+  const btn = event.target.classList?.contains("enable-step") ? event.target : null;
+  if (!btn) return;
+  event.preventDefault();
+  const stepId = btn.dataset.step;
+  try {
+    await SetStepSkipped(stepId, false);
+    availableSteps = await GetAvailableSteps();
+    renderSteps();
+    showStatus(t('steps.enabledNow', {step: stepId}), "success");
+  } catch (err) {
+    showStatus(t('steps.enableFailed', {error: String(err?.message || err)}), "error");
   }
 });
 document.addEventListener("change", (event) => {
