@@ -3893,7 +3893,10 @@ _iz_yaz() {
 # izlekten de (elle / geri-alma) son olay + son 100 satır tutulur. Böylece
 # eski bir haric/geri-alindi satırı, toplu silme gürültüsü arasında kaybolmaz.
 iz_sikistir() {
-    local tmp="$IZLER_FILE.tmp"
+    # mktemp aynı dizinde 0600 ile oluşturur: sıkıştırılmış dosya da
+    # özgün iz dosyası gibi diğer yerel kullanıcılara kapalı kalır.
+    local tmp
+    tmp=$(mktemp "${IZLER_FILE}.tmp.XXXXXX" 2>/dev/null) || return 1
     LC_ALL=C awk -v home="${HOME%/}" -F'\t' '
         function dizin(p,    n, a, i, out) {
             if (p == "/") return "/"

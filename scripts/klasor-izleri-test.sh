@@ -142,6 +142,8 @@ haric_liste=$(iz_haric_dizinler)
     fail "budama sonrası eski işaret korunmalı: [$haric_liste]"
 satir=$(wc -l <"$IZLER_FILE")
 (( satir < 300 )) || fail "budama satır sayısını azaltmalı: $satir"
+perm=$(stat -c%a "$IZLER_FILE" 2>/dev/null || true)
+[[ -z $perm || $perm == 600 ]] || fail "budanmış iz dosyası 0600 olmalı: $perm"
 pass "budama: eski haric işareti toplu silme gürültüsünde kaybolmaz"
 
 # --- 6) Geri yüklenip oturumu boşaltılan dosya korumayı düşürmez ------------
