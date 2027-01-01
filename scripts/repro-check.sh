@@ -66,7 +66,11 @@ touch "$root/guvenli-temizlik.sh"
     bash scripts/package.sh 0.0.0-repro >/dev/null
     mv guvenli-temizlik-0.0.0-repro.tar.gz "$work/out/src2.tgz"
 )
+before=$fail
 compare "kaynak arşivi" "$work/out/src1.tgz" "$work/out/src2.tgz"
+if (( fail > before )); then
+    echo "::error::kaynak arşivi üye farkı: $(diff <(tar -tzf "$work/out/src1.tgz" 2>/dev/null) <(tar -tzf "$work/out/src2.tgz" 2>/dev/null) | head -12 | tr '\n' '|' || true)" >&2
+fi
 
 # --- .rpm: rpmbuild varsa ---
 if command -v rpmbuild >/dev/null 2>&1; then

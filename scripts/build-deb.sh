@@ -92,5 +92,8 @@ Description: Güvenli ve öngörülebilir Linux disk temizliği
  systemd görevleriyle.
 EOF
 
+# dpkg-deb sürüm farklarından bağımsız: arşiv üyesi damgalarını da kilitle.
+find "$stage" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+
 dpkg-deb --root-owner-group --build "$stage" "$out"
 echo "Oluşturuldu: $out"
