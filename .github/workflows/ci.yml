@@ -48,7 +48,7 @@ jobs:
       - name: Reproducible build comparison
         run: bash scripts/repro-check.sh
       - name: Shellcheck (fixture scripts)
-        run: shellcheck -s bash -S warning scripts/doctor-check.sh scripts/budget-check.sh scripts/kaldir.sh scripts/kaldir-test.sh scripts/gercek-duman.sh scripts/sudoers-kur.sh scripts/check-appimage-tools.sh scripts/atspi-test.sh scripts/check.sh scripts/onceki-durum-test.sh scripts/klasor-izleri-test.sh
+        run: shellcheck -s bash -S warning scripts/doctor-check.sh scripts/budget-check.sh scripts/kaldir.sh scripts/kaldir-test.sh scripts/gercek-duman.sh scripts/sudoers-kur.sh scripts/check-appimage-tools.sh scripts/atspi-test.sh scripts/check.sh scripts/onceki-durum-test.sh scripts/klasor-izleri-test.sh scripts/deneme-test.sh
       - name: Doctor/bütçe/kaldırma fixture testleri
         run: |
           bash scripts/doctor-check.sh
@@ -60,6 +60,8 @@ jobs:
         run: bash scripts/onceki-durum-test.sh
       - name: Klasor izleri fixture
         run: bash scripts/klasor-izleri-test.sh
+      - name: Deneme kaydi fixture
+        run: bash scripts/deneme-test.sh
       - name: Build frontend (for Go embed)
         working-directory: guvenli-temizlik-ui/frontend
         run: |

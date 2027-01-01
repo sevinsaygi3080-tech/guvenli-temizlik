@@ -88,6 +88,33 @@ kaynak katmanı). Ön yüzde `lastRunChipHTML`, bu ayrıntıyı görünce hükm�
 Ayrıntı metni ikinci kez yazılmaz (aynı olgu tek hücreye — çift sayım
 yasağı, 21.5).
 
+### M4. Deneme kaydı: beklenen kazanç gerçekleşenle yan yana (21.3)
+
+*Kitap dayanağı:* Deneme kaydı, uygulama *öncesi* yazılmış beklenti ile
+uygulama *sonrası* gerçekleşenin aynı kayda düşmesidir (21.3). Hüküm
+katsayılar sonradan değiştirilerek kurtarılmaz; tutmadı da kayda geçer
+ve silinmez. Form sırası korunur: beklenti önce yazılır, hüküm sonra.
+
+*Uygulamadaki karşılığı:* Plan satırlarının boyutları toplamı, uygulama
+öncesi yazılı beklentidir (plan dosyası satırlarıyla birlikte durur).
+Uygulama, doğrulanmış silmelerin bayt toplamını gerçekleşen olarak aynı
+kayda düşer.
+
+- Betik `apply_plan` sonunda `denemeler.tsv`'ye yazar:
+  `zaman<TAB>beklenen<TAB>gerçekleşen<TAB>hüküm`. Bayt alanı boşsa hücre
+  ölçülememiştir; hüküm o durumda "belirlenemiyor"dur (üç değer ilkesi).
+- Hüküm düz karşılaştırmadır: gerçekleşen ≥ beklenen → "tuttu"; altı →
+  "tutmadı". Eşik sonradan ayarlanmaz; katsayı kurtarma yasağı hükümde
+  de geçerlidir — tutmayan deneme, katsayıyı gerekçe göstererek
+  açıklanamaz, yanına yeni deneme eklenir.
+- Devam koşusu (koşu > 1) temiz deneme değildir: ölçülen kazanç o
+  koşunun olurdu, beklenen plan toplamıdır. Bu yüzden ikinci koşuda
+  kayıt yazılmaz; ilk koşunun kaydı olduğu gibi durur.
+- Makbuz bloğuna tek satır düşer ("deneme: beklenen X · gerçekleşen Y ·
+  tuttu/tutmadı") ve arayüz makbuz kartında görünür.
+- Go `LastTrial()` (app_deneme.go) son kaydı yapılandırır; baytlar
+  -1 = ölçülemedi olarak sunulur.
+
 ## Sınır tablosu (22.4 uyarlaması)
 
 | Kayıt | Kurulabilecek sonuç | Kurulamayacak sonuç |
@@ -99,6 +126,7 @@ yasağı, 21.5).
 | Kuşak yok (n=2) | Eğim tahmini var; belirsizlik ölçülemiyor | Nokta değerin kesinliği |
 | Spot durumu `partial`/`eski` | Ölçüm eksik / değer taşınmış | Spot baytının güncel kesin değeri |
 | Son koşum çipi (eski tarihli) | O tarihteki koşumun sonucu | Adımın *bugünkü* durumu |
+| `denemeler.tsv` kaydı (beklenen/gerçekleşen) | Beklentinin bu koşuda tuttuğu/tutmadı (düz karşılaştırma) | "Model doğrulandı" — tek deneme katsayıları doğrulamaz |
 
 Bu tablonun kuralı: bir aşamadaki yeterli kanıt, sonraki aşamaya
 kendiliğinden kesinlik aktarmaz (22.4).
@@ -115,6 +143,9 @@ Arayüz metinleri yazılırken şu kalıplar denetlenir:
   ayrıca gösterilir (M1).
 - Tahmin sayıları, ölçüm gibi sunulamaz; kuşak ya da "tahmini" işareti
   zorunludur (M2).
+- Deneme hükmü ("tuttu") yalnız kayıtlı iki sayının düz
+  karşılaştırmasıdır; katsayı sonradan ayarlanarak hüküm kurtarılamaz,
+  tutmadı kaydı da durur (M4).
 
 ## Henüz uygulanmayan yöntemler (tasarım notları)
 
@@ -131,11 +162,6 @@ Arayüz metinleri yazılırken şu kalıplar denetlenir:
   açık olmasına bağlıdır. Hangi pencerenin kapalı olduğunu adlandıran
   bir teşhis (araç yok / yol yok / kaynak yok) bu üç değeri ayırt
   eder; bugün üçü de "adım atlandı/boş" tablosunda eriyebilir.
-- **Deneme kaydı (21.3) genişletmesi:** Plan özetindeki beklenen kazanç
-  zaten uygulama *öncesi* yazılmış bir beklentidir. Plan sonrası
-  gerçekleşen kazançla yan yana gösterilmesi, en küçük tamamlanabilir
-  deneme kaydıdır; "beklenen kazanç tuttu/tutmadı" hükmü, katsayıları
-  sonradan değiştirmeden (kurtarma yasağı) kayıtlı kalır.
 - **Karar alanı daralması göstergesi (11):** Zaman içinde seçilebilir
   adım sayısının ve her adımın katman durumunun (görünür mü, seçili
   mi, kapalı mı) dökümü; daralmanın hangi kanaldan (maddi/bilgisel/

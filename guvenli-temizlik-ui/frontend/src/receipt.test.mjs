@@ -55,6 +55,17 @@ test('blok yokken Bosaltma makbuzu satiri da yakalanir', () => {
   ]);
 });
 
+test('deneme satırı makbuz kartına girer', () => {
+  const out = [
+    'Makbuz özeti: Toplam kazanç 6 KB (6000 bayt) | başarılı 2 | atlanan 0 | hatalı 0',
+    'deneme: beklenen 6 KB (6000 bayt) · gerçekleşen 6 KB (6000 bayt) · tuttu',
+  ].join('\n');
+  assert.deepEqual(receiptLines(out), [
+    'Makbuz özeti: Toplam kazanç 6 KB (6000 bayt) | başarılı 2 | atlanan 0 | hatalı 0',
+    'deneme: beklenen 6 KB (6000 bayt) · gerçekleşen 6 KB (6000 bayt) · tuttu',
+  ]);
+});
+
 test('boş ya da makbuzsuz çıktıda boş dizi', () => {
   assert.deepEqual(receiptLines(''), []);
   assert.deepEqual(receiptLines(null), []);

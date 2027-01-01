@@ -44,6 +44,8 @@ export function KesifAyarlariKaydet(arg1:number,arg2:number):Promise<void>;
 
 export function InventoryShortcuts():Promise<Array<main.InventoryShortcut>>;
 
+export function LastTrial():Promise<main.TrialRecord | null>;
+
 export function LastInventory():Promise<main.RememberedInventory>;
 
 export function LastKesif():Promise<main.ScanInfo>;
