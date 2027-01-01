@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { barPercent, escapeHTML, formatBytes, growingSpots, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta } from "./scan-format.mjs";
+import { barPercent, escapeHTML, formatBytes, growingSpots, growthForecastText, labelClass, signedDelta, sparklinePoints, spotSizeText, trendDelta } from "./scan-format.mjs";
 
 test("formatBytes sınırlar ve birim eşikleri", () => {
   assert.equal(formatBytes(0), "0 B");
@@ -122,4 +122,14 @@ test("sparklinePoints yükseklik sıfırsa boş döner, NaN noktaları eler", ()
 
 test("formatBytes TB üst sınırında değeri katlamayı sürdürür", () => {
   assert.equal(formatBytes(1024 ** 5), "1024.0 TB");
+});
+
+test("growthForecastText yalnız tahmin varken metin üretir", () => {
+  const fakeT = (key, params) => `${params.perDay}|${params.size}`;
+  assert.equal(growthForecastText({}, fakeT), "");
+  assert.equal(growthForecastText(null, fakeT), "");
+  assert.equal(growthForecastText({forecast30dBytes: 0, growthPerDayBytes: 1024}, fakeT), "");
+  assert.equal(growthForecastText({forecast30dBytes: 2048, growthPerDayBytes: 1024}, fakeT), "▲ +1.0 KB|2.0 KB");
+  assert.equal(growthForecastText({forecast30dBytes: 512, growthPerDayBytes: -512}, fakeT), "▼ -512 B|512 B");
+  assert.equal(growthForecastText({forecast30dBytes: 512}, fakeT), "—|512 B");
 });
