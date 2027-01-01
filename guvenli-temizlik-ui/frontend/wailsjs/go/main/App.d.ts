@@ -62,6 +62,8 @@ export function ScanBloat():Promise<main.ScanInfo>;
 
 export function ScanBloatNoHistory():Promise<main.ScanInfo>;
 
+export function SetStepSkipped(arg1:string,arg2:boolean):Promise<void>;
+
 export function ScanInventory():Promise<main.InventoryInfo>;
 
 export function ScanPackages():Promise<main.PackageGroups>;

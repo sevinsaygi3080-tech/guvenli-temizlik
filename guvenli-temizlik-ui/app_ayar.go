@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // KesifAyarlari, zamanlanan keşif büyüme uyarı eşiklerini taşır. Etkili
@@ -113,6 +114,25 @@ func (a *App) KesifAyarlariKaydet(alertBytes int64, alertPct int) error {
 	if err != nil {
 		return fmt.Errorf("yapılandırma yolu belirlenemedi: %w", err)
 	}
+	configWriteMu.Lock()
+	defer configWriteMu.Unlock()
+	return writeConfigSettings(path,
+		[2]string{"KESIF_ALERT_BYTES", strconv.FormatInt(alertBytes, 10)},
+		[2]string{"KESIF_ALERT_PCT", strconv.Itoa(alertPct)})
+}
+
+// configWriteMu, yapılandırma dosyasındaki okuma-değiştirme-yazma
+// turlarını serileştirir: eşzamanlı iki yazıcı (ör. iki adım kartından
+// eşzamanlı etkinleştirme) birbirinin değişikliğini ezemez. Kilit tek
+// uygulama örneği varsayımıyla süreç içi yeterlidir.
+var configWriteMu sync.Mutex
+
+// writeConfigSettings, anahtar-değer çiftlerini tek okuma-yazma turunda
+// yazar: her anahtarın ilk satırı yerinde değiştirilir (sonrakiler
+// düşürülür), yoksa sona eklenir; dosya aynı dizinde geçici adla atomik
+// yerine konur. Betiğin write_config_setting davranışını aynalar; çiftli
+// yazım tek dosyada atomik bittiği için yarım kayıt oluşmaz.
+func writeConfigSettings(path string, pairs ...[2]string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -123,31 +143,32 @@ func (a *App) KesifAyarlariKaydet(alertBytes int64, alertPct int) error {
 			lines = strings.Split(trimmed, "\n")
 		}
 	}
-	// İlk eşleşme yeni değerle değiştirilir, sonrakiler düşürülür; dosya
-	// tekilleşir (betiğin write_config_setting davranışıyla aynı).
-	setLine := func(key, value string) {
-		replaced := false
-		var kept []string
-		for _, line := range lines {
-			k, _, ok := strings.Cut(line, "=")
-			if ok && strings.TrimSpace(k) == key {
-				if !replaced {
-					kept = append(kept, key+"="+value)
-					replaced = true
+	values := make(map[string]string, len(pairs))
+	for _, p := range pairs {
+		values[p[0]] = p[1]
+	}
+	written := map[string]bool{}
+	var kept []string
+	for _, line := range lines {
+		k, _, ok := strings.Cut(line, "=")
+		if ok {
+			key := strings.TrimSpace(k)
+			if v, wanted := values[key]; wanted {
+				if !written[key] {
+					kept = append(kept, key+"="+v)
+					written[key] = true
 				}
 				continue
 			}
-			kept = append(kept, line)
 		}
-		if !replaced {
-			kept = append(kept, key+"="+value)
-		}
-		lines = kept
+		kept = append(kept, line)
 	}
-	setLine("KESIF_ALERT_BYTES", strconv.FormatInt(alertBytes, 10))
-	setLine("KESIF_ALERT_PCT", strconv.Itoa(alertPct))
-
-	content := strings.Join(lines, "\n") + "\n"
+	for _, p := range pairs {
+		if !written[p[0]] {
+			kept = append(kept, p[0]+"="+values[p[0]])
+		}
+	}
+	content := strings.Join(kept, "\n") + "\n"
 	tmp, err := os.CreateTemp(dir, ".guvenli-temizlik.*")
 	if err != nil {
 		return err
@@ -162,6 +183,70 @@ func (a *App) KesifAyarlariKaydet(alertBytes int64, alertPct int) error {
 		return err
 	}
 	return os.Rename(tmpName, path)
+}
+
+// atlaTokens, ATLA değerini boşluk/tab/virgülle ayrıştırır;
+// betiğin parse_step_list token düzeninin aynısı.
+func atlaTokens(raw string) []string {
+	return strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == ','
+	})
+}
+
+// skippedStepIDs, betiğin kalıcı atlama listesini (ATLA) döndürür.
+// Öncelik betikle aynı: ATLA ortam değişkeni config dosyasını ezer.
+func skippedStepIDs() (map[string]bool, bool) {
+	raw := ""
+	envSet := false
+	if v, set := os.LookupEnv("ATLA"); set {
+		raw, envSet = v, true
+	} else if path, err := kesifConfigPath(); err == nil {
+		raw, _ = readConfigValue(path, "ATLA")
+	}
+	out := map[string]bool{}
+	for _, tok := range atlaTokens(raw) {
+		out[tok] = true
+	}
+	return out, envSet
+}
+
+// SetStepSkipped, adımı kalıcı atlama listesine (ATLA) ekler veya çıkarır.
+// Liste betikle paylaşılır: atlanan adım CLI'de de koşmaz. ATLA ortam
+// değişkeni ayarlıyken yazma reddedilir (yazılan değer etkisiz olurdu).
+// Boş liste "ATLA=" satırı olarak kalır; betik de öyle yazar.
+func (a *App) SetStepSkipped(stepID string, skipped bool) error {
+	if !knownStepID(stepID) {
+		return fmt.Errorf("bilinmeyen adım: %s", stepID)
+	}
+	if _, set := os.LookupEnv("ATLA"); set {
+		return fmt.Errorf("ATLA ortam değişkeni ayarlı; önce onu kaldırın")
+	}
+	path, err := kesifConfigPath()
+	if err != nil {
+		return fmt.Errorf("yapılandırma yolu belirlenemedi: %w", err)
+	}
+	configWriteMu.Lock()
+	defer configWriteMu.Unlock()
+	var ids []string
+	seen := map[string]bool{}
+	if v, ok := readConfigValue(path, "ATLA"); ok {
+		for _, tok := range atlaTokens(v) {
+			if !seen[tok] {
+				seen[tok] = true
+				ids = append(ids, tok)
+			}
+		}
+	}
+	out := make([]string, 0, len(ids)+1)
+	for _, id := range ids {
+		if id != stepID {
+			out = append(out, id)
+		}
+	}
+	if skipped {
+		out = append(out, stepID)
+	}
+	return writeConfigSettings(path, [2]string{"ATLA", strings.Join(out, " ")})
 }
 
 // DurumAyarlari, aracın kendi kalıcı kayıtlarının büyüme bütçesidir.
