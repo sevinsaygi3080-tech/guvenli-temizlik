@@ -34,6 +34,22 @@ export function createInventoryView({
   fsTextEl, fsFillEl,
   refreshResultsEmpty, updateTabBadges,
 }) {
+  // Klasör izlerinden türeyen hariç dizinler (geri alma geçmişi + elle
+  // işaretlenenler). Liste Go tarafında türetilir; görünüm yalnızca çizer
+  // ve işaretlemeyi main.js üzerinden geri ister.
+  let folderExclusions = [];
+  let lastInventory = null;
+
+  const isExcludedPath = (p) => {
+    const s = String(p || '');
+    return folderExclusions.some((e) => s === e.path || s.startsWith(`${e.path}/`));
+  };
+  const isExcludedDir = (p) => folderExclusions.some((e) => e.path === p);
+  const excludedBadgeHTML = (p) =>
+    isExcludedPath(p) ? `<span class="excluded-badge">${t('inv.excludedBadge')}</span>` : '';
+  const excludeButtonHTML = (p) =>
+    `<button type="button" class="btn secondary tiny inv-exclude-btn" data-path="${escapeHTML(p)}" data-excluded="${isExcludedDir(p)}">${isExcludedDir(p) ? t('inv.unexclude') : t('inv.exclude')}</button>`;
+
   // The home filesystem meter in the top bar follows the latest inventory.
   function updateFsMini(fs) {
     if (!fs || !fs.totalBytes) return;
@@ -90,6 +106,7 @@ export function createInventoryView({
   // is measured but never offered for deletion. Top-file rows carry no action;
   // growers below can be picked into a plan (applying re-verifies every path).
   function renderInventory(inv) {
+    lastInventory = inv;
     const dirs = [...(inv.dirs || [])].sort((a, b) => (b.diskBytes || 0) - (a.diskBytes || 0));
     const files = inv.topFiles || [];
     const growing = (inv.growing || []).filter((g) => (g.deltaDiskBytes || 0) > 0);
@@ -130,7 +147,7 @@ export function createInventoryView({
       return `
     <div class="scan-row inv-row" data-inv-kind="dir" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: d.path}))}">
       <span class="scan-main">
-        <span class="p" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}</span>
+        <span class="p" title="${escapeHTML(d.path)}">${escapeHTML(d.path)}${excludedBadgeHTML(d.path)}</span>
         <span class="scan-desc">${t('inv.dirMeta')}</span>
       </span>
       <div class="bar-track"><i style="width:${barPercent(d.diskBytes, maxDir)}%"></i></div>
@@ -139,6 +156,7 @@ export function createInventoryView({
         <button type="button" class="btn secondary tiny inv-browse-btn" data-path="${escapeHTML(d.path)}">${t('inv.viewContents')}</button>
         <button type="button" class="btn secondary tiny inv-copy-btn" data-path="${escapeHTML(d.path)}">${t('scan.copyPath')}</button>
         <button type="button" class="btn secondary tiny inv-open-btn" data-path="${escapeHTML(d.path)}">${t('scan.openFolder')}</button>
+        ${excludeButtonHTML(d.path)}
       </span>
       <div class="scan-detail" aria-hidden="true">
         <div class="scan-detail-grid">
@@ -180,6 +198,24 @@ export function createInventoryView({
       </svg>`;
     }
 
+    let excludedBlock = '';
+    if (folderExclusions.length > 0) {
+      const exRows = folderExclusions.map((e) => `
+    <div class="scan-row excluded-row">
+      <span class="scan-main">
+        <span class="p mono" title="${escapeHTML(e.path)}">${escapeHTML(e.path)}</span>
+        <span class="scan-desc">${e.source === 'kullanici' ? t('inv.exclSourceUser') : t('inv.exclSourceRestore')}${e.when ? ` \u00b7 ${escapeHTML(e.when)}` : ''}</span>
+      </span>
+      <div class="bar-track"></div>
+      <span class="v"></span>
+      <span class="scan-actions">${excludeButtonHTML(e.path)}</span>
+    </div>`).join('');
+      excludedBlock = `
+      <div class="mini-title" style="margin-top:10px">${t('inv.excludedTitle')} <span class="mini-note">${plural('inv.excludedCount', folderExclusions.length)}</span></div>
+      ${exRows}
+      <div class="more-note">${t('inv.excludedNote')}</div>`;
+    }
+
     invResultsEl.innerHTML = `
     <div class="result-card" id="invCard">
       <div class="result-head">
@@ -188,6 +224,7 @@ export function createInventoryView({
       </div>
       ${trend}${histBlock}
       ${dirRows ? `<div class="mini-title" style="margin-top:10px">${t('inv.dirsBlockTitle')} <span class="mini-note">${plural('inv.dirsBlockNote', dirs.length)}</span></div>${dirRows}${moreDirs}` : `<div class="result-empty">${t('inv.noDirData')}</div>`}
+      ${excludedBlock}
     </div>`;
     updateTabBadges({envanter: dirs.length + growing.length + files.length});
 
@@ -198,9 +235,9 @@ export function createInventoryView({
       const growRows = growing.slice(0, 8).map((g, i) => `
     <div class="scan-row inv-row" data-inv-kind="grow" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: g.path}))}">
       <span class="scan-main grow-main">
-        <label class="grow-pick" title="${t('inv.pickTitle')}"><input type="checkbox" class="inv-grow-check" value="${escapeHTML(g.path)}"></label>
+        <label class="grow-pick" title="${t('inv.pickTitle')}"><input type="checkbox" class="inv-grow-check" value="${escapeHTML(g.path)}"${isExcludedPath(g.path) ? ' disabled' : ''}></label>
         <span class="grow-text">
-          <span class="p" title="${escapeHTML(g.path)}">${escapeHTML(g.path)}</span>
+          <span class="p" title="${escapeHTML(g.path)}">${escapeHTML(g.path)}${excludedBadgeHTML(g.path)}</span>
           <span class="scan-desc">${t('inv.growMeta')}</span>
         </span>
       </span>
@@ -238,7 +275,7 @@ export function createInventoryView({
     const fileRows = files.slice(0, 6).map((f, i) => `
     <div class="scan-row inv-row" data-inv-kind="file" data-inv-index="${i}" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHTML(t('scan.detailAria', {path: f.path}))}">
       <span class="scan-main">
-        <span class="p" title="${escapeHTML(f.path)}">${escapeHTML(f.path)}</span>
+        <span class="p" title="${escapeHTML(f.path)}">${escapeHTML(f.path)}${excludedBadgeHTML(f.path)}</span>
         <span class="scan-desc">${(f.labels || []).length ? (f.labels || []).map((l) => escapeHTML(inventoryLabel(l))).join(', ') : t('inv.bigFileMeta')}</span>
       </span>
       <div class="bar-track"><i style="width:${barPercent(f.diskBytes, maxFile)}%"></i></div>
@@ -311,5 +348,12 @@ export function createInventoryView({
     refreshResultsEmpty();
   }
 
-  return {renderInventory, renderRemembered};
+  // Hariç listesi tazelenince son envanter yeniden çizilir (rozetler ve
+  // işaret düğmeleri güncel durumla).
+  function setFolderExclusions(list) {
+    folderExclusions = Array.isArray(list) ? list : [];
+    if (lastInventory) renderInventory(lastInventory);
+  }
+
+  return {renderInventory, renderRemembered, setFolderExclusions};
 }
