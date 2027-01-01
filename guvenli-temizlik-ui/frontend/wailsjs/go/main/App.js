@@ -110,6 +110,10 @@ export function RemovePackages(arg1, arg2) {
   return window['go']['main']['App']['RemovePackages'](arg1, arg2);
 }
 
+export function RestoreStateSnapshot() {
+  return window['go']['main']['App']['RestoreStateSnapshot']();
+}
+
 export function ScanBloat() {
   return window['go']['main']['App']['ScanBloat']();
 }
