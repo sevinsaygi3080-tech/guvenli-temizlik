@@ -90,3 +90,28 @@ test('görev kimliği düğme özniteliklerinde kaçışlanır', () => {
   ]});
   assert.ok(!html.includes('data-task-id="x"><b>"'));
 });
+
+test('null görev kurulu değil sayılır; yalnızca çıkış kodu da başarısızlıktır', () => {
+  assert.deepEqual(scheduledTaskResult(null), {label: 'Görev servisi kurulu değil', kind: 'muted'});
+  assert.deepEqual(
+    scheduledTaskResult({...task, result: 'success', exitStatus: 2, startTimestamp: 'Mon 2026-12-14 00:10:00 +03'}),
+    {label: 'Son çalışma başarısız · kod 2', kind: 'failed'});
+});
+
+test('sonuç alanı boşsa durum bilinmiyor sayılır', () => {
+  assert.deepEqual(
+    scheduledTaskResult({...task, result: '', startTimestamp: 'Mon 2026-12-14 00:10:00 +03'}),
+    {label: 'Sonuç bilinmiyor', kind: 'muted'});
+});
+
+test('veri yoksa varsayılan unavailable mesajı; boş listede yer tutucu', () => {
+  assert.match(renderScheduledTasks(null), /systemd --user bilgisi alınamadı\./);
+  assert.match(renderScheduledTasks({available: true, tasks: []}), /Zamanlanmış görev bulunamadı\./);
+});
+
+test('zamanlayıcı durumu kurulu değil/etkin olmayan açık/devre dışı ayrıştırılır', () => {
+  const render = (over) => renderScheduledTasks({available: true, tasks: [{...task, ...over}]});
+  assert.match(render({timerInstalled: false, serviceInstalled: true}), /Zamanlayıcı kurulu değil/);
+  assert.match(render({timerInstalled: true, active: false, enabled: true}), /Açık, ancak şu an etkin değil/);
+  assert.match(render({timerInstalled: true, active: false, enabled: false}), /Zamanlayıcı devre dışı/);
+});

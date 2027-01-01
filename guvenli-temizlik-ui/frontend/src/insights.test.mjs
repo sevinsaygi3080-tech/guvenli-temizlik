@@ -28,3 +28,13 @@ test('boş/eksik profilde çökmez', () => {
   assert.deepEqual(diskWarnings({disks: [{path: '/x', totalBytes: 0, availableBytes: 0}]}), []);
   assert.deepEqual(diskWarnings({disks: [null, {path: '/y', totalBytes: 10 * GB, availableBytes: 9 * GB}]}), []);
 });
+
+test('birden çok diskte uyarılar girdi sırasını ve alanları korur', () => {
+  const w = diskWarnings({disks: [
+    {path: '/dolu', totalBytes: 100 * GB, availableBytes: 1 * GB},
+    {path: '/saglikli', totalBytes: 100 * GB, availableBytes: 90 * GB},
+    {path: '/dolu2', totalBytes: 100 * GB, availableBytes: 2 * GB},
+  ]});
+  assert.deepEqual(w.map((x) => x.path), ['/dolu', '/dolu2']);
+  assert.deepEqual(w[0], {path: '/dolu', availableBytes: 1 * GB, totalBytes: 100 * GB, freeRatio: 0.01});
+});
