@@ -109,3 +109,17 @@ test("büyüyenler durum değişince ya da önceki tarama yoksa kıyaslamaz", ()
   assert.deepEqual(growingSpots([{ path: "/a", bytes: 10, status: "denied" }], [{ path: "/a", bytes: 1, status: "denied" }]), []);
   assert.deepEqual(growingSpots(null, null), []);
 });
+
+test("trendDelta sonlu olmayan değerleri eler, dizi olmayan girdide null döner", () => {
+  assert.deepEqual(trendDelta([1, Number.NaN, 3]), { first: 1, last: 3, delta: 2, points: 2 });
+  assert.equal(trendDelta("dizi-değil"), null);
+});
+
+test("sparklinePoints yükseklik sıfırsa boş döner, NaN noktaları eler", () => {
+  assert.equal(sparklinePoints([1, 2], 100, 0), "");
+  assert.equal(sparklinePoints([0, Number.NaN, 10], 100, 32), "0.0,30.0 100.0,2.0");
+});
+
+test("formatBytes TB üst sınırında değeri katlamayı sürdürür", () => {
+  assert.equal(formatBytes(1024 ** 5), "1024.0 TB");
+});
