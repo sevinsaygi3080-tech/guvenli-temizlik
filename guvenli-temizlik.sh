@@ -976,6 +976,10 @@ CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf"
 # Karar geçmişi: her adım için verilen evet/hayır yanıtı zaman damgasıyla
 # saklanır; --ayarlar ekranı bunu okur ve temizleyebilir.
 DECISIONS_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/kararlar.tsv"
+# Klasör izleri (eğitim verisi): geri alınan ve kalıcı silinen yollar ile
+# kullanıcının işaretlediği hariçler. Biçim ve türetme: iz_kaydi_yaz /
+# iz_haric_dizinler (aşağıda, record_decision yanında).
+IZLER_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/klasor-izleri.tsv"
 if [[ -r $CONFIG_FILE ]]; then
     while IFS='=' read -r cfg_key cfg_value || [[ -n ${cfg_key:-} ]]; do
         cfg_key=${cfg_key%%#*}
@@ -2367,6 +2371,18 @@ home_files() {
             fi
         done
     fi
+    # İzleme kaynaklı hariçler: geri alınmış ya da işaretlenmiş dizinler
+    # silme önerisi taramasına girmez (çıkarım; bkz. iz_haric_dizinler).
+    local _izd _izd_esc
+    while IFS= read -r _izd; do
+        [[ -n $_izd ]] || continue
+        # Türetilen dizin veridir, desen değil: glob karakterleri kaçışlanır.
+        _izd_esc=${_izd//\\/\\\\}
+        _izd_esc=${_izd_esc//\*/\\*}
+        _izd_esc=${_izd_esc//\?/\\?}
+        _izd_esc=${_izd_esc//\[/\\[}
+        haric_exclude+=(-not -path "$_izd_esc" -not -path "$_izd_esc/*")
+    done < <(iz_haric_dizinler)
     if [[ -n ${TRASH_DIR:-} && $TRASH_DIR == "$HOME"/* ]]; then
         trash_exclude=(-not -path "$TRASH_DIR/*" -not -path "$TRASH_DIR")
     fi
@@ -2450,13 +2466,20 @@ remove_selected_home_file() {
                 "$TRASH_SESSION_DIR"
         fi
     else
+        local _iz_rc=0
         if [[ -n $keeper ]]; then
             python3 "$SAFE_DELETE_HELPER" delete "$HOME" "$path" \
-                "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links" "$keeper"
+                "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links" "$keeper" || _iz_rc=$?
         else
             python3 "$SAFE_DELETE_HELPER" delete "$HOME" "$path" \
-                "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links"
+                "$home_device" "$home_inode" "$size" "$device" "$inode" "$mtime" "$ctime" "$links" || _iz_rc=$?
         fi
+        # Kalıcı silme izlenir: geri-alma koruması düştüğü dizinde öneriler
+        # yeniden görünür (apply/big/dup fark etmez; çıkarım iki izlektir).
+        if (( _iz_rc == 0 )); then
+            iz_kaydi_yaz silindi "$path" kalici-silme
+        fi
+        return "$_iz_rc"
     fi
 }
 
@@ -2598,8 +2621,12 @@ trash_cleanup() {
         fi
         attempted+=("$dir")
         deleted_total=$((deleted_total + ${to_delete_sizes[idx]:-0}))
+        _iz_origins=$(iz_cop_ozgun_yollar "$dir")
         if rm -rf -- "$dir"; then
             deleted=$((deleted + 1))
+            while IFS= read -r _iz_o; do
+                [[ -n $_iz_o ]] && iz_kaydi_yaz silindi "$_iz_o" cop-temizlik
+            done <<<"$_iz_origins"
         else
             delete_failed=$((delete_failed + 1))
             printf '  Silinemedi: %s\n' "$dir" >&2
@@ -2730,8 +2757,12 @@ trash_empty_all() {
             continue
         fi
         islem_gunlugu_olay "$islem_gunlugu" "basladi" "cop" "$dir" "kalici_silme"
+        _iz_origins=$(iz_cop_ozgun_yollar "$dir")
         if rm -rf -- "$dir"; then
             deleted=$((deleted + 1))
+            while IFS= read -r _iz_o; do
+                [[ -n $_iz_o ]] && iz_kaydi_yaz silindi "$_iz_o" cop-bosaltma
+            done <<<"$_iz_origins"
             islem_gunlugu_olay "$islem_gunlugu" "bitti" "cop" "$dir" "silindi $(human_bytes "${sizes[idx]}")"
         else
             printf '  Silinemedi: %s\n' "$dir" >&2
@@ -2774,7 +2805,11 @@ prune_trash_capacity() {
             lines=("${lines[@]:1}")
             continue
         fi
+        _iz_origins=$(iz_cop_ozgun_yollar "$dir")
         if rm -rf -- "$dir"; then
+            while IFS= read -r _iz_o; do
+                [[ -n $_iz_o ]] && iz_kaydi_yaz silindi "$_iz_o" cop-kapasite
+            done <<<"$_iz_origins"
             printf '  Kapasite yönetimi: eski oturum silindi: %s (%s)\n' "$(basename -- "$dir")" "$(human_bytes "$size")"
             changed=1
         else
@@ -3820,6 +3855,137 @@ record_decision() {
     printf '%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$id" "$decision" \
         >>"$DECISIONS_FILE" 2>/dev/null || true
     return 0
+}
+
+# Klasör iz kaydı yazar: zaman<TAB>olay<TAB>yol<TAB>kaynak. Olaylar
+# geri-alindi|silindi|haric|haric-kaldir. Kayıt temizliği ASLA durdurmaz;
+# yazılamazsa sessizce atlanır (record_decision ile aynı sözleşme).
+# Yazma flock ile serileştirilir: kabuk ve arayüz aynı anda yazarken
+# budama/ekleme birbirinin olayını ezemez (Go tarafında aynı kilit).
+iz_kaydi_yaz() {
+    local olay=$1 yol=$2 kaynak=$3
+    # TSV bütünlüğü: kök dışı / sekme / satır sonu / CR içeren yol yazılmaz.
+    [[ $yol == /* && $yol != *$'\t'* && $yol != *$'\n'* && $yol != *$'\r'* ]] || return 0
+    [[ -d ${IZLER_FILE%/*} ]] || mkdir -p -- "${IZLER_FILE%/*}" 2>/dev/null || return 0
+    if command -v flock >/dev/null 2>&1; then
+        ( flock -x 9 || true; _iz_yaz "$olay" "$yol" "$kaynak" ) 9>"$IZLER_FILE.lock"
+    else
+        _iz_yaz "$olay" "$yol" "$kaynak"
+    fi
+    return 0
+}
+
+# Tek iz satırını ekler (kilit altında ya da kilitsiz). Dosya diğer yerel
+# kullanıcılara kapalı oluşturulur; 64 KiB üstünde durum koruyarak budanır.
+_iz_yaz() {
+    local olay=$1 yol=$2 kaynak=$3
+    [[ -e $IZLER_FILE ]] || ( umask 077; : >>"$IZLER_FILE" ) 2>/dev/null
+    if [[ -f $IZLER_FILE ]] \
+        && (( $(wc -c <"$IZLER_FILE" 2>/dev/null || echo 0) > 65536 )); then
+        iz_sikistir || true
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$olay" "$yol" "$kaynak" \
+        >>"$IZLER_FILE" 2>/dev/null || true
+    return 0
+}
+
+# İz dosyasını küçültürken etkin hariç durumunu korur: her anahtar için iki
+# izlekten de (elle / geri-alma) son olay + son 100 satır tutulur. Böylece
+# eski bir haric/geri-alindi satırı, toplu silme gürültüsü arasında kaybolmaz.
+iz_sikistir() {
+    # mktemp aynı dizinde 0600 ile oluşturur: sıkıştırılmış dosya da
+    # özgün iz dosyası gibi diğer yerel kullanıcılara kapalı kalır.
+    local tmp
+    tmp=$(mktemp "${IZLER_FILE}.tmp.XXXXXX" 2>/dev/null) || return 1
+    LC_ALL=C awk -v home="${HOME%/}" -F'\t' '
+        function dizin(p,    n, a, i, out) {
+            if (p == "/") return "/"
+            sub(/\/+$/, "", p)
+            if (p == "") return "/"
+            n = split(p, a, "/")
+            if (n <= 2) return "/"
+            out = a[1]
+            for (i = 2; i < n; i++) out = out "/" a[i]
+            return out == "" ? "/" : out
+        }
+        {
+            satir[++n] = $0
+            if (NF < 3 || $3 !~ /^\//) next
+            ev = $2; yol = $3
+            if (ev == "haric" || ev == "haric-kaldir") {
+                k = yol; sub(/\/+$/, "", k); if (k == "") k = "/"
+            } else if (ev == "geri-alindi" || ev == "silindi") {
+                k = dizin(yol)
+            } else next
+            if (substr(k, 1, length(home) + 1) != home "/") next
+            if (ev == "haric" || ev == "haric-kaldir") enson_m[k] = n
+            if (ev == "geri-alindi" || ev == "silindi" || ev == "haric-kaldir") enson_r[k] = n
+        }
+        END {
+            for (k in enson_m) tut[enson_m[k]] = 1
+            for (k in enson_r) tut[enson_r[k]] = 1
+            bas = n - 99; if (bas < 1) bas = 1
+            for (i = 1; i <= n; i++) if (tut[i] || i >= bas) print satir[i]
+        }
+    ' "$IZLER_FILE" >"$tmp" 2>/dev/null && mv -f -- "$tmp" "$IZLER_FILE" \
+        || rm -f -- "$tmp" 2>/dev/null
+}
+
+# Çöp oturumu manifestindeki, karantinası hâlâ duran özgün yolları basar.
+# Geri yüklenmiş dosyaların karantina kopyası kaldırıldığı için elenir;
+# aksi hâlde ilerideki temizlik, geri alınmış dosyaya sahte `silindi`
+# yazıp korumasını düşürürdü.
+iz_cop_ozgun_yollar() {
+    [[ -r $1/manifest.tsv ]] || return 0
+    local _o _q _rest
+    while IFS=$'\t' read -r _o _q _rest; do
+        [[ $_o == /* ]] || continue
+        [[ -e $_q || -L $_q ]] || continue
+        printf '%s\n' "$_o"
+    done <"$1/manifest.tsv" 2>/dev/null
+}
+
+# klasor-izleri.tsv'den güncel hariç dizinleri basar (çıkarım). İki bağımsız
+# izlek vardır: elle işaret (haric/haric-kaldir) ve geri-alma koruması
+# (geri-alindi/silindi); haric-kaldir ikisini de sıfırlar. Dosya olaylarının
+# anahtarı üst dizindir, haric olaylarında yolun kendisidir. Ev dizininin
+# kendisi ve üstleri asla anahtar olmaz (tek dosya tüm evi gizlemesin);
+# anahtar evin kesin alt dizini olmalıdır.
+iz_haric_dizinler() {
+    if [[ -e $IZLER_FILE && ! -r $IZLER_FILE ]]; then
+        printf 'Uyarı: klasör izleri okunamıyor (%s); hariç koruması uygulanamıyor.\n' "$IZLER_FILE" >&2
+        return 0
+    fi
+    [[ -r $IZLER_FILE ]] || return 0
+    LC_ALL=C awk -v home="${HOME%/}" -F'\t' '
+        function dizin(p,    n, a, i, out) {
+            if (p == "/") return "/"
+            sub(/\/+$/, "", p)
+            if (p == "") return "/"
+            n = split(p, a, "/")
+            if (n <= 2) return "/"
+            out = a[1]
+            for (i = 2; i < n; i++) out = out "/" a[i]
+            return out == "" ? "/" : out
+        }
+        NF >= 3 && $3 ~ /^\// {
+            ev = $2; yol = $3
+            if (ev == "haric" || ev == "haric-kaldir") {
+                k = yol; sub(/\/+$/, "", k); if (k == "") k = "/"
+            } else if (ev == "geri-alindi" || ev == "silindi") {
+                k = dizin(yol)
+            } else next
+            if (substr(k, 1, length(home) + 1) != home "/") next
+            if (ev == "haric") man[k] = 1
+            else if (ev == "haric-kaldir") { man[k] = 0; res[k] = 0 }
+            else if (ev == "geri-alindi") res[k] = 1
+            else res[k] = 0
+        }
+        END {
+            for (k in man) if (man[k]) print k
+            for (k in res) if (res[k] && !(k in man && man[k])) print k
+        }
+    ' "$IZLER_FILE" 2>/dev/null
 }
 
 # Görünen adı adım kimliğine çevirir ("APT paket önbelleği" -> apt).
@@ -5193,6 +5359,9 @@ apply_plan() {
             printf '  Boş dizin kaldırıldı: %s\n' "$rdir"
             log_line "plan: boş dizin kaldırıldı: $rdir"
             islem_gunlugu_olay "$islem_gunlugu" "bitti" "rmdir" "$rdir" "dizin_kaldirildi"
+            # Olayın anahtarı dizinin kendisidir: haric-kaldir yalnızca bu
+            # dizinin hariç durumunu temizler, işaretli ebeveyni düşürmez.
+            iz_kaydi_yaz haric-kaldir "$rdir" bos-dizin-kaldirma
         else
             rmdir_kept=$((rmdir_kept + 1))
             printf '  Dizin boş değil, kaldırılmadı: %s\n' "$rdir"
@@ -6640,8 +6809,22 @@ if (( RESTORE_MODE == 1 )); then
         echo "Güvenli silme yardımcısı bulunamadı: $SAFE_DELETE_HELPER" >&2
         exit 1
     fi
-    python3 "$SAFE_DELETE_HELPER" restore "$HOME" "$RESTORE_TARGET"
-    exit $?
+    # Çıktı akarken basılır ve her geri yükleme anında izlenir: yardımcı
+    # kısmen başarısız olsa da (rc != 0) başarılı kayıtlar korunur, kesinti
+    # o ana kadarki kayıtları silmez. -u: yorumlayıcı çıktısı bloklanmadan
+    # satır satır aksın ki iz anlık yazılsın.
+    if python3 -u "$SAFE_DELETE_HELPER" restore "$HOME" "$RESTORE_TARGET" | while IFS= read -r _iz_line; do
+        printf '%s\n' "$_iz_line"
+        case $_iz_line in
+            "Geri alındı: "*)
+                iz_kaydi_yaz geri-alindi "${_iz_line#Geri alındı: }" geri-alma
+                ;;
+        esac
+    done; then
+        exit 0
+    else
+        exit "${PIPESTATUS[0]:-1}"
+    fi
 fi
 
 # --cop-kutusu-temizle yalnızca çöp kutusundaki eski oturumları temizler;

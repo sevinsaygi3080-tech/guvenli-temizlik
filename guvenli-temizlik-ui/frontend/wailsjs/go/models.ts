@@ -34,6 +34,22 @@ export namespace main {
         this.forecastHi30dBytes = source["forecastHi30dBytes"];
 	    }
 	}
+	export class FolderExclusion {
+	    path: string;
+	    source: string;
+	    when: string;
+
+	    static createFrom(source: any = {}) {
+	        return new FolderExclusion(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.source = source["source"];
+	        this.when = source["when"];
+	    }
+	}
 	export class CategoryInfo {
 	    id: string;
 	    label: string;

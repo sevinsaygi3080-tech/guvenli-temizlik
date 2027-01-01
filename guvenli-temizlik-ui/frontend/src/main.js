@@ -2,7 +2,7 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, RestoreStateSnapshot, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SetStepSkipped, SystemProfile, TrashStatus, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, FolderExclusions, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, MarkFolderExcluded, OpenFolder, PendingPlan, RemoveApps, RemovePackages, RestoreStateSnapshot, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SetStepSkipped, SystemProfile, TrashStatus, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
 import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime';
 import {barPercent, escapeHTML, formatBytes, growingSpots, growthForecastText, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
@@ -351,11 +351,13 @@ const inventoryView = createInventoryView({
 });
 const renderInventory = inventoryView.renderInventory;
 const renderRemembered = inventoryView.renderRemembered;
+const setFolderExclusions = inventoryView.setFolderExclusions;
 
 let availableSteps = [];
 let availableCategories = [];
 let currentPlan = null;
 let excludedPaths = new Set();
+let folderExclusionList = [];
 let busy = false;
 
 // Açılış hataları: yükleyiciler bölüm yer tutucularını çizmeyi sürdürür;
@@ -455,6 +457,22 @@ function loadLastInventory() {
   return LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
 }
 
+// Klasör izlerinden türeyen hariç dizinler: geri alma geçmişi + elle
+// işaretlenenler. Liste gelince envanter görünümü rozetleri günceller.
+function loadFolderExclusions() {
+  return FolderExclusions()
+    .then((list) => {
+      folderExclusionList = Array.isArray(list) ? list : [];
+      setFolderExclusions(folderExclusionList);
+    })
+    .catch((err) => { noteBootFailure('inv.title', err); });
+}
+
+function isPathExcluded(p) {
+  const s = String(p || '');
+  return folderExclusionList.some((e) => s === e.path || s.startsWith(`${e.path}/`));
+}
+
 // Açılış yüklemeleri tek akışta: adımlar bu sırayla başlar (deterministik
 // başlatma sırası), her adım kendi hatasını yer tutucu ile yutar ve biri
 // düşerse diğerleri sürer; boot() tamamlama sözü Promise.allSettled ile
@@ -474,6 +492,7 @@ async function boot() {
     ['health.title', loadDoctorHealth],
     ['update.title', checkForUpdates],
     ['inv.title', loadLastInventory],
+    ['inv.title', loadFolderExclusions],
     ['scanPanel.title', loadLastScan],
   ];
   const results = await Promise.allSettled(steps.map(([, step]) => {
@@ -1367,7 +1386,14 @@ function renderPackages(groups) {
       <p class="card-note">${t('pkg.note')}</p>
     </div>`;
   packagesEl.querySelectorAll('.pkg-old-plan').forEach((btn) => {
-    btn.onclick = () => { rememberRetry(() => addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || [])); addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || []); };
+    btn.onclick = () => {
+      const group = pkgImageGroups[Number(btn.dataset.group)] || [];
+      const allowed = group.filter((p) => !isPathExcluded(p));
+      const skipped = group.length - allowed.length;
+      rememberRetry(() => addAppImagesToPlan(allowed));
+      addAppImagesToPlan(allowed);
+      if (skipped > 0) showStatus(t('status.pkgOldSkippedExcluded', {count: skipped}), '');
+    };
   });
 }
 
@@ -2077,6 +2103,24 @@ document.addEventListener('click', (e) => {
 
 // Inventory row detail toggle + actions (scan-row style).
 document.addEventListener('click', async (e) => {
+  const excludeBtn = e.target.closest('.inv-exclude-btn');
+  if (excludeBtn) {
+    e.stopPropagation();
+    const path = excludeBtn.dataset.path || '';
+    const excluded = excludeBtn.dataset.excluded === 'true';
+    const wasBusy = busy;
+    if (!wasBusy) setBusy(true);
+    try {
+      await MarkFolderExcluded(path, !excluded);
+      await loadFolderExclusions();
+      showStatus(t(excluded ? 'status.folderUnexcluded' : 'status.folderExcluded'), 'success');
+    } catch (err) {
+      showStatus(t('status.folderExcludeFailed', {error: translateKnownMessage(err)}), 'error');
+    } finally {
+      if (!wasBusy) setBusy(false);
+    }
+    return;
+  }
   const openBtn = e.target.closest('.inv-open-btn');
   if (openBtn) {
     e.stopPropagation();
@@ -2146,6 +2190,7 @@ btnInventory.onclick = async () => {
   setOutput(t('status.waiting'), 'envanter', false);
   try {
     const inv = await ScanInventory();
+    await loadFolderExclusions();
     const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
     setOutput(inv.output, 'envanter');
     renderInventory(inv);

@@ -568,6 +568,19 @@ textarea:focus-visible,
   border-color: #92400e;
 }
 
+/* Silme önerilerinden hariç tutulan klasör rozeti (klasör izleri). */
+.excluded-badge {
+  font-size: 0.66rem;
+  background: rgba(69, 26, 3, 0.45);
+  color: #fcd34d;
+  border: 1px solid #92400e;
+  border-radius: 999px;
+  padding: 1px 7px;
+  margin-left: 6px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
 .stat .up { color: #fca5a5; font-weight: 700; }
 .stat .down { color: #86efac; font-weight: 700; }
 .stat .flat { color: #94a3b8; }
