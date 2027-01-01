@@ -31,15 +31,20 @@ export function skipRecheckHintHTML(step, t, escapeHTML) {
 }
 
 export function lastRunChipHTML(step, t, escapeHTML) {
-  const key = LAST_RUN_KEYS[step.lastStatus];
+  // Betik, kazancı ölçülemeyen bitmiş koşumu da "bitti" yazar; ayrıntı
+  // bunu söyler ("kazanç ölçülemedi"). Tamamlanma hükmü, ölçülemeyen
+  // sonucu olumlu bir değere çevirmez: çip bilinmiyorluğu açıkça gösterir.
+  const detail = (step.lastDetail || '').trim();
+  const unmeasured = step.lastStatus === 'bitti' && detail.includes('ölçülemedi');
+  const key = unmeasured ? 'steps.lastRunUnmeasured' : LAST_RUN_KEYS[step.lastStatus];
   if (!key) {
     return '';
   }
   const when = (step.lastWhen || '').trim();
-  const detail = (step.lastDetail || '').trim();
   const parts = [t(key, {when})];
-  if (detail) {
+  if (detail && !unmeasured) {
     parts.push(detail);
   }
-  return `<span class="step-last-run last-${escapeHTML(step.lastStatus)}">${escapeHTML(parts.join(' · '))}</span>`;
+  const cls = unmeasured ? 'bilinmiyor' : step.lastStatus;
+  return `<span class="step-last-run last-${escapeHTML(cls)}">${escapeHTML(parts.join(' · '))}</span>`;
 }

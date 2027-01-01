@@ -385,6 +385,7 @@ textarea:focus-visible,
 }
 .step-last-run.last-hata { color: var(--danger, #c0392b); }
 .step-last-run.last-basladi { color: var(--warn, #b7791f); }
+.step-last-run.last-bilinmiyor { color: var(--warn, #b7791f); }
 
 .step-card .step-desc {
   font-size: 0.72rem;

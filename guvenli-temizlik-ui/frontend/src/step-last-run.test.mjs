@@ -17,6 +17,7 @@ const STR = {
   'steps.lastRunInterrupted': "Son koşum {when}: kesildi",
   'steps.skipStale': 'Kapatma kararı {days} gün önce alındı',
   'steps.skipNoRecord': 'gerekçe kayıtta yok',
+  'steps.lastRunUnmeasured': 'Son koşum {when}: kazanç ölçülemedi',
 };
 function t(key, params = {}) {
   return (STR[key] || key)
@@ -83,4 +84,13 @@ test("etkin adımda ve tanımsız yaşta ipucu yok", () => {
   assert.equal(skipRecheckHintHTML({disabled: false, decisionAgeDays: 500}, t, escapeHTML), "");
   assert.equal(skipRecheckHintHTML({disabled: true}, t, escapeHTML), "");
   assert.equal(skipRecheckHintHTML({}, t, escapeHTML), "");
+});
+
+test("kazancı ölçülemeyen bitmiş koşum olumlu sayılmaz", () => {
+  const html = chip({id: "apt", lastStatus: "bitti", lastWhen: "2026-12-24 10:00:00", lastDetail: "kazanç ölçülemedi"});
+  assert.match(html, /kazanç ölçülemedi/);
+  assert.match(html, /last-bilinmiyor/);
+  assert.ok(!html.includes("last-bitti"));
+  // Ayrıntı aynı bilgiyi tekrarlamaz.
+  assert.equal(html.split("ölçülemedi").length - 1, 1);
 });
