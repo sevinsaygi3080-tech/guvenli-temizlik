@@ -1,7 +1,7 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.89" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.90" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
@@ -136,6 +136,12 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc release-signing.pub
 
 %changelog
+* Fri Jan 1 2027 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.90-1
+- Yeni: geri alınan/silinen klasörler izlenir; geri alınan klasör silme önerilerinden hariç tutulabilir
+- Yeni: kesinti sonrası önceki durum kartından tek tıkla geri yükleme
+- Yeni: temizlik adımları arayüzden devre dışı bırakılabilir; eskiyen atlama kararı hatırlatılır
+- Yeni: büyüme tahmininde belirsizlik kuşağı; ölçülemeyen kazanç ayrıca gösterilir
+- İyileştirme: büyüyen klasörlerde büyüme hızı ve 30 günlük disk tahmini
 * Fri Jan 1 2027 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.89-1
 - Acilis yukleme hatalari durum etiketi ve cikti gunlugunde gorunur
 - Tekrarlanabilir derleme kapisi: SOURCE_DATE_EPOCH ve repro-check
