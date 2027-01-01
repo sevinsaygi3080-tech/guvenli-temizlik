@@ -357,43 +357,75 @@ let excludedPaths = new Set();
 let busy = false;
 
 // Load and render steps, then restore a plan left by an interrupted apply.
-GetAvailableSteps()
-  .then((steps) => {
-    availableSteps = steps || [];
-    renderSteps();
-    return PendingPlan();
-  })
-  .then((plan) => {
-    if (plan && planHasWork(plan)) {
-      renderPlan(plan);
-      const detail = plan.fileCount > 0 ? plural('common.files', plan.fileCount) : plural('common.dirs', plan.dirCount);
-      showStatus(t('status.planRestored', {detail}), "success");
-    }
-  })
-  .catch((err) => {
-    console.error(err);
-    if (availableSteps.length === 0) {
-      stepsGrid.innerHTML = `<p class="error-text">${t('steps.loadError')}</p>`;
-    }
-  });
-GetCategories()
-  .then((cats) => {
-    availableCategories = cats || [];
-    renderCategories();
-  })
-  .catch((err) => {
-    console.error(err);
-  });
-loadProfile();
-loadScheduledTasks();
-loadKesifAyarlar();
-loadTrashStatus();
-loadDoctorHealth();
-checkForUpdates();
-LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
+function loadStepsAndPendingPlan() {
+  return GetAvailableSteps()
+    .then((steps) => {
+      availableSteps = steps || [];
+      renderSteps();
+      return PendingPlan();
+    })
+    .then((plan) => {
+      if (plan && planHasWork(plan)) {
+        renderPlan(plan);
+        const detail = plan.fileCount > 0 ? plural('common.files', plan.fileCount) : plural('common.dirs', plan.dirCount);
+        showStatus(t('status.planRestored', {detail}), "success");
+      }
+    })
+    .catch((err) => {
+      console.error(err);
+      if (availableSteps.length === 0) {
+        stepsGrid.innerHTML = `<p class="error-text">${t('steps.loadError')}</p>`;
+      }
+    });
+}
+
+function loadCategories() {
+  return GetCategories()
+    .then((cats) => {
+      availableCategories = cats || [];
+      renderCategories();
+    })
+    .catch((err) => {
+      console.error(err);
+    });
+}
+
 // Show the last stored scan at startup; no new measurement runs.
 // renderScan keeps the placeholder when the stored scan has no spots.
-LastKesif().then(renderScan).catch(() => { /* son tarama yoksa yer tutucu kalır */ });
+function loadLastScan() {
+  return LastKesif().then(renderScan).catch(() => { /* son tarama yoksa yer tutucu kalır */ });
+}
+
+function loadLastInventory() {
+  return LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
+}
+
+// Açılış yüklemeleri tek akışta: adımlar bu sırayla başlar (deterministik
+// başlatma sırası), her adım kendi hatasını yutar ve biri düşerse
+// diğerleri sürer; boot() tamamlama sözü Promise.allSettled ile izlenir.
+async function boot() {
+  const steps = [
+    loadStepsAndPendingPlan,
+    loadCategories,
+    loadProfile,
+    loadScheduledTasks,
+    loadKesifAyarlar,
+    loadTrashStatus,
+    loadDoctorHealth,
+    checkForUpdates,
+    loadLastInventory,
+    loadLastScan,
+  ];
+  await Promise.allSettled(steps.map((step) => {
+    try {
+      return step();
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }));
+}
+
+boot();
 
 function isPlanStepId(id) {
   return PLAN_STEPS.includes(id);
@@ -1382,7 +1414,7 @@ function renderProfile(p) {
 }
 
 function loadProfile() {
-  SystemProfile().then(renderProfile).catch(() => {
+  return SystemProfile().then(renderProfile).catch(() => {
     profileEl.innerHTML = `<div class="result-empty">${t('profile.failed')}</div>`;
   });
 }
@@ -1405,7 +1437,7 @@ function schedUninstallGuard(taskId) {
 }
 
 function loadScheduledTasks() {
-  ScheduledTasks().then((data) => {
+  return ScheduledTasks().then((data) => {
     schedGuards.forEach((g) => g.disarm());
     schedGuards.clear();
     scheduledTasksEl.innerHTML = renderScheduledTasks(data);
@@ -1475,7 +1507,7 @@ function renderKesifAyarlar(a) {
 }
 
 function loadKesifAyarlar() {
-  KesifAyarlari().then(renderKesifAyarlar).catch(() => {
+  return KesifAyarlari().then(renderKesifAyarlar).catch(() => {
     kesifAyarEl.innerHTML = `<div class="result-empty">${t('kesif.failed')}</div>`;
   });
 }
@@ -1536,7 +1568,7 @@ function renderTrashStatus(st) {
 }
 
 function loadTrashStatus() {
-  TrashStatus().then(renderTrashStatus).catch(() => {
+  return TrashStatus().then(renderTrashStatus).catch(() => {
     const el = document.getElementById('trash-card');
     if (el) el.innerHTML = `<div class="result-empty">${t('trash.failed')}</div>`;
   });
@@ -1674,7 +1706,7 @@ document.getElementById('btn-error-report')?.addEventListener('click', copyError
 function loadDoctorHealth() {
   const el = document.getElementById('health-card');
   if (el) el.innerHTML = `<div class="result-empty">${t('health.running')}</div>`;
-  DoctorHealth().then(renderDoctorHealth).catch(() => {
+  return DoctorHealth().then(renderDoctorHealth).catch(() => {
     if (el) el.innerHTML = `<div class="result-empty">${t('health.failed')}</div>`;
     announcer.announce(t('health.failed'), true);
   });
