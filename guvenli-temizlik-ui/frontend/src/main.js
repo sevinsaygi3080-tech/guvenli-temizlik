@@ -512,7 +512,7 @@ function renderSteps() {
   stepsGrid.innerHTML = availableSteps.map((s) => `
     <label class="step-card${isPlanStepId(s.id) ? ' file-step' : ''}">
       <span class="row">
-        <input type="checkbox" class="step-cb" value="${escapeHTML(s.id)}"${s.disabled ? '' : ' checked'}>
+        <input type="checkbox" class="step-cb" value="${escapeHTML(s.id)}"${s.disabled ? ' disabled' : ' checked'}>
         <span class="step-name">${escapeHTML(s.id)}</span>
         <span class="tag ${isPlanStepId(s.id) ? 'file' : 'sys'}">${isPlanStepId(s.id) ? t('steps.tagPlan') : t('steps.tagSystem')}</span>
         ${SEMANTICS_KEYS[s.semantics] ? `<span class="tag sem"${SEMANTICS_TITLE_KEYS[s.semantics] ? ` title="${escapeHTML(t(SEMANTICS_TITLE_KEYS[s.semantics]))}"` : ''}>${t(SEMANTICS_KEYS[s.semantics])}</span>` : ''}
@@ -558,7 +558,7 @@ function stepLabel(id) {
 }
 
 function getSelectedSteps() {
-  return Array.from(document.querySelectorAll(".step-cb:checked"))
+  return Array.from(document.querySelectorAll(".step-cb:checked:not(:disabled)"))
     .map((cb) => cb.value);
 }
 
@@ -826,10 +826,21 @@ stepsGrid.addEventListener("click", async (event) => {
   if (!btn) return;
   event.preventDefault();
   const stepId = btn.dataset.step;
+  const checkedBefore = new Set(
+    Array.from(document.querySelectorAll(".step-cb:checked")).map((cb) => cb.value)
+  );
   try {
     await SetStepSkipped(stepId, false);
     availableSteps = await GetAvailableSteps();
     renderSteps();
+    // renderSteps kutulari varsayilanla (etkin adimlar isaretli) cizer;
+    // kullanicinin secimi korunur, yeni etkinlesen adim isaretli gelir.
+    document.querySelectorAll(".step-cb").forEach((cb) => {
+      cb.checked = cb.value === stepId || checkedBefore.has(cb.value);
+    });
+    syncStepCards();
+    syncCats();
+    invalidatePlan();
     showStatus(t('steps.enabledNow', {step: stepId}), "success");
   } catch (err) {
     showStatus(t('steps.enableFailed', {error: String(err?.message || err)}), "error");
@@ -843,7 +854,7 @@ document.addEventListener("change", (event) => {
 });
 
 document.getElementById("btn-select-all").onclick = () => {
-  document.querySelectorAll(".step-cb").forEach((cb) => (cb.checked = true));
+  document.querySelectorAll(".step-cb:not(:disabled)").forEach((cb) => (cb.checked = true));
   syncStepCards();
   syncCats();
   invalidatePlan();
