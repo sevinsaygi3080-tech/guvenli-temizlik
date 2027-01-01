@@ -43,9 +43,9 @@ func TestConditionChanged(t *testing.T) {
 		history []kesifCacheEntry
 		want    bool
 	}{
-		{"sonrası >0, öncesi yok", []kesifCacheEntry{
+		{"sonrası >0, öncesi yok (değişim kurulamaz)", []kesifCacheEntry{
 			scan(2000, spot("apt", "ok", 5000)),
-		}, true},
+		}, false},
 		{"sonrası >0, öncesi 0 ölçülmüş", []kesifCacheEntry{
 			scan(500, spot("apt", "ok", 0)),
 			scan(2000, spot("apt", "ok", 5000)),
@@ -85,8 +85,59 @@ func TestConditionChanged(t *testing.T) {
 	}
 }
 
+func TestFillSpotSteps(t *testing.T) {
+	history := []kesifCacheEntry{
+		{AtUnix: 100, Spots: []BloatSpot{{Path: "/var/cache/apt", Step: "apt", Status: "ok", Bytes: 10}}},
+		{AtUnix: 200, Spots: []BloatSpot{
+			{Path: "/var/cache/apt", Status: "ok", Bytes: 20},     // zamanlayıcı: adım boş
+			{Path: "/bilinmeyen", Status: "ok", Bytes: 30},        // geçmişte yok
+			{Path: "/var/cache/apt", Step: "apt", Status: "ok", Bytes: 40},
+		}},
+	}
+	fillSpotSteps(history)
+	if got := history[1].Spots[0].Step; got != "apt" {
+		t.Fatalf("zamanlayıcı noktası doldurulmalıydı: %q", got)
+	}
+	if got := history[1].Spots[1].Step; got != "" {
+		t.Fatalf("bilinmeyen yol boş kalmalıydı: %q", got)
+	}
+	if got := history[1].Spots[2].Step; got != "apt" {
+		t.Fatalf("dolu adım korunmalıydı: %q", got)
+	}
+}
+
+func TestSetStepSkippedRecordsDecision(t *testing.T) {
+	path := atlaConfPath(t)
+	writeAtlaConf(t, path, "")
+	app := &App{}
+	if err := app.SetStepSkipped("apt", true); err != nil {
+		t.Fatal(err)
+	}
+	stateDir, err := scriptStateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	times := readDecisionTimes(filepath.Join(stateDir, "kararlar.tsv"))
+	when, ok := times["apt"]
+	if !ok {
+		t.Fatal("kapatma kararı kararlar.tsv'ye yazılmalıydı")
+	}
+	// Son kayıt taze olmalı (M1 yaşı buradan hesaplanır).
+	if age := int64(time.Since(when).Hours() / 24); age != 0 {
+		t.Fatalf("karar zamanı taze olmalıydı: %v", when)
+	}
+	if err := app.SetStepSkipped("apt", false); err != nil {
+		t.Fatal(err)
+	}
+	times = readDecisionTimes(filepath.Join(stateDir, "kararlar.tsv"))
+	if _, ok := times["apt"]; ok {
+		t.Fatal("yeniden açma sonrası son karar evet olmalı (haritada yok)")
+	}
+}
+
 func TestConditionChangedPartialAfter(t *testing.T) {
 	changed, after := conditionChangedForStep([]kesifCacheEntry{
+		scan(500, spot("apt", "eski", 9000)),
 		scan(2000, spot("apt", "partial", 5000)),
 	}, "apt", 1000)
 	if !changed || after.bytes != 5000 || !after.partial {

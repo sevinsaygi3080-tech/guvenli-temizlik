@@ -1864,6 +1864,23 @@ btnScan.onclick = async () => {
     const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
     setOutput(scan.output, 'sistem taraması');
     renderScan(scan);
+    // Tarama sonrası adım kartları tazelenir: son koşum çipi ve M1/M5
+    // ipuçları yeni tarama geçmişiyle hesaplanır. Kullanıcı seçimi
+    // korunur; tazeleme başarısızsa tarama sonucu yine de gösterilir.
+    try {
+      const checkedBefore = new Set(
+        Array.from(document.querySelectorAll(".step-cb:checked")).map((cb) => cb.value)
+      );
+      availableSteps = await GetAvailableSteps();
+      renderSteps();
+      document.querySelectorAll(".step-cb").forEach((cb) => {
+        cb.checked = checkedBefore.has(cb.value);
+      });
+      syncStepCards();
+      syncCats();
+    } catch (refreshErr) {
+      console.error(refreshErr);
+    }
     updateTabBadges({tarama: scan.spots?.length || 0});
     showStatus(
       t('status.scanDone', {sec: elapsed, count: scan.spots.length, bytes: formatBytes(scan.totalBytes)}),

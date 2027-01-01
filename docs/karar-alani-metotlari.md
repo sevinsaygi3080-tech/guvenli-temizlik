@@ -128,12 +128,19 @@ zamanına göre bölünür ve iki koşul birlikte aranır:
 - Karar sonrası en yeni taramada adımın noktalarında ölçülen
   potansiyel > 0 (`spotMeasured`: ok/partial; partial eksik sayar,
   ön yüzde "≥" ile gösterilir) VE
-- Karar öncesi en yeni taramada aynı potansiyel zaten > 0
-  ölçülmüş değilse tetikleyici kurulur. Öncesi taramada potansiyel
-  biliniyorsa kapatma bilinçli verilmiş sayılır — karşı örnek yok.
+- Karar öncesine ait en az bir tarama geçmişte duruyorsa ve onda
+  aynı potansiyel zaten > 0 ölçülmüş değilse tetikleyici kurulur.
+  Öncesi taramada potansiyel biliniyorsa kapatma bilinçli verilmiş
+  sayılır — karşı örnek yok. Öncesi tarama geçmişten budanmışsa
+  (12 tarama sınırı) yokluk kanıt değildir; tetikleyici kurulamaz.
+  Zamanlayıcı TSV taramalarının adım sütunu yoktur; nokta adımı
+  aynı yolun JSON geçmişindeki adımıyla doldurulur.
 
 Karar kaydı yoksa tetikleyici kurulamaz (değişim kıyaslanamaz);
-M1'in gerekçe-yokluğu ipucu devreye girer. İpucu olguyu söyler
+M1'in gerekçe-yokluğu ipucu devreye girer. Arayüzden adım açma/
+kapama da `kararlar.tsv`'ye karar olarak yazılır (`SetStepSkipped`
+→ `recordDecision`); yoksa tetikleyici, artık geçerli olmayan eski
+kapatma kararına dayanırdı. İpucu olguyu söyler
 ("karardan sonra ölçülen potansiyel X"), değişim hükmü kurmaz.
 Öncelik sırası: tetikleyici > kayıt-yokluğu > yaş (en güncel kanıt
 önce). Go türetimi: `conditionChangedForStep`

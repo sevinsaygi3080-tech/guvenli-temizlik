@@ -9,11 +9,13 @@ package main
 // Kural (kayda dayalı, geriye dönük uydurma yok):
 //   - Karar sonrası en son taramada adımın noktalarında ölçülen
 //     potansiyel > 0 (spotMeasured: ok/partial; partial eksik sayar), ve
-//   - Karar öncesi en son taramada aynı potansiyel zaten > 0 ölçülmüş
-//     değilse (yoksa kapatma, potansiyel bilinerek verilmiştir —
-//     karşı örnek kurulamaz).
-// Karar kaydı yoksa tetikleyici kurulamaz; M1'in gerekçe-yokluğu
-// ipucu devreye girer.
+//   - Karar öncesine ait en az bir tarama geçmişte duruyorsa ve onda
+//     aynı potansiyel zaten > 0 ölçülmüş değilse (yoksa kapatma,
+//     potansiyel bilinerek verilmiştir — karşı örnek kurulamaz).
+// Karar öncesi tarama geçmişten budanmışsa (12 tarama sınırı) değişim
+// kurulamaz: yokluk, ölçülmemişliğin kanıtı değildir. Karar kaydı
+// yoksa da tetikleyici kurulamaz; M1'in gerekçe-yokluğu ipucu
+// devreye girer.
 
 type stepPotential struct {
 	bytes    int64 // -1: bu taramada ölçülemedi
@@ -53,9 +55,39 @@ func latestScanStepPotential(history []kesifCacheEntry, stepID string) stepPoten
 	return latest
 }
 
+// fillSpotSteps, zamanlayıcı TSV girdilerindeki boş Step alanlarını
+// JSON geçmişindeki aynı yolun adımıyla doldurur (TSV biçiminde adım
+// sütunu yoktur; yol sabit nokta listesinden gelir). Bilinmeyen yol
+// boş kalır — o nokta adıma atfedilmez (uydurma yok).
+func fillSpotSteps(history []kesifCacheEntry) {
+	byPath := map[string]string{}
+	for _, e := range history {
+		for _, s := range e.Spots {
+			if s.Step != "" && s.Path != "" {
+				byPath[s.Path] = s.Step
+			}
+		}
+	}
+	if len(byPath) == 0 {
+		return
+	}
+	for i := range history {
+		for j := range history[i].Spots {
+			if history[i].Spots[j].Step == "" {
+				if step, ok := byPath[history[i].Spots[j].Path]; ok {
+					history[i].Spots[j].Step = step
+				}
+			}
+		}
+	}
+}
+
 // conditionChangedForStep, karar (son "hayır") zamanına göre öncesi/sonrası
 // taramaları karşılaştırır. Dönüş: koşul değişti tetikleyicisi ve karar
 // sonrası en son taramanın potansiyeli.
+// Zamanlar saniye çözünürlüklüdür: karar saniyesindeki tarama "öncesi"
+// sayılır (sıra o çözünürlükte belirlenemez; belirsizlikte ipucu
+// kurulmaması muhafazakâr seçimdir).
 func conditionChangedForStep(history []kesifCacheEntry, stepID string, decisionUnix int64) (bool, stepPotential) {
 	var before, after stepPotential
 	before.bytes, after.bytes = -1, -1
@@ -71,6 +103,11 @@ func conditionChangedForStep(history []kesifCacheEntry, stepID string, decisionU
 		}
 	}
 	if !after.measured || after.bytes <= 0 {
+		return false, after
+	}
+	if beforeAt < 0 {
+		// Karar öncesi tarama geçmişte yok (budanmış ya da hiç
+		// yapılmamış): değişim kurulamaz.
 		return false, after
 	}
 	if before.measured && before.bytes > 0 {

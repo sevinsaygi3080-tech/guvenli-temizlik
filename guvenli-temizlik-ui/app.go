@@ -309,6 +309,32 @@ func readDecisionTimes(path string) map[string]time.Time {
 	return out
 }
 
+// recordDecision, kullanıcı kararını kararlar.tsv'ye ekler (betiğin
+// record_decision biçimiyle aynı: zaman<TAB>adım<TAB>evet|hayır).
+// GUI adım açma/kapama da bir karardır: M1 yaşı ve karşı örnek
+// tetikleyicisi (15) bu kayda dayanır; kayıt yazılamasa bile çağıran
+// (yapılandırma yazımı) durdurulmaz — betik sözleşmesiyle aynı.
+func recordDecision(stepID string, refusal bool) {
+	dir, err := scriptStateDir()
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	decision := "evet"
+	if refusal {
+		decision = "hayır"
+	}
+	line := fmt.Sprintf("%s\t%s\t%s\n", time.Now().Format("2006-01-02 15:04:05"), stepID, decision)
+	f, err := os.OpenFile(filepath.Join(dir, "kararlar.tsv"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.WriteString(line)
+}
+
 func readStepRuns(path string) map[string]stepRunInfo {
 	out := map[string]stepRunInfo{}
 	f, err := os.Open(path)
@@ -1320,7 +1346,9 @@ func loadKesifHistory() []kesifCacheEntry {
 	if err := json.Unmarshal(data, &v2); err == nil && v2.Version == 2 {
 		history = v2.Scans
 	}
-	return mergeKesifTimerSnapshot(history)
+	history = mergeKesifTimerSnapshot(history)
+	fillSpotSteps(history)
+	return history
 }
 
 func saveKesifHistory(history []kesifCacheEntry) {
