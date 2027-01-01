@@ -145,13 +145,14 @@ else
                     gui_values+="$found"$'\n'
                 else
                     gui_failures=$((gui_failures + 1))
+                    first_failed_log="${first_failed_log:-$log}"
                     echo "uyarı: GUI koşusu $i pencere belirmeden bitti/zaman aşımı" >&2
                 fi
                 sleep 0.3
             done
-            if [[ -z $gui_values ]]; then
-                echo "::error::GUI penceresi hiçbir koşuda belirmedi; son günlük:" >&2
-                tail -5 "$work/gui-0.log" >&2 2>/dev/null || true
+            if (( gui_failures > 0 )); then
+                echo "::error::GUI penceresi $gui_failures/$runs koşuda belirmedi; ilk başarısız koşunun son günlüğü:" >&2
+                tail -5 "$first_failed_log" >&2 2>/dev/null || true
                 exit 23
             fi
             gui_median="$(printf '%s' "$gui_values" | median_of)"
