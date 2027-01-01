@@ -4975,6 +4975,35 @@ islem_gunlugu_goster() {
 # plan özetiyle yeniden karşılaştırılır: plan yazıldıktan sonra değişmiş,
 # taşınmış ya da silinmiş yollar atlanır. Son karar güvenli silme yardımcısında
 # verilir; kontrol ile silme arasında dosya değişirse de silinmez.
+# --- Çökme öncesi durum anlık görüntüsü (son iyi durum) ----------------------
+# Plan uygulaması başlamadan önce planın yanındaki onceki-durum/ dizinine
+# plan + keşif geçmişi + envanter durumunun kopyası ve manifest.tsv alınır.
+# Uygulama yarıda kesilirse arayüz bu görüntüden geri yükleme önerir
+# (bkz. Go tarafında RestoreStateSnapshot). Alma/temizleme best-effort:
+# hata uygulamayı durdurmaz. Günlükler (kanıt) bilerek görüntüye girmez.
+onceki_durum_dizini() {
+    printf '%s/onceki-durum' "$(dirname -- "$1")"
+}
+
+onceki_durum_al() {
+    local plan=$1 dir kok src
+    dir=$(onceki_durum_dizini "$plan")
+    kok="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik"
+    rm -rf -- "$dir" 2>/dev/null || return 0
+    mkdir -p -- "$dir" 2>/dev/null || return 0
+    : > "$dir/manifest.tsv" || return 0
+    for src in "$plan" "$(dirname -- "$plan")/kesif-son.json" "$kok/envanter.tsv"; do
+        [[ -f $src ]] || continue
+        cp -- "$src" "$dir/$(basename -- "$src")" 2>/dev/null || continue
+        printf '%s\t%s\n' "$(basename -- "$src")" "$src" >> "$dir/manifest.tsv"
+    done
+    return 0
+}
+
+onceki_durum_temizle() {
+    rm -rf -- "$(onceki_durum_dizini "$1")" 2>/dev/null || true
+}
+
 apply_plan() {
     local file=$1
     if [[ ! -r $file ]]; then
@@ -5013,6 +5042,7 @@ apply_plan() {
         fi
     done < <(LC_ALL=C awk -F'\t' '$1 == "dup" { print $2 }' "$file")
 
+    onceki_durum_al "$file"
     setup_log
     # Yaşam döngüsü: koşu başında yarim mührü (kesinti olursa son kanıt bu
     # kalır); sayımlar önceki özetin değerleriyle korunur, koşu artırılır.
@@ -5214,6 +5244,7 @@ apply_plan() {
     local _j_ozet
     _j_ozet="durum=$plan_durum silinen=$deleted eski=$stale atlanan=$skipped hata=$failed bekleyen=0"
     islem_gunlugu_bitir "$islem_gunlugu" "$plan_durum" "$_j_ozet"
+    onceki_durum_temizle "$file"
     print_receipt_block "plan: silinen $deleted yol ($(human_bytes "$deleted_bytes")), doğrulanan $verified/$deleted, doğrulanamayan $unverified, eski $stale, atlanan $skipped, başarısız $failed"
     printf 'Plan yaşam döngüsü: durum=%s koşu=%s satır=%s silinen=%s eski=%s atlanan=%s hatalı=%s\n' "$plan_durum" "$PLAN_SUM_RUNS" "$planned" "$deleted" "$stale" "$skipped" "$failed"
     printf 'İşlem günlüğü: %s\n' "$islem_gunlugu"

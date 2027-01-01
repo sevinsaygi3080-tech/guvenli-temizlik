@@ -512,6 +512,8 @@ type PlanInfo struct {
 	JournalPath   string `json:"journalPath"`
 	JournalStatus string `json:"journalStatus"`
 	JournalText   string `json:"journalText"`
+	// SnapshotAvailable: kesinti öncesi durum görüntüsü (onceki-durum/) var.
+	SnapshotAvailable bool `json:"snapshotAvailable,omitempty"`
 }
 
 // BloatSpot is one measured location from the read-only bloat scan.
@@ -2054,6 +2056,9 @@ func readPlan(path string) (PlanInfo, error) {
 		info.JournalPath = jp
 		info.JournalStatus = st
 		info.JournalText = txt
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), stateSnapshotDirName, stateSnapshotManifest)); err == nil {
+		info.SnapshotAvailable = true
 	}
 	return info, nil
 }

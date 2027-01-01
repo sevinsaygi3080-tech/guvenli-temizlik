@@ -2,7 +2,7 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
-  ExcludePlanPaths, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SystemProfile, TrashStatus, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, OpenFolder, PendingPlan, RemoveApps, RemovePackages, RestoreStateSnapshot, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SystemProfile, TrashStatus, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
 import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime';
 import {barPercent, escapeHTML, formatBytes, growingSpots, growthForecastText, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
@@ -58,6 +58,7 @@ document.querySelector('#app').innerHTML = `
     </nav>
 
     <div class="content-scroll" id="panel-temizlik">
+      <div id="restore-card" hidden></div>
       <section>
         <div class="step-title">
           <span class="no">1</span><h2>${t('steps.title')}</h2>
@@ -376,6 +377,39 @@ function noteBootFailure(nameKey, err) {
   bootReporter.note(nameKey, err);
 }
 
+// Kesinti sonrası son iyi duruma dönüş önerisi (bkz. betikte onceki_durum_al):
+// kart yalnızca görüntü varken çizilir; onayda Go geri yükler ve sayfa tazelenir.
+function renderRestoreCard() {
+  const el = document.getElementById('restore-card');
+  if (!el) return;
+  el.hidden = false;
+  el.innerHTML = `
+    <div class="result-card">
+      <div class="result-head"><h3>${t('restore.title')}</h3></div>
+      <div class="scan-desc">${t('restore.body')}</div>
+      <div class="scan-actions">
+        <button id="restore-apply" class="btn small danger" type="button">${t('restore.button')}</button>
+        <button id="restore-dismiss" class="btn small" type="button">${t('restore.dismiss')}</button>
+      </div>
+    </div>`;
+  document.getElementById('restore-dismiss').addEventListener('click', () => { el.hidden = true; });
+  document.getElementById('restore-apply').addEventListener('click', async () => {
+    setBusy(true);
+    try {
+      const restored = await RestoreStateSnapshot();
+      if (restored) {
+        window.location.reload();
+        return;
+      }
+      showStatus(t('restore.missing'), 'error');
+    } catch (err) {
+      showStatus(t('restore.failed', {error: String(err?.message || err)}), 'error');
+    } finally {
+      setBusy(false);
+    }
+  });
+}
+
 // Load and render steps, then restore a plan left by an interrupted apply.
 function loadStepsAndPendingPlan() {
   return GetAvailableSteps()
@@ -389,6 +423,7 @@ function loadStepsAndPendingPlan() {
         renderPlan(plan);
         const detail = plan.fileCount > 0 ? plural('common.files', plan.fileCount) : plural('common.dirs', plan.dirCount);
         showStatus(t('status.planRestored', {detail}), "success");
+        if (plan.snapshotAvailable) renderRestoreCard();
       }
     })
     .catch((err) => {

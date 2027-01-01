@@ -56,6 +56,8 @@ export function RemoveApps(arg1:string,arg2:Array<string>):Promise<string>;
 
 export function RemovePackages(arg1:Array<string>,arg2:boolean):Promise<string>;
 
+export function RestoreStateSnapshot():Promise<boolean>;
+
 export function ScanBloat():Promise<main.ScanInfo>;
 
 export function ScanBloatNoHistory():Promise<main.ScanInfo>;
