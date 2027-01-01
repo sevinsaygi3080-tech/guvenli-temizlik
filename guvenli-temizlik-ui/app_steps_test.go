@@ -113,10 +113,10 @@ func TestGetAvailableStepsDisabledFlag(t *testing.T) {
 	}
 }
 
-func TestWriteConfigSettingCreatesDir(t *testing.T) {
+func TestWriteConfigSettingsCreatesDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "alt", "dizin")
 	path := filepath.Join(dir, "guvenli-temizlik.conf")
-	if err := writeConfigSetting(path, "ATLA", "apt"); err != nil {
+	if err := writeConfigSettings(path, [2]string{"ATLA", "apt"}); err != nil {
 		t.Fatal(err)
 	}
 	if v, ok := readConfigValue(path, "ATLA"); !ok || v != "apt" {
