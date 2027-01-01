@@ -331,8 +331,13 @@ func recordDecision(stepID string, refusal bool) {
 	if err != nil {
 		return
 	}
-	defer f.Close()
-	_, _ = f.WriteString(line)
+	_, werr := f.WriteString(line)
+	if cerr := f.Close(); cerr != nil && werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return // best-effort: kayıt yazılamadı, çağıran yine de durdurulmaz
+	}
 }
 
 func readStepRuns(path string) map[string]stepRunInfo {
