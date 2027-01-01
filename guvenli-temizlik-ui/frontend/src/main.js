@@ -357,6 +357,7 @@ let availableSteps = [];
 let availableCategories = [];
 let currentPlan = null;
 let excludedPaths = new Set();
+let folderExclusionList = [];
 let busy = false;
 
 // Açılış hataları: yükleyiciler bölüm yer tutucularını çizmeyi sürdürür;
@@ -459,7 +460,17 @@ function loadLastInventory() {
 // Klasör izlerinden türeyen hariç dizinler: geri alma geçmişi + elle
 // işaretlenenler. Liste gelince envanter görünümü rozetleri günceller.
 function loadFolderExclusions() {
-  return FolderExclusions().then(setFolderExclusions).catch(() => { /* liste yoksa blok çizilmez */ });
+  return FolderExclusions()
+    .then((list) => {
+      folderExclusionList = Array.isArray(list) ? list : [];
+      setFolderExclusions(folderExclusionList);
+    })
+    .catch((err) => { noteBootFailure('inv.title', err); });
+}
+
+function isPathExcluded(p) {
+  const s = String(p || '');
+  return folderExclusionList.some((e) => s === e.path || s.startsWith(`${e.path}/`));
 }
 
 // Açılış yüklemeleri tek akışta: adımlar bu sırayla başlar (deterministik
@@ -1375,7 +1386,14 @@ function renderPackages(groups) {
       <p class="card-note">${t('pkg.note')}</p>
     </div>`;
   packagesEl.querySelectorAll('.pkg-old-plan').forEach((btn) => {
-    btn.onclick = () => { rememberRetry(() => addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || [])); addAppImagesToPlan(pkgImageGroups[Number(btn.dataset.group)] || []); };
+    btn.onclick = () => {
+      const group = pkgImageGroups[Number(btn.dataset.group)] || [];
+      const allowed = group.filter((p) => !isPathExcluded(p));
+      const skipped = group.length - allowed.length;
+      rememberRetry(() => addAppImagesToPlan(allowed));
+      addAppImagesToPlan(allowed);
+      if (skipped > 0) showStatus(t('status.pkgOldSkippedExcluded', {count: skipped}), '');
+    };
   });
 }
 
@@ -2090,7 +2108,8 @@ document.addEventListener('click', async (e) => {
     e.stopPropagation();
     const path = excludeBtn.dataset.path || '';
     const excluded = excludeBtn.dataset.excluded === 'true';
-    setBusy(true);
+    const wasBusy = busy;
+    if (!wasBusy) setBusy(true);
     try {
       await MarkFolderExcluded(path, !excluded);
       await loadFolderExclusions();
@@ -2098,7 +2117,7 @@ document.addEventListener('click', async (e) => {
     } catch (err) {
       showStatus(t('status.folderExcludeFailed', {error: translateKnownMessage(err)}), 'error');
     } finally {
-      setBusy(false);
+      if (!wasBusy) setBusy(false);
     }
     return;
   }

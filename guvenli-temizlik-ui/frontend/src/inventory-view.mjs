@@ -50,6 +50,24 @@ export function createInventoryView({
   const excludeButtonHTML = (p) =>
     `<button type="button" class="btn secondary tiny inv-exclude-btn" data-path="${escapeHTML(p)}" data-excluded="${isExcludedDir(p)}">${isExcludedDir(p) ? t('inv.unexclude') : t('inv.exclude')}</button>`;
 
+  function excludedBlockHTML() {
+    if (folderExclusions.length === 0) return '';
+    const exRows = folderExclusions.map((e) => `
+    <div class="scan-row excluded-row">
+      <span class="scan-main">
+        <span class="p mono" title="${escapeHTML(e.path)}">${escapeHTML(e.path)}</span>
+        <span class="scan-desc">${e.source === 'kullanici' ? t('inv.exclSourceUser') : t('inv.exclSourceRestore')}${e.when ? ` \u00b7 ${escapeHTML(e.when)}` : ''}</span>
+      </span>
+      <div class="bar-track"></div>
+      <span class="v"></span>
+      <span class="scan-actions">${excludeButtonHTML(e.path)}</span>
+    </div>`).join('');
+    return `
+      <div class="mini-title" style="margin-top:10px">${t('inv.excludedTitle')} <span class="mini-note">${plural('inv.excludedCount', folderExclusions.length)}</span></div>
+      ${exRows}
+      <div class="more-note">${t('inv.excludedNote')}</div>`;
+  }
+
   // The home filesystem meter in the top bar follows the latest inventory.
   function updateFsMini(fs) {
     if (!fs || !fs.totalBytes) return;
@@ -112,7 +130,7 @@ export function createInventoryView({
     const growing = (inv.growing || []).filter((g) => (g.deltaDiskBytes || 0) > 0);
     const openDeleted = inv.openDeleted || [];
     if (dirs.length === 0 && files.length === 0 && growing.length === 0 && openDeleted.length === 0) {
-      invResultsEl.innerHTML = `<div class="result-empty">${t('inv.emptyNoMeasure')}</div>`;
+      invResultsEl.innerHTML = `<div class="result-empty">${t('inv.emptyNoMeasure')}</div>${excludedBlockHTML()}`;
       invGrowEl.innerHTML = `<div class="result-empty">${t('inv.empty')}</div>`;
       invFilesEl.innerHTML = `<div class="result-empty">${t('inv.empty')}</div>`;
       for (const name of INV_SUBTABS) {
@@ -198,24 +216,6 @@ export function createInventoryView({
       </svg>`;
     }
 
-    let excludedBlock = '';
-    if (folderExclusions.length > 0) {
-      const exRows = folderExclusions.map((e) => `
-    <div class="scan-row excluded-row">
-      <span class="scan-main">
-        <span class="p mono" title="${escapeHTML(e.path)}">${escapeHTML(e.path)}</span>
-        <span class="scan-desc">${e.source === 'kullanici' ? t('inv.exclSourceUser') : t('inv.exclSourceRestore')}${e.when ? ` \u00b7 ${escapeHTML(e.when)}` : ''}</span>
-      </span>
-      <div class="bar-track"></div>
-      <span class="v"></span>
-      <span class="scan-actions">${excludeButtonHTML(e.path)}</span>
-    </div>`).join('');
-      excludedBlock = `
-      <div class="mini-title" style="margin-top:10px">${t('inv.excludedTitle')} <span class="mini-note">${plural('inv.excludedCount', folderExclusions.length)}</span></div>
-      ${exRows}
-      <div class="more-note">${t('inv.excludedNote')}</div>`;
-    }
-
     invResultsEl.innerHTML = `
     <div class="result-card" id="invCard">
       <div class="result-head">
@@ -224,7 +224,7 @@ export function createInventoryView({
       </div>
       ${trend}${histBlock}
       ${dirRows ? `<div class="mini-title" style="margin-top:10px">${t('inv.dirsBlockTitle')} <span class="mini-note">${plural('inv.dirsBlockNote', dirs.length)}</span></div>${dirRows}${moreDirs}` : `<div class="result-empty">${t('inv.noDirData')}</div>`}
-      ${excludedBlock}
+      ${excludedBlockHTML()}
     </div>`;
     updateTabBadges({envanter: dirs.length + growing.length + files.length});
 
@@ -352,7 +352,17 @@ export function createInventoryView({
   // işaret düğmeleri güncel durumla).
   function setFolderExclusions(list) {
     folderExclusions = Array.isArray(list) ? list : [];
-    if (lastInventory) renderInventory(lastInventory);
+    if (lastInventory) {
+      renderInventory(lastInventory);
+      return;
+    }
+    // Henüz envanter çizilmediyse bile işaretler görülebilmeli/kaldırılabilmeli.
+    if (folderExclusions.length > 0) {
+      invResultsEl.innerHTML = `<div class="result-card" id="invCard">${excludedBlockHTML()}</div>`;
+    } else if (invResultsEl.innerHTML.includes('excluded-row')) {
+      invResultsEl.innerHTML = `<div class="result-empty">${t('inv.emptyNoMeasure')}</div>`;
+      refreshResultsEmpty();
+    }
   }
 
   return {renderInventory, renderRemembered, setFolderExclusions};

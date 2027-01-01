@@ -54,7 +54,7 @@ test("hariç klasör rozeti, işaret düğmesi ve liste bloğu çizilir", () => 
   const html = els.invResultsEl.innerHTML;
   assert.match(html, /excluded-badge/);
   assert.match(html, /hariç tutuldu/);
-  assert.match(html, /data-path="\/home\/u\/korunan" data-excluded="true"/);
+  assert.match(html, /data-path="\/home\/u\/korunan" data-excluded="true"[^>]*>Hariçliği kaldır</);
   assert.match(html, /Silme önerilerinden hariç klasörler/);
   assert.match(html, /geri alma geçmişi koruyor/);
   // İşaretlenmemiş dizinde düğme "Hariç tut" etiketiyle gelir.
@@ -63,6 +63,23 @@ test("hariç klasör rozeti, işaret düğmesi ve liste bloğu çizilir", () => 
   assert.match(els.invGrowEl.innerHTML, /inv-grow-check[^>]*disabled/);
   // Büyük dosya satırı da rozeti taşır.
   assert.match(els.invFilesEl.innerHTML, /excluded-badge/);
+});
+
+test("boş envanterde ve envanter yokken hariç listesi görünür", () => {
+  const {view, els} = makeView();
+  // Envanter hiç çizilmeden: işaretler yine de listelenmeli/kaldırılabilmeli.
+  view.setFolderExclusions([
+    {path: "/home/u/korunan", source: "kullanici", when: "2026-01-01 10:00:00"},
+  ]);
+  assert.match(els.invResultsEl.innerHTML, /Silme önerilerinden hariç klasörler/);
+  view.setFolderExclusions([]);
+  assert.doesNotMatch(els.invResultsEl.innerHTML, /excluded-row/);
+  // Boş envanter çizimi de listeyi gizlememeli.
+  view.setFolderExclusions([
+    {path: "/home/u/korunan", source: "geri-alma", when: "2026-01-01 10:00:00"},
+  ]);
+  view.renderInventory({...INV, dirs: [], growing: [], topFiles: [], openDeleted: []});
+  assert.match(els.invResultsEl.innerHTML, /Silme önerilerinden hariç klasörler/);
 });
 
 test("hariç işareti kalkınca rozet ve liste kaybolur", () => {
