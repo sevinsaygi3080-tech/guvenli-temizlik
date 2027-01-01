@@ -85,16 +85,25 @@ if (( fail > before )); then
     exit 15
 fi
 
-# --- .rpm: rpmbuild varsa ---
+# --- .rpm: rpmbuild varsa ve SOURCE_DATE_EPOCH ile buildtime kilidi
+# destekliyorsa (rpm >= 4.19). Eski rpmbuild Fedora spec'ini de
+# derleyemez; Fedora derlemesi rpm turunda (konteyner) doğrulanır.
 if command -v rpmbuild >/dev/null 2>&1; then
-    echo "== repro: .rpm derleniyor ==" >&2
-    GT_RPM_UI_BIN="$work/fake-ui" bash "$work/a/scripts/build-rpm.sh" 0.0.0 "$work/out/a.rpm" >/dev/null || exit 16
-    sleep 2
-    GT_RPM_UI_BIN="$work/fake-ui" bash "$work/bb/scripts/build-rpm.sh" 0.0.0 "$work/out/b.rpm" >/dev/null || exit 16
-    before=$fail
-    compare ".rpm" "$work/out/a.rpm" "$work/out/b.rpm"
-    if (( fail > before )); then
-        exit 16
+    rpm_ver=$(rpmbuild --version | grep -oE '[0-9]+\.[0-9]+' | head -1) || rpm_ver=""
+    rpm_major=${rpm_ver%%.*}
+    rpm_minor=${rpm_ver##*.}
+    if (( rpm_major > 4 || (rpm_major == 4 && rpm_minor >= 19) )); then
+        echo "== repro: .rpm derleniyor (rpmbuild $rpm_ver) ==" >&2
+        GT_RPM_UI_BIN="$work/fake-ui" bash "$work/a/scripts/build-rpm.sh" 0.0.0 "$work/out/a.rpm" >/dev/null || exit 16
+        sleep 2
+        GT_RPM_UI_BIN="$work/fake-ui" bash "$work/bb/scripts/build-rpm.sh" 0.0.0 "$work/out/b.rpm" >/dev/null || exit 16
+        before=$fail
+        compare ".rpm" "$work/out/a.rpm" "$work/out/b.rpm"
+        if (( fail > before )); then
+            exit 18
+        fi
+    else
+        echo "SKIP: .rpm karşılaştırması (rpmbuild ${rpm_ver:-bilinmiyor} < 4.19)" >&2
     fi
 else
     echo "SKIP: .rpm karşılaştırması (rpmbuild yok)" >&2
