@@ -17,13 +17,16 @@ const STR = {
   'steps.lastRunInterrupted': "Son koşum {when}: kesildi",
   'steps.skipStale': 'Kapatma kararı {days} gün önce alındı',
   'steps.skipNoRecord': 'gerekçe kayıtta yok',
+  'steps.skipPotential': 'karardan sonra ölçülen potansiyel {bytes}', 
   'steps.lastRunUnmeasured': 'Son koşum {when}: kazanç ölçülemedi',
 };
 function t(key, params = {}) {
   return (STR[key] || key)
     .replace("{when}", params.when || "")
+    .replace("{bytes}", params.bytes || "")
     .replace("{days}", String(params.days ?? ""));
 }
+const fmtBytes = (n) => `${n} B`;
 
 function chip(step) {
   return lastRunChipHTML(step, t, escapeHTML);
@@ -84,6 +87,34 @@ test("etkin adımda ve tanımsız yaşta ipucu yok", () => {
   assert.equal(skipRecheckHintHTML({disabled: false, decisionAgeDays: 500}, t, escapeHTML), "");
   assert.equal(skipRecheckHintHTML({disabled: true}, t, escapeHTML), "");
   assert.equal(skipRecheckHintHTML({}, t, escapeHTML), "");
+});
+
+test("koşul değişti tetikleyicisi potansiyeli gösterir", () => {
+  const html = skipRecheckHintHTML(
+    {disabled: true, decisionAgeDays: 3, conditionChanged: true, potentialBytes: 5000},
+    t, escapeHTML, fmtBytes);
+  assert.match(html, /karardan sonra ölçülen potansiyel 5000 B/);
+});
+
+test("kısmi potansiyel ≥ işaretiyle gösterilir", () => {
+  const html = skipRecheckHintHTML(
+    {disabled: true, decisionAgeDays: 3, conditionChanged: true, potentialBytes: 5000, potentialPartial: true},
+    t, escapeHTML, fmtBytes);
+  assert.match(html, /potansiyel ≥ 5000 B/);
+});
+
+test("tetikleyici varken yaş ipucundan önce gelir", () => {
+  const html = skipRecheckHintHTML(
+    {disabled: true, decisionAgeDays: 214, conditionChanged: true, potentialBytes: 5000},
+    t, escapeHTML, fmtBytes);
+  assert.match(html, /potansiyel/);
+  assert.ok(!html.includes("214 gün"));
+});
+
+test("potansiyel sıfırken tetikleyici dalına girilmez", () => {
+  assert.equal(skipRecheckHintHTML(
+    {disabled: true, decisionAgeDays: 3, conditionChanged: true, potentialBytes: 0},
+    t, escapeHTML, fmtBytes), "");
 });
 
 test("kazancı ölçülemeyen bitmiş koşum olumlu sayılmaz", () => {

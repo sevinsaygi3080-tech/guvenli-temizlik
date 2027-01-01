@@ -115,6 +115,38 @@ kayda düşer.
 - Go `LastTrial()` (app_deneme.go) son kaydı yapılandırır; baytlar
   -1 = ölçülemedi olarak sunulur.
 
+### M5. Karşı örnek tetikleyicisi: değişen koşul bilgisi (15)
+
+*Kitap dayanağı:* Kapanmış bir adımın koşulları değiştiğinde
+(örn. araç kuruldu, artık ölçülebilir oldu) kapanmanın sürdürülmesi,
+ilgili karşı örneğin sınanmasını gerektirir (15). Tetikleyici hüküm
+değildir: kilitlenme demez; iki tarama kaydını yan yana koyar.
+
+*Uygulamadaki karşılığı:* Keşif geçmişi (`kesif-son.json`) karar
+zamanına göre bölünür ve iki koşul birlikte aranır:
+
+- Karar sonrası en yeni taramada adımın noktalarında ölçülen
+  potansiyel > 0 (`spotMeasured`: ok/partial; partial eksik sayar,
+  ön yüzde "≥" ile gösterilir) VE
+- Karar öncesine ait en az bir tarama geçmişte duruyorsa ve onda
+  aynı potansiyel zaten > 0 ölçülmüş değilse tetikleyici kurulur.
+  Öncesi taramada potansiyel biliniyorsa kapatma bilinçli verilmiş
+  sayılır — karşı örnek yok. Öncesi tarama geçmişten budanmışsa
+  (12 tarama sınırı) yokluk kanıt değildir; tetikleyici kurulamaz.
+  Zamanlayıcı TSV taramalarının adım sütunu yoktur; nokta adımı
+  aynı yolun JSON geçmişindeki adımıyla doldurulur.
+
+Karar kaydı yoksa tetikleyici kurulamaz (değişim kıyaslanamaz);
+M1'in gerekçe-yokluğu ipucu devreye girer. Arayüzden adım açma/
+kapama da `kararlar.tsv`'ye karar olarak yazılır (`SetStepSkipped`
+→ `recordDecision`); yoksa tetikleyici, artık geçerli olmayan eski
+kapatma kararına dayanırdı. İpucu olguyu söyler
+("karardan sonra ölçülen potansiyel X"), değişim hükmü kurmaz.
+Öncelik sırası: tetikleyici > kayıt-yokluğu > yaş (en güncel kanıt
+önce). Go türetimi: `conditionChangedForStep`
+(app_karsi_ornek.go); StepInfo alanları
+`potentialBytes`/`potentialPartial`/`conditionChanged`.
+
 ## Sınır tablosu (22.4 uyarlaması)
 
 | Kayıt | Kurulabilecek sonuç | Kurulamayacak sonuç |
@@ -127,6 +159,7 @@ kayda düşer.
 | Spot durumu `partial`/`eski` | Ölçüm eksik / değer taşınmış | Spot baytının güncel kesin değeri |
 | Son koşum çipi (eski tarihli) | O tarihteki koşumun sonucu | Adımın *bugünkü* durumu |
 | `denemeler.tsv` kaydı (beklenen/gerçekleşen) | Beklentinin bu koşuda tuttuğu/tutmadı (düz karşılaştırma) | "Model doğrulandı" — tek deneme katsayıları doğrulamaz |
+| Koşul değişti tetikleyicisi (M5) | Karardan sonra ölçülen potansiyel var; gözden geçirme önerilir | "Kilitlenme var" / "kullanıcı yanıldı" |
 
 Bu tablonun kuralı: bir aşamadaki yeterli kanıt, sonraki aşamaya
 kendiliğinden kesinlik aktarmaz (22.4).
@@ -166,8 +199,3 @@ Arayüz metinleri yazılırken şu kalıplar denetlenir:
   adım sayısının ve her adımın katman durumunun (görünür mü, seçili
   mi, kapalı mı) dökümü; daralmanın hangi kanaldan (maddi/bilgisel/
   kabule bağlı) olduğunun ayrımı için kayıt altyapısı.
-- **Karşı örnek denetimi (15):** Kapanmış bir adımın koşulları
-  değiştiğinde (örn. araç kuruldu) kapanmanın sürdürülmesi, ilgili
-  karşı örneğin sınanmasını gerektirir; M1'deki yaş ipucuna, değişen
-  koşul bilgisinin (son taramada ölçülen potansiyel) tetikleyici
-  olarak eklenmesi.

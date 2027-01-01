@@ -246,7 +246,15 @@ func (a *App) SetStepSkipped(stepID string, skipped bool) error {
 	if skipped {
 		out = append(out, stepID)
 	}
-	return writeConfigSettings(path, [2]string{"ATLA", strings.Join(out, " ")})
+	if err := writeConfigSettings(path, [2]string{"ATLA", strings.Join(out, " ")}); err != nil {
+		return err
+	}
+	// Açma/kapama kararı kararlar.tsv'ye de düşer: M1 yaşı ve karşı
+	// örnek tetikleyicisi (15) son "hayır" zamanına dayanır; GUI'den
+	// yapılan kapatma da kayda geçmezse tetikleyici eski kanıtla
+	// yanlış kurulur.
+	recordDecision(stepID, skipped)
+	return nil
 }
 
 // DurumAyarlari, aracın kendi kalıcı kayıtlarının büyüme bütçesidir.

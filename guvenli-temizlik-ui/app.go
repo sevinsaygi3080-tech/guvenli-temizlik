@@ -207,6 +207,18 @@ type StepInfo struct {
 	// bu yana geçen gün; -1 = kayıt yok. Kalıcı kapalı adımda
 	// yeniden-inceleme ipucunu besler (ön yüzde skipRecheckHintHTML).
 	DecisionAgeDays int64 `json:"decisionAgeDays"`
+	// PotentialBytes: en son keşif taramasında bu adıma bağlı noktalarda
+	// ölçülen toplam bayt; -1 = ölçüm yok. Kısmi ölçüm eksik sayar
+	// (PotentialPartial). Karşı örnek tetikleyicisi (bölüm 15) bunu
+	// decisionAgeDays ile birlikte türetir (app_karsi_ornek.go).
+	PotentialBytes int64 `json:"potentialBytes"`
+	// PotentialPartial: noktalardan biri kısmi ölçüldü; değer eksiktir.
+	PotentialPartial bool `json:"potentialPartial,omitempty"`
+	// ConditionChanged: karar sonrası taramada ölçülen potansiyel,
+	// karar öncesi taramada zaten ölçülmemiş — koşul değişti
+	// tetikleyicisi. Hüküm değildir (yalnızca yeniden gözden geçirme
+	// önerisi); karar kaydı yoksa asla true olmaz.
+	ConditionChanged bool `json:"conditionChanged,omitempty"`
 }
 
 // Deletion semantics for cleanup steps.
@@ -297,6 +309,37 @@ func readDecisionTimes(path string) map[string]time.Time {
 	return out
 }
 
+// recordDecision, kullanıcı kararını kararlar.tsv'ye ekler (betiğin
+// record_decision biçimiyle aynı: zaman<TAB>adım<TAB>evet|hayır).
+// GUI adım açma/kapama da bir karardır: M1 yaşı ve karşı örnek
+// tetikleyicisi (15) bu kayda dayanır; kayıt yazılamasa bile çağıran
+// (yapılandırma yazımı) durdurulmaz — betik sözleşmesiyle aynı.
+func recordDecision(stepID string, refusal bool) {
+	dir, err := scriptStateDir()
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	decision := "evet"
+	if refusal {
+		decision = "hayır"
+	}
+	line := fmt.Sprintf("%s\t%s\t%s\n", time.Now().Format("2006-01-02 15:04:05"), stepID, decision)
+	f, err := os.OpenFile(filepath.Join(dir, "kararlar.tsv"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	_, werr := f.WriteString(line)
+	if cerr := f.Close(); cerr != nil && werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return // best-effort: kayıt yazılamadı, çağıran yine de durdurulmaz
+	}
+}
+
 func readStepRuns(path string) map[string]stepRunInfo {
 	out := map[string]stepRunInfo{}
 	f, err := os.Open(path)
@@ -367,7 +410,9 @@ func (a *App) GetAvailableSteps() []StepInfo {
 	copy(infos, stepCatalog)
 	for i := range infos {
 		infos[i].DecisionAgeDays = -1
+		infos[i].PotentialBytes = -1
 	}
+	var decisionTimes map[string]time.Time
 	if dir, err := scriptStateDir(); err == nil {
 		runs := readStepRuns(filepath.Join(dir, "islem-gunlugu-adimlar.tsv"))
 		for i := range infos {
@@ -378,6 +423,7 @@ func (a *App) GetAvailableSteps() []StepInfo {
 			}
 		}
 		times := readDecisionTimes(filepath.Join(dir, "kararlar.tsv"))
+		decisionTimes = times
 		now := time.Now()
 		for i := range infos {
 			if when, ok := times[infos[i].ID]; ok {
@@ -388,6 +434,19 @@ func (a *App) GetAvailableSteps() []StepInfo {
 	skipped, _ := skippedStepIDs()
 	for i := range infos {
 		infos[i].Disabled = skipped[infos[i].ID]
+	}
+	// Karşı örnek tetikleyicisi (15): en son tarama potansiyeli + karar
+	// öncesi/sonrası karşılaştırması. Tarama geçmişi yoksa alanlar
+	// -1/false kalır (ipucu kurulamaz, M1 davranışı korunur).
+	if history := loadKesifHistory(); len(history) > 0 {
+		for i := range infos {
+			latest := latestScanStepPotential(history, infos[i].ID)
+			infos[i].PotentialBytes = latest.bytes
+			infos[i].PotentialPartial = latest.partial
+			if when, ok := decisionTimes[infos[i].ID]; ok {
+				infos[i].ConditionChanged, _ = conditionChangedForStep(history, infos[i].ID, when.Unix())
+			}
+		}
 	}
 	return infos
 }
@@ -1292,7 +1351,9 @@ func loadKesifHistory() []kesifCacheEntry {
 	if err := json.Unmarshal(data, &v2); err == nil && v2.Version == 2 {
 		history = v2.Scans
 	}
-	return mergeKesifTimerSnapshot(history)
+	history = mergeKesifTimerSnapshot(history)
+	fillSpotSteps(history)
+	return history
 }
 
 func saveKesifHistory(history []kesifCacheEntry) {
