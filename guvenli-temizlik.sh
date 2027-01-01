@@ -976,6 +976,10 @@ CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf"
 # Karar geçmişi: her adım için verilen evet/hayır yanıtı zaman damgasıyla
 # saklanır; --ayarlar ekranı bunu okur ve temizleyebilir.
 DECISIONS_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/kararlar.tsv"
+# Klasör izleri (eğitim verisi): geri alınan ve kalıcı silinen yollar ile
+# kullanıcının işaretlediği hariçler. Biçim ve türetme: iz_kaydi_yaz /
+# iz_haric_dizinler (aşağıda, record_decision yanında).
+IZLER_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/klasor-izleri.tsv"
 if [[ -r $CONFIG_FILE ]]; then
     while IFS='=' read -r cfg_key cfg_value || [[ -n ${cfg_key:-} ]]; do
         cfg_key=${cfg_key%%#*}
@@ -2367,6 +2371,13 @@ home_files() {
             fi
         done
     fi
+    # İzleme kaynaklı hariçler: geri alınmış ya da işaretlenmiş dizinler
+    # silme önerisi taramasına girmez (çıkarım; bkz. iz_haric_dizinler).
+    local _izd
+    while IFS= read -r _izd; do
+        [[ -n $_izd ]] || continue
+        haric_exclude+=(-not -path "$_izd" -not -path "$_izd/*")
+    done < <(iz_haric_dizinler)
     if [[ -n ${TRASH_DIR:-} && $TRASH_DIR == "$HOME"/* ]]; then
         trash_exclude=(-not -path "$TRASH_DIR/*" -not -path "$TRASH_DIR")
     fi
@@ -2598,8 +2609,12 @@ trash_cleanup() {
         fi
         attempted+=("$dir")
         deleted_total=$((deleted_total + ${to_delete_sizes[idx]:-0}))
+        _iz_origins=$(iz_cop_ozgun_yollar "$dir")
         if rm -rf -- "$dir"; then
             deleted=$((deleted + 1))
+            while IFS= read -r _iz_o; do
+                [[ -n $_iz_o ]] && iz_kaydi_yaz silindi "$_iz_o" cop-temizlik
+            done <<<"$_iz_origins"
         else
             delete_failed=$((delete_failed + 1))
             printf '  Silinemedi: %s\n' "$dir" >&2
@@ -2730,8 +2745,12 @@ trash_empty_all() {
             continue
         fi
         islem_gunlugu_olay "$islem_gunlugu" "basladi" "cop" "$dir" "kalici_silme"
+        _iz_origins=$(iz_cop_ozgun_yollar "$dir")
         if rm -rf -- "$dir"; then
             deleted=$((deleted + 1))
+            while IFS= read -r _iz_o; do
+                [[ -n $_iz_o ]] && iz_kaydi_yaz silindi "$_iz_o" cop-bosaltma
+            done <<<"$_iz_origins"
             islem_gunlugu_olay "$islem_gunlugu" "bitti" "cop" "$dir" "silindi $(human_bytes "${sizes[idx]}")"
         else
             printf '  Silinemedi: %s\n' "$dir" >&2
@@ -2774,7 +2793,11 @@ prune_trash_capacity() {
             lines=("${lines[@]:1}")
             continue
         fi
+        _iz_origins=$(iz_cop_ozgun_yollar "$dir")
         if rm -rf -- "$dir"; then
+            while IFS= read -r _iz_o; do
+                [[ -n $_iz_o ]] && iz_kaydi_yaz silindi "$_iz_o" cop-kapasite
+            done <<<"$_iz_origins"
             printf '  Kapasite yönetimi: eski oturum silindi: %s (%s)\n' "$(basename -- "$dir")" "$(human_bytes "$size")"
             changed=1
         else
@@ -3820,6 +3843,54 @@ record_decision() {
     printf '%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$id" "$decision" \
         >>"$DECISIONS_FILE" 2>/dev/null || true
     return 0
+}
+
+# Klasör iz kaydı yazar: zaman<TAB>olay<TAB>yol<TAB>kaynak. Olaylar
+# geri-alindi|silindi|haric|haric-kaldir. Kayıt temizliği ASLA durdurmaz;
+# yazılamazsa sessizce atlanır (record_decision ile aynı sözleşme).
+iz_kaydi_yaz() {
+    local olay=$1 yol=$2 kaynak=$3
+    # TSV bütünlüğü: kök dışı / sekme / satır sonu içeren yol yazılmaz.
+    [[ $yol == /* && $yol != *$'\t'* && $yol != *$'\n'* ]] || return 0
+    mkdir -p -- "${IZLER_FILE%/*}" 2>/dev/null || return 0
+    if [[ -f $IZLER_FILE ]] \
+        && (( $(wc -c <"$IZLER_FILE" 2>/dev/null || echo 0) > 65536 )); then
+        if tail -n 200 -- "$IZLER_FILE" >"$IZLER_FILE.tmp" 2>/dev/null; then
+            mv -f -- "$IZLER_FILE.tmp" "$IZLER_FILE" 2>/dev/null || true
+        else
+            rm -f -- "$IZLER_FILE.tmp" 2>/dev/null || true
+        fi
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$olay" "$yol" "$kaynak" \
+        >>"$IZLER_FILE" 2>/dev/null || true
+    return 0
+}
+
+# Çöp oturumu manifestindeki özgün yolları basar (alan 1).
+iz_cop_ozgun_yollar() {
+    [[ -r $1/manifest.tsv ]] || return 0
+    LC_ALL=C awk -F'\t' 'NF >= 1 && $1 ~ /^\// { print $1 }' "$1/manifest.tsv" 2>/dev/null
+}
+
+# klasor-izleri.tsv'den güncel hariç dizinleri basar (çıkarım): geri-alindi
+# ve silindi olaylarında anahtar yolun dizinidir, haric/haric-kaldir'da
+# yolun kendisidir; son olay kazanır. Dizinde dosya kalıcı silindiyse
+# koruma düşer; kullanıcı ayrıca işaretleyip kaldırabilir.
+iz_haric_dizinler() {
+    [[ -r $IZLER_FILE ]] || return 0
+    LC_ALL=C awk -F'\t' '
+        NF >= 3 && $3 ~ /^\// {
+            yol = $3
+            if ($2 == "geri-alindi" || $2 == "silindi") {
+                sub(/\/[^\/]*$/, "", yol)
+                if (yol == "") yol = "/"
+            } else if ($2 != "haric" && $2 != "haric-kaldir") {
+                next
+            }
+            durum[yol] = ($2 == "geri-alindi" || $2 == "haric") ? 1 : 0
+        }
+        END { for (d in durum) if (durum[d]) print d }
+    ' "$IZLER_FILE" 2>/dev/null
 }
 
 # Görünen adı adım kimliğine çevirir ("APT paket önbelleği" -> apt).
@@ -5157,6 +5228,7 @@ apply_plan() {
             else
                 printf '  Silindi: %s\n' "$path"
                 islem_gunlugu_olay "$islem_gunlugu" "bitti" "$step" "$path" "silindi $(human_bytes "${fields[2]}")"
+                iz_kaydi_yaz silindi "$path" kalici-silme
             fi
             deleted=$((deleted + 1))
             deleted_bytes=$((deleted_bytes + 10#${fields[2]}))
@@ -5193,6 +5265,7 @@ apply_plan() {
             printf '  Boş dizin kaldırıldı: %s\n' "$rdir"
             log_line "plan: boş dizin kaldırıldı: $rdir"
             islem_gunlugu_olay "$islem_gunlugu" "bitti" "rmdir" "$rdir" "dizin_kaldirildi"
+            iz_kaydi_yaz silindi "$rdir" kalici-silme
         else
             rmdir_kept=$((rmdir_kept + 1))
             printf '  Dizin boş değil, kaldırılmadı: %s\n' "$rdir"
@@ -6640,8 +6713,17 @@ if (( RESTORE_MODE == 1 )); then
         echo "Güvenli silme yardımcısı bulunamadı: $SAFE_DELETE_HELPER" >&2
         exit 1
     fi
-    python3 "$SAFE_DELETE_HELPER" restore "$HOME" "$RESTORE_TARGET"
-    exit $?
+    _iz_restore_out=$(python3 "$SAFE_DELETE_HELPER" restore "$HOME" "$RESTORE_TARGET")
+    _iz_restore_rc=$?
+    [[ -n $_iz_restore_out ]] && printf '%s\n' "$_iz_restore_out"
+    while IFS= read -r _iz_line; do
+        case $_iz_line in
+            "Geri alındı: "*)
+                iz_kaydi_yaz geri-alindi "${_iz_line#Geri alındı: }" geri-alma
+                ;;
+        esac
+    done <<<"$_iz_restore_out"
+    exit "$_iz_restore_rc"
 fi
 
 # --cop-kutusu-temizle yalnızca çöp kutusundaki eski oturumları temizler;
