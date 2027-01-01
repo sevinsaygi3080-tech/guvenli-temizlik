@@ -12,7 +12,7 @@ func TestFitGrowthLinear(t *testing.T) {
 		t.Fatal("iki nokta yeterli olmalı")
 	}
 	// 1000 bayt/gün; son noktadan +30 gün: 10000 + 30000.
-	if f.perDayBytes != 1000 || f.in30dBytes != 40000 || f.points != 2 {
+	if f.perDayBytes != 1000 || f.in30dBytes != 40000 {
 		t.Fatalf("beklenmeyen tahmin: %+v", f)
 	}
 }

@@ -115,15 +115,18 @@ func TestKesifTrend(t *testing.T) {
 		{AtUnix: 2, Spots: []BloatSpot{{Path: "/var/log", Bytes: 0, Status: "denied"}, {Path: "/tmp", Bytes: 6, Status: "ok"}}},
 		{AtUnix: 3, Spots: []BloatSpot{{Path: "/tmp", Bytes: 7, Status: "ok"}}},
 	}
-	got := kesifTrend(history, BloatSpot{Path: "/var/log", Bytes: 150, Status: "ok"})
-	if len(got) != 2 || got[0] != 100 || got[1] != 150 {
-		t.Fatalf("ölçülemeyen taramalar atlanmalı, gelen: %v", got)
+	pts := kesifTrendPoints(history, BloatSpot{Path: "/var/log", Bytes: 150, Status: "ok"}, 3)
+	if len(pts) != 2 || pts[0].bytes != 100 || pts[1].bytes != 150 {
+		t.Fatalf("ölçülemeyen taramalar atlanmalı, gelen: %+v", pts)
 	}
-	if got := kesifTrend(history, BloatSpot{Path: "/yeni", Bytes: 1, Status: "ok"}); got != nil {
-		t.Fatalf("geçmişsiz konum eğilim üretmemeli, gelen: %v", got)
+	if got := trendValues(pts); len(got) != 2 || got[0] != 100 || got[1] != 150 {
+		t.Fatalf("sparkline değerleri noktalardan türetilmeli, gelen: %v", got)
 	}
-	if got := kesifTrend(history, BloatSpot{Path: "/var/log", Bytes: 0, Status: "denied"}); got != nil {
-		t.Fatalf("ölçülemeyen güncel konum eğilim üretmemeli, gelen: %v", got)
+	if got := kesifTrendPoints(history, BloatSpot{Path: "/yeni", Bytes: 1, Status: "ok"}, 3); got != nil {
+		t.Fatalf("geçmişsiz konum eğilim üretmemeli, gelen: %+v", got)
+	}
+	if got := kesifTrendPoints(history, BloatSpot{Path: "/var/log", Bytes: 0, Status: "denied"}, 3); got != nil {
+		t.Fatalf("ölçülemeyen güncel konum eğilim üretmemeli, gelen: %+v", got)
 	}
 }
 
@@ -216,11 +219,11 @@ func TestKesifTrendSkipsStatusMismatch(t *testing.T) {
 		{AtUnix: 1, Spots: []BloatSpot{{Path: "/var/log", Bytes: 80, Status: "partial"}}},
 		{AtUnix: 2, Spots: []BloatSpot{{Path: "/var/log", Bytes: 90, Status: "partial"}}},
 	}
-	if got := kesifTrend(history, BloatSpot{Path: "/var/log", Bytes: 100, Status: "ok"}); got != nil {
-		t.Fatalf("durumu tutarsız taramalar eğilime girmemeli, gelen: %v", got)
+	if got := kesifTrendPoints(history, BloatSpot{Path: "/var/log", Bytes: 100, Status: "ok"}, 3); got != nil {
+		t.Fatalf("durumu tutarsız taramalar eğilime girmemeli, gelen: %+v", got)
 	}
-	if got := kesifTrend(history, BloatSpot{Path: "/var/log", Bytes: 95, Status: "partial"}); len(got) != 3 || got[0] != 80 || got[2] != 95 {
-		t.Fatalf("aynı durumdaki değerler eğilime girmeli, gelen: %v", got)
+	if got := kesifTrendPoints(history, BloatSpot{Path: "/var/log", Bytes: 95, Status: "partial"}, 3); len(got) != 3 || got[0].bytes != 80 || got[2].bytes != 95 {
+		t.Fatalf("aynı durumdaki değerler eğilime girmeli, gelen: %+v", got)
 	}
 }
 

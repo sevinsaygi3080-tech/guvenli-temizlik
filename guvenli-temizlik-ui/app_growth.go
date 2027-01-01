@@ -16,7 +16,6 @@ type growthPoint struct {
 type growthForecast struct {
 	perDayBytes int64
 	in30dBytes  int64
-	points      int
 }
 
 // fitGrowth, kronolojik noktalara en küçük kareler doğrusunu oturtur.
@@ -53,6 +52,5 @@ func fitGrowth(points []growthPoint) (growthForecast, bool) {
 	return growthForecast{
 		perDayBytes: int64(math.Round(slope)),
 		in30dBytes:  int64(math.Round(atHorizon)),
-		points:      len(points),
 	}, true
 }

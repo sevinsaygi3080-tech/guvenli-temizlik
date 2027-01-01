@@ -76,9 +76,9 @@ export function barPercent(value, max) {
 // Büyüme modeli tahmini (Go tarafında eğitilir): günlük değişim ve +30 gün
 // öngörüsü tek solukta. Tahmin yoksa boş döner (çağıran göstermez).
 export function growthForecastText(spot, t) {
-  if (!spot?.forecast30dBytes) return '';
+  if (spot?.forecast30dBytes === undefined && spot?.growthPerDayBytes === undefined) return '';
   return t('scan.growthForecast', {
-    perDay: signedDelta(spot.growthPerDayBytes || 0).text,
+    perDay: signedDelta(spot.growthPerDayBytes).text,
     size: formatBytes(spot.forecast30dBytes),
   });
 }
