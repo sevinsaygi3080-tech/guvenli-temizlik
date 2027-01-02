@@ -1190,6 +1190,12 @@ export const MESSAGES = {
     'cleanupReport.copied': 'Temizlik raporu panoya kopyalandı',
     'cleanupReport.saved': 'Temizlik raporu dosyası indirildi',
     'cleanupReport.failed': 'Temizlik raporu oluşturulamadı',
+    'shortcuts.button': 'Klavye kısayolları',
+    'shortcuts.close': 'Kapat',
+    'shortcuts.tabs': 'Ana sekmeler arasında geçiş (Temizlik, Envanter, Tarama, Sistem)',
+    'shortcuts.arrows': 'Sekme çubuğunda sekme değiştirir; Home/End ilk/son sekmeye gider',
+    'shortcuts.question': 'Bu yardımı açar',
+    'shortcuts.escape': 'Açık pencereyi (onay ya da bu yardım) kapatır',
   },
 
   en: {
@@ -1768,6 +1774,12 @@ export const MESSAGES = {
     'cleanupReport.copied': 'Cleanup report copied to clipboard',
     'cleanupReport.saved': 'Cleanup report downloaded',
     'cleanupReport.failed': 'Could not build the cleanup report',
+    'shortcuts.button': 'Keyboard shortcuts',
+    'shortcuts.close': 'Close',
+    'shortcuts.tabs': 'Switch main tabs (Cleanup, Inventory, Scan, System)',
+    'shortcuts.arrows': 'Switch tabs on the tab bar; Home/End jump to first/last',
+    'shortcuts.question': 'Opens this help',
+    'shortcuts.escape': 'Closes an open dialog (confirm or this help)',
   },
   de: {
     'app.title': 'Güvenli Temizlik',
@@ -2345,5 +2357,11 @@ export const MESSAGES = {
     'cleanupReport.copied': 'Bereinigungsbericht in Zwischenablage kopiert',
     'cleanupReport.saved': 'Bereinigungsbericht heruntergeladen',
     'cleanupReport.failed': 'Bereinigungsbericht konnte nicht erstellt werden',
+    'shortcuts.button': 'Tastaturkürzel',
+    'shortcuts.close': 'Schließen',
+    'shortcuts.tabs': 'Haupttabs wechseln (Bereinigung, Inventar, Scan, System)',
+    'shortcuts.arrows': 'In der Tab-Leiste Tabs wechseln; Pos1/Ende zum ersten/letzten',
+    'shortcuts.question': 'Öffnet diese Hilfe',
+    'shortcuts.escape': 'Schließt einen offenen Dialog (Bestätigung oder diese Hilfe)',
   },
 };

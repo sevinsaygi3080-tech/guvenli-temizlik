@@ -693,6 +693,10 @@ yazılabildiği sürece işareti sayesinde bir daha gösterilmez; üstbardaki
 Arayüz ayrıca son açık sekmeyi ve işaretli temizlik adımlarını hatırlar
 (`gt-ui-tab` / `gt-ui-steps`); bozuk ya da bilinmeyen kayıtlar sessizce
 varsayılana (Temizlik sekmesi, etkin adımların tamamı) döner.
+Klavye kısayolları: üstbardaki düğme ya da `?` tuşu kısayol yardımını
+açar; `1`–`4` ana sekmeler arasında geçiş yapar (yazı alanlarındayken ve
+onay penceresi açıkken etkisizdir). Yeni plan oluştuğunda odak plan
+kartının başlığına taşınır; açılışta geri yüklenen planda odak çalınmaz.
 Uygulama bitince beliren **temizlik raporu** kartından bu koşunun düz
 metin raporu (plan beklentisi, adım dökümü, hariç tutulan yollar, makbuz
 satırları) indirilebilir ya da panoya kopyalanabilir.

@@ -61,7 +61,7 @@ export function createPlanView({
     input.addEventListener('input', apply);
   }
 
-  function renderPlan(plan) {
+  function renderPlan(plan, options = {}) {
     onPlanRendered?.(plan);
     const steps = plan.steps || [];
     const maxBytes = Math.max(1, ...steps.map((s) => s.bytes || 0));
@@ -105,7 +105,7 @@ export function createPlanView({
       : '';
     showCard('planCard', `
     <div class="result-head">
-      <h3>${t('plan.readyTitle')}</h3><span class="when">${t('plan.readyWhen')}</span>
+      <h3 id="plan-heading" class="plan-heading" tabindex="-1">${t('plan.readyTitle')}</h3><span class="when">${t('plan.readyWhen')}</span>
       <div class="stat-chips">
         <span class="stat">${plural('common.files', plan.fileCount)}</span>
         <span class="stat"><b>${formatBytes(plan.totalBytes)}</b></span>
@@ -124,6 +124,11 @@ export function createPlanView({
     wirePlanFilter();
     announcer.announce(planSummaryText(plan));
     syncApply();
+    // Kullanici istegiyle olusan planda odak karta tasinir (madde 9);
+    // acilis geri-yuklemesinde odak calinmaz (varsayilan false).
+    if (options.focusHeading) {
+      document.getElementById('plan-heading')?.focus();
+    }
   }
 
   return {renderPlan};
