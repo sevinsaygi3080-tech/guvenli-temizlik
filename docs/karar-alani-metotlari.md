@@ -180,8 +180,9 @@ hangi mekanizmanın çalıştığı kodun adından okunamaz.
   olduğu gibi gösterilir ve yorumlanmaz (geriye dönüklük).
 - M3 tespiti çift yolludur: yeni kayıtta `G6:-`, eski kayıtta
   "kazanç ölçülemedi" alt metni. İkisi de bilinmiyorluğu gösterir.
-- İşlem günlüğü (yol başına) ayrıntıları kapsam dışıdır; orada
-  sözde-kodlar zaten vardır ("plandan_sonra_degismis" vb.).
+- İşlem günlüğü (yol başına) ayrıntıları ilk sürümde kapsam dışıydı;
+  M9 ile aynı disipline alındı (oradaki sözde-kodlar kapalı tablo ve
+  sayısal yük disiplininden geçmemiş serbest dizgelerdi).
 - Arayüz ve betik birlikte dağıtılır (paket/AppImage aynı sürüm);
   eski arayüz yeni kodu ham gösterir: bilinmiyorluk sessizce
   yitmez, etiket yerine kodun kendisi görünür.
@@ -267,6 +268,48 @@ insan dili cinsi konsol/günlük metnindedir):
   yük taşıyan bozuk pencere kaydı (örn. `G7:5`) katı alan sayısı
   kuralıyla ham gösterilir (M6).
 
+### M9. İşlem günlüğü ayrıntı kodları: yol-başına kayıt da kodludur
+
+*Kitap dayanağı:* M6'nın ilkesi adım günlüğüne özeldir sanılmamalıdır;
+yol-başına işlem günlüğünün ayrıntı hücresi de aynı denetim sorununu
+taşıyordu: "silindi 1,2 MB" gibi yerelleştirilmiş serbest metin ile
+"plandan_sonra_degismis" gibi sözde-kodlar aynı hücrede yaşıyordu.
+Serbest metin ayrıştırılamaz; kod + sayısal yük ayrıştırılabilir.
+
+*Uygulamadaki karşılığı:* Ayrıntı hücresi `I<kod>[:<bayt|->]` biçimine
+geçti; `-` ölçülemeyen bayt yüküdür. Kodlar mekanizma adı taşımaz,
+anlamı tablo verir:
+
+| Kod | Durum | Anlam (yalnız tablo verir) | Yük |
+|---|---|---|---|
+| I1 | atlandı | kök dışında | — |
+| I2 | atlandı | ev dizini dışında | — |
+| I3 | atlandı | tutulan ev dizini dışında | — |
+| I4 | atlandı | tutulan yok | — |
+| I5 | atlandı | tutulan olarak işaretli | — |
+| I6 | atlandı | doğrulanamadı | — |
+| I7 | atlandı | plandan sonra değişmiş | — |
+| I8 | atlandı | dizin boş değil | — |
+| I9 | bitti | silindi | bayt |
+| I10 | bitti | çöp kutusuna taşındı | bayt |
+| I11 | bitti | dizin kaldırıldı | — |
+| I12 | hata | silinemedi | — |
+| I13 | hata | geçersiz plan satırı | — |
+| I14 | başladı | silme | — |
+| I15 | seçildi | seçildi | bayt |
+
+- Betik yazıcıdır; bayt yükü sayı değilse `-` yazılır (uydurma sayı
+  yerine ölçülemedi). Konsol ve temizlik günlüğü metinleri insan
+  dilinde kalır — kod yalnız kayıt hücresindedir.
+- Okuyucular çevirir: CLI gösterimi (`islem_ayrinti_metin`) ve arayüz
+  metni (Go `islemAyrintiMetni`) aynı tabloyu insan diline döker.
+  Katı alan sayısı: eksik/fazla yüklü kod ham gösterilir.
+- Geriye dönüklük: eski serbest metin ayrıntılar her iki okuyucuda
+  da aynen geçer; yeni kod eski okuyucuda ham görünür (bilinmiyorluk
+  sessizce yitmez — M6 notu burada da sürer).
+- `# sonuc` özet hücresi (sayım anahtarları) kapsam dışıdır; zaten
+  anahtar=değer disiplinindedir.
+
 ## Sınır tablosu (22.4 uyarlaması)
 
 | Kayıt | Kurulabilecek sonuç | Kurulamayacak sonuç |
@@ -281,6 +324,7 @@ insan dili cinsi konsol/günlük metnindedir):
 | `denemeler.tsv` kaydı (beklenen/gerçekleşen) | Beklentinin bu koşuda tuttuğu/tutmadı (düz karşılaştırma) | "Model doğrulandı" — tek deneme katsayıları doğrulamaz |
 | Koşul değişti tetikleyicisi (M5) | Karardan sonra ölçülen potansiyel var; gözden geçirme önerilir | "Kilitlenme var" / "kullanıcı yanıldı" |
 | Kodlu ayrıntı (G1–G9) | Ayrıntı denetlenebilir kayıt sınıfı olarak okunur | "Kod mekanizmayı kanıtlar" — kod yalnız sınıftır |
+| Kodlu ayrıntı (I1–I15) | Yol-başına olayın kayıt sınıfı + bayt yükü okunur | "Kod silmenin nedenini kanıtlar" — sınıf yalnız kayıttır; eski serbest metin aynen kalır |
 | Karar gerekçe kodu (1–3) | Kullanıcının kapanışta belirttiği neden kartta görünür | "Gerekçe ipucunu bastırır/yükseltir" — kural değişmez |
 | Pencere kodu (G7/G8/G9) | Kapalı pencerenin cinsi (araç/yol/kaynak) kayıtta adlandırılır | "Adım o pencereden kilitlendi/içerik denetimi yapıldı" — teşhis yalnız yoklamayı söyler |
 

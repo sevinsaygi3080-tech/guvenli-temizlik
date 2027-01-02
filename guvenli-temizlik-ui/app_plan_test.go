@@ -825,3 +825,64 @@ func TestReadStepRuns(t *testing.T) {
 		t.Errorf("kayıp günlük boş dönmeliydi: %v", got)
 	}
 }
+
+func TestIslemAyrintiMetni(t *testing.T) {
+	cases := []struct{ in, durum, want string }{
+		{"I1", "atlandi", "kök dışında"},
+		{"I7", "atlandi", "plandan sonra değişmiş"},
+		{"I12", "hata", "silinemedi"},
+		{"I14", "basladi", "silme"},
+		{"I9:6000", "bitti", "silindi (6000 bayt)"},
+		{"I10:42", "bitti", "çöp kutusuna taşındı (42 bayt)"},
+		{"I15:-", "secildi", "seçildi (ölçülemedi)"},
+		{"I15:6000", "secildi", "seçildi (6000 bayt)"},
+		// Eski serbest metin aynen geçer (geriye dönüklük).
+		{"plandan_sonra_degismis", "atlandi", "plandan_sonra_degismis"},
+		{"silindi 1,2 MB", "bitti", "silindi 1,2 MB"},
+		{"izin yok", "hata", "izin yok"},
+		// Katı alan sayısı: bozuk kod ham gösterilir.
+		{"I9", "bitti", "I9"},
+		{"I1:5", "atlandi", "I1:5"},
+		{"I99", "atlandi", "I99"},
+		{"I9:abc", "bitti", "I9:abc"},
+		{"I9:1:2", "bitti", "I9:1:2"},
+		// İşaretli yük ham kalır (CLI ile aynı kural).
+		{"I9:-1", "bitti", "I9:-1"},
+		{"I9:+1", "bitti", "I9:+1"},
+		// Durum-kod eşleşmezliği ham kalır: hata satırında "silindi" yok.
+		{"I9:1024", "hata", "I9:1024"},
+		{"I12", "bitti", "I12"},
+		{"", "bitti", ""},
+	}
+	for _, c := range cases {
+		if got := islemAyrintiMetni(c.in, c.durum); got != c.want {
+			t.Errorf("islemAyrintiMetni(%q,%q) = %q, beklenen %q", c.in, c.durum, got, c.want)
+		}
+	}
+}
+
+func TestReadIslemGunluguCodedDetails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "islem.tsv")
+	body := "# durum\tsuruyor\n" +
+		"# kaynak\tplan\n" +
+		"secildi\tbig\t/ev/a\tI15:6000\n" +
+		"hata\tbig\t/ev/b\tI12\n" +
+		"atlandi\tdup\t/ev/c\tplandan_sonra_degismis\n" +
+		"basladi\tdup\t/ev/d\tI14\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, text := readIslemGunlugu(path)
+	for _, want := range []string{
+		"[KALDI] big  /ev/a  seçildi (6000 bayt)",
+		"[HATA] big  /ev/b  silinemedi",
+		"[KALDI] dup  /ev/d  silme",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("kodlu ayrıntı metinde bulunamadı: %q\n--- metin ---\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "I12") || strings.Contains(text, "I15:") {
+		t.Errorf("ham kod metne sızmamalıydı:\n%s", text)
+	}
+}

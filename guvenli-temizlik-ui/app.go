@@ -1850,6 +1850,95 @@ type journalRow struct {
 	detail string
 }
 
+// islemAyrintiEtiketleri, işlem günlüğü ayrıntı kodlarının (M9) insan
+// dili karşılıklarıdır; betikteki islem_ayrinti_metin tablosuyla aynı
+// anlamı verir. Kodlar mekanizma adı taşımaz — anlam yalnız buradadır.
+var islemAyrintiEtiketleri = map[string]string{
+	"1":  "kök dışında",
+	"2":  "ev dizini dışında",
+	"3":  "tutulan ev dizini dışında",
+	"4":  "tutulan yok",
+	"5":  "tutulan olarak işaretli",
+	"6":  "doğrulanamadı",
+	"7":  "plandan sonra değişmiş",
+	"8":  "dizin boş değil",
+	"9":  "silindi",
+	"10": "çöp kutusuna taşındı",
+	"11": "dizin kaldırıldı",
+	"12": "silinemedi",
+	"13": "geçersiz plan satırı",
+	"14": "silme",
+	"15": "seçildi",
+}
+
+// islemBaytKodlari bayt yükü taşıyan kodlardır (9/10/15); diğerleri
+// yük taşımaz. Alan sayısı katıdır: eksik/fazla yüklü ayrıntı ham
+// gösterilir (bozuk kayıt geçerli sonuç gibi görünmez).
+var islemBaytKodlari = map[string]bool{"9": true, "10": true, "15": true}
+
+// islemAyrintiMetni, kodlu ayrıntıyı etikete çevirir; eski serbest
+// metin (örn. "plandan_sonra_degismis") ve tanınmayan/bozuk kod
+// aynen döner. Bayt yükü ham sayı olarak yazılır (denetlenebilir
+// hücre; biçimlendirme arayüz katmanındadır).
+// islemKodDurumu, kodun tanımlı olay durumudur; I15 ayrıca özet
+// görünümünde "bekliyor" satırında da geçerlidir (Go tarafında ham
+// olay durumu korunur; bekliyor eşlemesi yalnız CLI özetindedir).
+var islemKodDurumu = map[string]string{
+	"1": "atlandi", "2": "atlandi", "3": "atlandi", "4": "atlandi",
+	"5": "atlandi", "6": "atlandi", "7": "atlandi", "8": "atlandi",
+	"9": "bitti", "10": "bitti", "11": "bitti",
+	"12": "hata", "13": "hata",
+	"14": "basladi",
+	"15": "secildi",
+}
+
+func islemAyrintiMetni(det, durum string) string {
+	if !strings.HasPrefix(det, "I") {
+		return det
+	}
+	rest := det[1:]
+	kod, yuk, alanli := rest, "", false
+	if i := strings.IndexByte(rest, ':'); i >= 0 {
+		kod, yuk, alanli = rest[:i], rest[i+1:], true
+	}
+	etiket, ok := islemAyrintiEtiketleri[kod]
+	if !ok {
+		return det
+	}
+	// Kod ile olay durumu eşleşmezse çevirme: çelişkili kayıt ham kalır.
+	if islemKodDurumu[kod] != durum {
+		return det
+	}
+	if islemBaytKodlari[kod] {
+		if !alanli {
+			return det
+		}
+		if yuk == "-" {
+			return etiket + " (ölçülemedi)"
+		}
+		// Yük yalnız rakamlardan oluşmalı (işaretli/bozuk yük ham kalır;
+		// CLI çevirmeniyle aynı kural).
+		sayisal := yuk != ""
+		for _, r := range yuk {
+			if r < '0' || r > '9' {
+				sayisal = false
+				break
+			}
+		}
+		if !sayisal {
+			return det
+		}
+		if _, err := strconv.ParseInt(yuk, 10, 64); err != nil {
+			return det
+		}
+		return etiket + " (" + yuk + " bayt)"
+	}
+	if alanli {
+		return det
+	}
+	return etiket
+}
+
 func readIslemGunlugu(path string) (status string, text string) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -1914,7 +2003,7 @@ func readIslemGunlugu(path string) (status string, text string) {
 			r.step = step
 			r.path = yol
 			if det != "" || parts[0] != "secildi" {
-				r.detail = det
+				r.detail = islemAyrintiMetni(det, parts[0])
 			}
 			rows[yol] = r
 		}
