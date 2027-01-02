@@ -885,11 +885,24 @@ stepsGrid.addEventListener("click", async (event) => {
     ],
   });
   if (reason === null) return;
+  if (busy) {
+    showBusyStatus();
+    return;
+  }
   const checkedBefore = new Set(
     Array.from(document.querySelectorAll(".step-cb:checked")).map((cb) => cb.value)
   );
+  // Yazma sürerken plan/uygulama kilitli kalır; eski plan hemen bırakılır
+  // ki yenileme başarısız olsa da silinecek dosyalar uygulanamasın.
+  setBusy(true);
+  if (currentPlan !== null) {
+    excludedPaths = new Set();
+    currentPlan = null;
+    removeCard('planCard');
+  }
   try {
     await SetStepSkipped(stepId, true, reason);
+    await DiscardPlan().catch((err) => console.error(err));
     availableSteps = await GetAvailableSteps();
     renderSteps();
     document.querySelectorAll(".step-cb").forEach((cb) => {
@@ -901,6 +914,8 @@ stepsGrid.addEventListener("click", async (event) => {
     showStatus(t('steps.disabledNow', {step: stepId}), "success");
   } catch (err) {
     showStatus(t('steps.disableFailed', {error: String(err?.message || err)}), "error");
+  } finally {
+    setBusy(false);
   }
 });
 document.addEventListener("change", (event) => {
