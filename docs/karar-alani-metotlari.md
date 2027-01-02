@@ -212,6 +212,55 @@ taşımaz, anlamı tablo verir):
   (ek alan yok sayılır); Go `readDecisions` son "hayır"ın kodunu
   verir, son karar "evet" ise gerekçe de düşer.
 
+### M8. Pencere koşulu teşhisi: kapalı pencere adlandırılır (10.1)
+
+*Kitap dayanağı:* Bir adımın uygulanabilirliği üç pencerenin — değerlendirme
+aracı, hedef yol ve dış koşul (kaynak) — aynı anda açık olmasına bağlıdır.
+Hangi pencerenin kapalı olduğu sorulmazsa üçü de "adım atlandı/boş"
+tablosunda erir; oysa araç yokluğu, yol yokluğu ve kaynak yokluğu farklı
+kayıt hücreleridir ve farklı envanter soruları doğurur (11). Teşhis
+hüküm değildir: adımın neden çalışamayacağını söyler, çalıştırılıp
+çalıştırılamayacağını değil.
+
+*Uygulamadaki karşılığı:* Adım günlüğü ayrıntı kodlarına G7/G8/G9 eklendi
+(M6 kapalı liste disiplini sürer; kod yalnız kayıt sınıfıdır, ayrıntının
+insan dili cinsi konsol/günlük metnindedir):
+
+| Kod | Kapalı pencere | Yoklama (o anda okunabilen olgu) |
+|---|---|---|
+| G7 | araç yok | gerekli ikili PATH'te yok |
+| G8 | yol yok | hedef dizin yok (var ama boş dizin G1'dir) |
+| G9 | kaynak yok | docker daemon'ına ulaşılamıyor / sudo yok / HOME-XDG kökü yok ya da geçersiz |
+
+- Betik `pencere_teshisi` işlevi ölçümden önce sorulur; kapalı pencere
+  boş yere ölçüm ve onay üretmez. Öncelik araç → yol → kaynak; XDG
+  kökü geçersizse dizin listesi üretilemediğinden o adımda kaynak
+  yoldan önce sorulur (yanlış "yol yok" yerine).
+- Kayıt tek hücreye çift sayılmaz: G1 (ölçülen 0) yalnız yol varken
+  sürer; yol yoksa G8 yazılır. İki olgu aynı cümlede birleştirilmez.
+- sudo yokluğu artık onay sonrası G4 hatası değildir: adım sorulmadan
+  G9 ile atlanır (ön-denetime taşınmıştır; önceki davranışla aynı
+  olgu, farklı kayıt yeri). npm/docker araç yokluğu eskiden yalnız
+  konsol satırıydı; artık G7 kaydı vardır.
+- Teşhis bir gözlem anının kaydıdır: yoklamadan sonra ortaya çıkan
+  iş (sonradan kurulan araç, açılan daemon) bir sonraki koşuda
+  görünür; aynı koşuda pencere yeniden yoklanmaz. npm yol yoklaması
+  varsayılan dizinle yetinmez; `NPM_CONFIG_CACHE` ve `.npmrc` adayları
+  da yoklanır — yapılandırılmış önbellek "yol yok" sayılmaz. Yoklama
+  `npm config get cache` çağırmaz: npm o çağrıda önbellek dizinini
+  başlatırken oluşturur, yoklama yokluğu varmış gibi gösterirdi.
+  Docker yoklaması sınırlıdır (5 sn): asılı daemon koşuyu bekletmez,
+  G9 yazar.
+- pycache'te yol penceresi sorgulanmaz: ev dizini taraması `--pahalı`
+  sözü gereği onaydan önce yapılmaz; orada yalnız HOME kaynağı
+  teşhis edilir. dup/big bu kapsama girmez (clean_step yolundan
+  geçmezler; boş durumları kendi metinleriyle ayrıca söylenir).
+- Kuru çalışmada teşhis konsola ve özete yazılır (tahmin "0 B" ya da
+  salt "ölçülemedi" görünmez), adım günlüğüne yazılmaz.
+- Arayüz kodu i18n etiketiyle gösterir (`steps.detailG7/G8/G9`);
+  yük taşıyan bozuk pencere kaydı (örn. `G7:5`) katı alan sayısı
+  kuralıyla ham gösterilir (M6).
+
 ## Sınır tablosu (22.4 uyarlaması)
 
 | Kayıt | Kurulabilecek sonuç | Kurulamayacak sonuç |
@@ -225,8 +274,9 @@ taşımaz, anlamı tablo verir):
 | Son koşum çipi (eski tarihli) | O tarihteki koşumun sonucu | Adımın *bugünkü* durumu |
 | `denemeler.tsv` kaydı (beklenen/gerçekleşen) | Beklentinin bu koşuda tuttuğu/tutmadı (düz karşılaştırma) | "Model doğrulandı" — tek deneme katsayıları doğrulamaz |
 | Koşul değişti tetikleyicisi (M5) | Karardan sonra ölçülen potansiyel var; gözden geçirme önerilir | "Kilitlenme var" / "kullanıcı yanıldı" |
-| Kodlu ayrıntı (G1–G6) | Ayrıntı denetlenebilir kayıt sınıfı olarak okunur | "Kod mekanizmayı kanıtlar" — kod yalnız sınıftır |
+| Kodlu ayrıntı (G1–G9) | Ayrıntı denetlenebilir kayıt sınıfı olarak okunur | "Kod mekanizmayı kanıtlar" — kod yalnız sınıftır |
 | Karar gerekçe kodu (1–3) | Kullanıcının kapanışta belirttiği neden kartta görünür | "Gerekçe ipucunu bastırır/yükseltir" — kural değişmez |
+| Pencere kodu (G7/G8/G9) | Kapalı pencerenin cinsi (araç/yol/kaynak) kayıtta adlandırılır | "Adım o pencereden kilitlendi/içerik denetimi yapıldı" — teşhis yalnız yoklamayı söyler |
 
 Bu tablonun kuralı: bir aşamadaki yeterli kanıt, sonraki aşamaya
 kendiliğinden kesinlik aktarmaz (22.4).
@@ -249,11 +299,6 @@ Arayüz metinleri yazılırken şu kalıplar denetlenir:
 
 ## Henüz uygulanmayan yöntemler (tasarım notları)
 
-- **Pencere koşulu teşhisi (10.1):** Bir adımın uygulanabilirliği;
-  değerlendirme yolu, kaynak ve dış koşul pencerelerinin aynı anda
-  açık olmasına bağlıdır. Hangi pencerenin kapalı olduğunu adlandıran
-  bir teşhis (araç yok / yol yok / kaynak yok) bu üç değeri ayırt
-  eder; bugün üçü de "adım atlandı/boş" tablosunda eriyebilir.
 - **Karar alanı daralması göstergesi (11):** Zaman içinde seçilebilir
   adım sayısının ve her adımın katman durumunun (görünür mü, seçili
   mi, kapalı mı) dökümü; daralmanın hangi kanaldan (maddi/bilgisel/

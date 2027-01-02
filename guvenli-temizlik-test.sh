@@ -526,6 +526,174 @@ tail -n "+$((JG_ONCE + 1))" "$JG_FILE" | grep -Eq $'^atlandi\tpycache\t[0-9]{4}-
 echo "PASS: adım günlüğü (basladi/bitti/atlandi, dry-run sessiz)" >&2
 rm -rf "$JG_HOME"
 
+# Kontrol: pencere koşulu teşhisi (10.1) — kapalı pencere adım günlüğüne
+# G7/G8/G9 ile yazılır ve ölçülen 0'dan (G1) ayrılır. Araç penceresi için
+# PATH çiftliği npm/docker'ı dışlar; yol için taze ev (önbellek dizini yok);
+# kaynak için daemon'a ulaşamayan docker stub'ı.
+PENCERE_FARM="$TEST_HOME/pencere-farm"
+mkdir -p "$PENCERE_FARM"
+for _pencere_tool in /usr/bin/* /bin/*; do
+    _pencere_name=${_pencere_tool##*/}
+    [[ $_pencere_name == npm || $_pencere_name == docker ]] && continue
+    [[ -e $PENCERE_FARM/$_pencere_name ]] || ln -s "$_pencere_tool" "$PENCERE_FARM/$_pencere_name" 2>/dev/null || true
+done
+PENCERE_HOME="$TEST_HOME/pencere-home"
+mkdir -p "$PENCERE_HOME/.npm/_cacache" "$PENCERE_HOME/.config" "$PENCERE_HOME/.local/state"
+printf 'blob' > "$PENCERE_HOME/.npm/_cacache/blob"
+PENCERE_JOURNAL="$PENCERE_HOME/.local/state/guvenli-temizlik/islem-gunlugu-adimlar.tsv"
+# Araç yok (npm): önbellek dizini VAR ama araç penceresi kapalı.
+run_real "$TEST_HOME/pencere-npm.out" "h" \
+    env PATH="$PENCERE_FARM" HOME="$PENCERE_HOME" \
+    XDG_CONFIG_HOME="$PENCERE_HOME/.config" XDG_STATE_HOME="$PENCERE_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece npm || true
+require_text "$TEST_HOME/pencere-npm.out" "araç yok" || exit 1
+require_text "$TEST_HOME/pencere-npm.out" "npm bulunamadı" || exit 1
+grep -Eq $'^atlandi\tnpm\t[0-9]{4}-.*\tG7$' "$PENCERE_JOURNAL" || { echo "FAIL: npm araç yok kaydı (G7) yok" >&2; cat "$PENCERE_JOURNAL" >&2; exit 1; }
+# Araç yok (docker): aynı çiftlikte.
+run_real "$TEST_HOME/pencere-docker.out" "h" \
+    env PATH="$PENCERE_FARM" HOME="$PENCERE_HOME" \
+    XDG_CONFIG_HOME="$PENCERE_HOME/.config" XDG_STATE_HOME="$PENCERE_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece docker || true
+require_text "$TEST_HOME/pencere-docker.out" "docker bulunamadı" || exit 1
+grep -Eq $'^atlandi\tdocker\t[0-9]{4}-.*\tG7$' "$PENCERE_JOURNAL" || { echo "FAIL: docker araç yok kaydı (G7) yok" >&2; cat "$PENCERE_JOURNAL" >&2; exit 1; }
+echo "PASS: araç penceresi kapalı adımlar G7 ile atlanıyor" >&2
+# Yol yok (pip): taze evde pip/uv önbellek dizini yok. Dry-run önce:
+# pencere açıkça söylenir, ölçülen 0 gibi görünmez ve günlük yazılmaz.
+PENCERE_YOL_HOME="$TEST_HOME/pencere-yol-home"
+mkdir -p "$PENCERE_YOL_HOME/.config" "$PENCERE_YOL_HOME/.local/state"
+env HOME="$PENCERE_YOL_HOME" XDG_CONFIG_HOME="$PENCERE_YOL_HOME/.config" \
+    XDG_STATE_HOME="$PENCERE_YOL_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece pip >"$TEST_HOME/pencere-pip-dry.out" 2>&1 || true
+require_text "$TEST_HOME/pencere-pip-dry.out" "pencere kapalı: yol yok" || exit 1
+if [[ -e $PENCERE_YOL_HOME/.local/state/guvenli-temizlik/islem-gunlugu-adimlar.tsv ]]; then
+    echo "FAIL: dry-run pencere teşhisi adım günlüğüne yazdı" >&2
+    exit 1
+fi
+run_real "$TEST_HOME/pencere-pip.out" "h" \
+    env HOME="$PENCERE_YOL_HOME" XDG_CONFIG_HOME="$PENCERE_YOL_HOME/.config" \
+    XDG_STATE_HOME="$PENCERE_YOL_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece pip || true
+require_text "$TEST_HOME/pencere-pip.out" "yol yok" || exit 1
+PENCERE_YOL_JOURNAL="$PENCERE_YOL_HOME/.local/state/guvenli-temizlik/islem-gunlugu-adimlar.tsv"
+grep -Eq $'^atlandi\tpip\t[0-9]{4}-.*\tG8$' "$PENCERE_YOL_JOURNAL" || { echo "FAIL: pip yol yok kaydı (G8) yok" >&2; cat "$PENCERE_YOL_JOURNAL" >&2; exit 1; }
+echo "PASS: yol penceresi kapalı adım G8 ile atlanıyor (dry-run sessiz)" >&2
+# Kaynak yok (docker daemon): docker var ama daemon'a ulaşılamıyor.
+PENCERE_DOCKER_BIN="$TEST_HOME/pencere-docker-bin"
+mkdir -p "$PENCERE_DOCKER_BIN"
+cat > "$PENCERE_DOCKER_BIN/docker" <<'STUBEOF'
+#!/bin/sh
+case "${1:-}" in
+    info) exit 1 ;;
+esac
+exit 0
+STUBEOF
+chmod +x "$PENCERE_DOCKER_BIN/docker"
+run_real "$TEST_HOME/pencere-docker-kaynak.out" "h" \
+    env PATH="$PENCERE_DOCKER_BIN:$PATH" HOME="$PENCERE_HOME" \
+    XDG_CONFIG_HOME="$PENCERE_HOME/.config" XDG_STATE_HOME="$PENCERE_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece docker || true
+require_text "$TEST_HOME/pencere-docker-kaynak.out" "kaynak yok" || exit 1
+grep -Eq $'^atlandi\tdocker\t[0-9]{4}-.*\tG9$' "$PENCERE_JOURNAL" || { echo "FAIL: docker kaynak yok kaydı (G9) yok" >&2; cat "$PENCERE_JOURNAL" >&2; exit 1; }
+echo "PASS: kaynak penceresi kapalı adım (daemon yok) G9 ile atlanıyor" >&2
+# Araç penceresi apt-get'i yetersiz sayar: do_apt `apt` çalıştırır. Çiftlikten
+# apt kaldırılır (apt-get kalır); adım G7 ile atlanır, onay sonrası G4 olmaz.
+rm -f "$PENCERE_FARM/apt"
+run_real "$TEST_HOME/pencere-apt.out" "e" \
+    env PATH="$PENCERE_FARM" HOME="$PENCERE_HOME" \
+    XDG_CONFIG_HOME="$PENCERE_HOME/.config" XDG_STATE_HOME="$PENCERE_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece apt || true
+require_text "$TEST_HOME/pencere-apt.out" "apt bulunamadı" || exit 1
+grep -Eq $'^atlandi\tapt\t[0-9]{4}-.*\tG7$' "$PENCERE_JOURNAL" || { echo "FAIL: apt-get tek başına G7 üretebilirdi (apt yok)" >&2; cat "$PENCERE_JOURNAL" >&2; exit 1; }
+echo "PASS: apt yokken (apt-get olsa da) adım G7 ile atlanıyor" >&2
+# find yoksa oldlogs/aptlists ölçülemeyen adımlar gibi görünmez: G7.
+rm -f "$PENCERE_FARM/find"
+run_real "$TEST_HOME/pencere-oldlogs.out" "e" \
+    env PATH="$PENCERE_FARM" HOME="$PENCERE_HOME" \
+    XDG_CONFIG_HOME="$PENCERE_HOME/.config" XDG_STATE_HOME="$PENCERE_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece oldlogs || true
+require_text "$TEST_HOME/pencere-oldlogs.out" "find bulunamadı" || exit 1
+grep -Eq $'^atlandi\toldlogs\t[0-9]{4}-.*\tG7$' "$PENCERE_JOURNAL" || { echo "FAIL: find yokken oldlogs G7 kaydı yok" >&2; exit 1; }
+run_real "$TEST_HOME/pencere-aptlists.out" "e" \
+    env PATH="$PENCERE_FARM" HOME="$PENCERE_HOME" \
+    XDG_CONFIG_HOME="$PENCERE_HOME/.config" XDG_STATE_HOME="$PENCERE_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece aptlists || true
+grep -Eq $'^atlandi\taptlists\t[0-9]{4}-.*\tG7$' "$PENCERE_JOURNAL" || { echo "FAIL: find yokken aptlists G7 kaydı yok" >&2; exit 1; }
+echo "PASS: find yokken oldlogs/aptlists G7 ile atlanıyor" >&2
+# Yapılandırılmış npm önbelleği (NPM_CONFIG_CACHE) varsayılan yokken de
+# pencereyi açık tutar: teşhis G8 demez, adım ölçülemeyen olarak sorulur
+# (kullanıcı hayırı G3 yazar). npm yoksa senaryo atlanır.
+if command -v npm >/dev/null 2>&1; then
+    PENCERE_NPM_HOME="$TEST_HOME/pencere-npm-home"
+    mkdir -p "$PENCERE_NPM_HOME/ozel-onbellek" "$PENCERE_NPM_HOME/.config" "$PENCERE_NPM_HOME/.local/state"
+    run_real "$TEST_HOME/pencere-npm-env.out" "h" \
+        env HOME="$PENCERE_NPM_HOME" NPM_CONFIG_CACHE="$PENCERE_NPM_HOME/ozel-onbellek" \
+        XDG_CONFIG_HOME="$PENCERE_NPM_HOME/.config" XDG_STATE_HOME="$PENCERE_NPM_HOME/.local/state" \
+        "$TEST_HOME/guvenli-temizlik.sh" --sadece npm || true
+    PENCERE_NPM_JOURNAL="$PENCERE_NPM_HOME/.local/state/guvenli-temizlik/islem-gunlugu-adimlar.tsv"
+    if grep -Eq $'^atlandi\tnpm\t[0-9]{4}-.*\tG8$' "$PENCERE_NPM_JOURNAL" 2>/dev/null; then
+        echo "FAIL: NPM_CONFIG_CACHE varken npm G8 (yol yok) yazıldı" >&2
+        cat "$PENCERE_NPM_JOURNAL" >&2; exit 1
+    fi
+    grep -Eq $'^atlandi\tnpm\t[0-9]{4}-.*\tG3$' "$PENCERE_NPM_JOURNAL" || { echo "FAIL: yapılandırılmış önbellekte adım sorulmalıydı (G3 yok)" >&2; cat "$PENCERE_NPM_JOURNAL" >&2; exit 1; }
+    rm -rf "$PENCERE_NPM_HOME"
+    echo "PASS: NPM_CONFIG_CACHE varken yol penceresi açık (G8 yok)" >&2
+else
+    echo "SKIP: npm yok; yapılandırılmış önbellek senaryosu atlandı" >&2
+fi
+# Yoklama yan-etkisizliği: npm kurulu ve hiç önbellek yokken kuru koşu
+# yolu kapalı saymalı ve ~/.npm DİZİNİNİ OLUŞTURMAMALI (npm config get
+# cache çağrılsaydı dizin sessizce doğardı). Etkileşimli koşu da G8
+# yazar, sormaz.
+if command -v npm >/dev/null 2>&1; then
+    PENCERE_NPM2_HOME="$TEST_HOME/pencere-npm2-home"
+    mkdir -p "$PENCERE_NPM2_HOME/.config" "$PENCERE_NPM2_HOME/.local/state"
+    env -u NPM_CONFIG_CACHE HOME="$PENCERE_NPM2_HOME" \
+        XDG_CONFIG_HOME="$PENCERE_NPM2_HOME/.config" XDG_STATE_HOME="$PENCERE_NPM2_HOME/.local/state" \
+        "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece npm >"$TEST_HOME/pencere-npm-dry2.out" 2>&1 || true
+    require_text "$TEST_HOME/pencere-npm-dry2.out" "pencere kapalı: yol yok" || exit 1
+    if [[ -e $PENCERE_NPM2_HOME/.npm ]]; then
+        echo "FAIL: kuru koşu ~/.npm dizinini oluşturdu (yoklama yan etkili)" >&2
+        exit 1
+    fi
+    run_real "$TEST_HOME/pencere-npm2.out" "h" \
+        env -u NPM_CONFIG_CACHE HOME="$PENCERE_NPM2_HOME" \
+        XDG_CONFIG_HOME="$PENCERE_NPM2_HOME/.config" XDG_STATE_HOME="$PENCERE_NPM2_HOME/.local/state" \
+        "$TEST_HOME/guvenli-temizlik.sh" --sadece npm || true
+    PENCERE_NPM2_JOURNAL="$PENCERE_NPM2_HOME/.local/state/guvenli-temizlik/islem-gunlugu-adimlar.tsv"
+    grep -Eq $'^atlandi\tnpm\t[0-9]{4}-.*\tG8$' "$PENCERE_NPM2_JOURNAL" || { echo "FAIL: etkileşimli koşuda npm G8 yazmadı" >&2; cat "$PENCERE_NPM2_JOURNAL" >&2; exit 1; }
+    if [[ -e $PENCERE_NPM2_HOME/.npm ]]; then
+        echo "FAIL: etkileşimli koşu ~/.npm dizinini oluşturdu" >&2
+        exit 1
+    fi
+    rm -rf "$PENCERE_NPM2_HOME"
+    echo "PASS: npm yoklaması yan-etkisiz (dizin oluşmuyor, G8)" >&2
+else
+    echo "SKIP: npm yok; yan-etkisiz yoklama senaryosu atlandı" >&2
+fi
+# Asılı daemon yoklamayı sınırlı tutar: info 30 sn uyusa da koşu G9 ile
+# biter (sınırsız olsaydı iki yoklama 60 sn sürerdi).
+cat > "$PENCERE_DOCKER_BIN/docker" <<'STUBEOF'
+#!/bin/sh
+case "${1:-}" in
+    info) sleep 30 ;;
+esac
+exit 0
+STUBEOF
+chmod +x "$PENCERE_DOCKER_BIN/docker"
+PENCERE_T0=$(date +%s)
+run_real "$TEST_HOME/pencere-docker-asili.out" "h" \
+    env PATH="$PENCERE_DOCKER_BIN:$PATH" HOME="$PENCERE_HOME" \
+    XDG_CONFIG_HOME="$PENCERE_HOME/.config" XDG_STATE_HOME="$PENCERE_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece docker || true
+PENCERE_T1=$(date +%s)
+grep -Eq $'^atlandi\tdocker\t[0-9]{4}-.*\tG9$' "$PENCERE_JOURNAL" || { echo "FAIL: asılı daemon G9 yazmadı" >&2; cat "$PENCERE_JOURNAL" >&2; exit 1; }
+if (( PENCERE_T1 - PENCERE_T0 >= 25 )); then
+    echo "FAIL: asılı daemon yoklaması sınırlı değil (${PENCERE_T1}sn) — koşu 25 sn sürdü" >&2
+    exit 1
+fi
+echo "PASS: asılı daemon sınırlı yoklamayla G9 veriyor" >&2
+rm -rf "$PENCERE_HOME" "$PENCERE_YOL_HOME" "$PENCERE_FARM" "$PENCERE_DOCKER_BIN"
+
 # Kontrol: etkileşimli büyük dosya adımı da makbuz üretir; silinen yol
 # ikinci kez denetlenir ve log satırı doğrulanan sayısını taşır.
 BIG_RC_HOME="$TEST_HOME/big-receipt-home"
@@ -1312,13 +1480,24 @@ for bad_trash in / /home "$XDG_HOME_TEST" /tmp /var/lib/nottrash; do
 done
 echo "PASS: tehlikeli çöp kutusu kökleri reddediliyor" >&2
 
-# Kontrol: sudo yoksa adım anlaşılmaz bir "command not found" yerine açık bir
-# mesajla başarısız olmalı ve betik sıfır olmayan kodla çıkmalı.
+# Kontrol: sudo yoksa pencere koşulu teşhisi (10.1) adımı kaynak penceresi
+# kapalı diye G9 ile atlar: anlaşılmaz bir "command not found" ya da sahte
+# bir hata yerine açık mesaj, kayıtlı atlama ve sıfır çıkış kodu. (Önceki
+# sözleşme — onay sonrası G4 hata + çıkış 1 — teşhisin getirdiği
+# ön-denetime göre güncellendi; sudo PATH'te yoksa adım hiç sorulmaz.)
 SUDO_STUB="$TEST_HOME/nosudo-bin"
 mkdir -p "$SUDO_STUB"
-for cmd in bash cut awk date mkdir cat df dirname; do
+for cmd in bash cut awk date mkdir cat df dirname apt apt-get; do
     real_bin=$(command -v "$cmd" 2>/dev/null) || continue
     ln -sf "$real_bin" "$SUDO_STUB/$cmd"
+done
+# Araç penceresi açık kalsın diye apt stub'ı: gerçek apt yoksa da teşhis
+# araçtan değil kaynaktan (sudo) konuşsun.
+for cmd in apt apt-get; do
+    if [[ ! -e $SUDO_STUB/$cmd ]]; then
+        printf '#!/bin/sh\nexit 0\n' > "$SUDO_STUB/$cmd"
+        chmod +x "$SUDO_STUB/$cmd"
+    fi
 done
 cat > "$SUDO_STUB/du" <<'STUBEOF'
 #!/bin/sh
@@ -1330,15 +1509,30 @@ if [[ -e $SUDO_STUB/sudo ]]; then
     exit 1
 fi
 SUDO_OUT="$TEST_HOME/nosudo.out"
-if run_real "$SUDO_OUT" "e" env PATH="$SUDO_STUB" \
-    "$TEST_HOME/guvenli-temizlik.sh" --sadece apt; then
-    echo "FAIL: sudo yokken betik sıfır kodla çıktı" >&2
+SUDO_HOME="$TEST_HOME/nosudo-home"
+mkdir -p "$SUDO_HOME/.config" "$SUDO_HOME/.local/state"
+# Çıkış kodu run_real üzerinden değil özetten doğrulanır: pencere atlama
+# girdiyi okumaz; betik erken çıkar ve besleyici SIGPIPE (141) alabilir.
+run_real "$SUDO_OUT" "e" env PATH="$SUDO_STUB" HOME="$SUDO_HOME" \
+    XDG_CONFIG_HOME="$SUDO_HOME/.config" XDG_STATE_HOME="$SUDO_HOME/.local/state" \
+    "$TEST_HOME/guvenli-temizlik.sh" --sadece apt || true
+require_text "$SUDO_OUT" "başarısız: 0" || { echo "FAIL: pencere kapalı atlama özeti başarısız 0 demiyor" >&2; exit 1; }
+require_text "$SUDO_OUT" "pencere kapalı" || exit 1
+require_text "$SUDO_OUT" "sudo bulunamadı" || exit 1
+if grep -Eq "başarısız: [1-9]|başarısız \(çıkış kodu" "$SUDO_OUT"; then
+    echo "FAIL: pencere kapalı atlama hata gibi raporlandı" >&2
     exit 1
 fi
-require_text "$SUDO_OUT" "sudo bulunamadı" || exit 1
-require_text "$SUDO_OUT" "başarısız" || exit 1
-require_text "$SUDO_OUT" "çıkış kodu 1" || exit 1
-echo "PASS: sudo yokken adım açık mesajla başarısız ve çıkış kodu 1" >&2
+SUDO_JOURNAL="$SUDO_HOME/.local/state/guvenli-temizlik/islem-gunlugu-adimlar.tsv"
+# /var/cache/apt/archives test makinesinde yoksa yol penceresi (G8) önce
+# gelir; varsa sudo kaynağı (G9). İkisi de atlandi + pencere kodudur.
+if [[ -d /var/cache/apt/archives ]]; then
+    grep -Eq $'^atlandi\tapt\t[0-9]{4}-.*\tG9$' "$SUDO_JOURNAL" || { echo "FAIL: sudo yokken G9 (kaynak) kaydı yok" >&2; cat "$SUDO_JOURNAL" >&2; exit 1; }
+else
+    grep -Eq $'^atlandi\tapt\t[0-9]{4}-.*\tG8$' "$SUDO_JOURNAL" || { echo "FAIL: arşiv dizini yokken G8 (yol) kaydı yok" >&2; cat "$SUDO_JOURNAL" >&2; exit 1; }
+fi
+echo "PASS: sudo yokken adım pencere teşhisiyle atlanıyor (G8/G9)" >&2
+rm -rf "$SUDO_HOME"
 
 # Kontrol: docker builder prune ikinci bir onay istememeli ("-f"); aksi hâlde
 # gerçek modda temizlik kendi onayından sonra Docker'ın sorusunda asılı kalır.

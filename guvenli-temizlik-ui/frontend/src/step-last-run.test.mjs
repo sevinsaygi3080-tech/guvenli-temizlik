@@ -24,6 +24,9 @@ const STR = {
   'steps.detailG4': 'çıkış kodu {code}; kazanç {gain}',
   'steps.detailG5': 'ölçüm arttı; kazanç {gain}',
   'steps.detailG6': 'kazanç {gain}',
+  'steps.detailG7': 'araç yok',
+  'steps.detailG8': 'yol yok',
+  'steps.detailG9': 'kaynak yok',
   'steps.gainUnmeasured': 'ölçülemedi',
   'steps.reasonNeeded': 'Sistem için gerekli',
   'steps.reasonLater': 'Sonra bakarım',
@@ -149,15 +152,23 @@ test("G4 hata kodu+kazancı, G5 büyüme kazancını gösterir", () => {
   assert.match(chip({id: "docker", lastStatus: "hata", lastWhen: "w", lastDetail: "G5:0"}), /ölçüm arttı; kazanç 0 B/);
 });
 
+test("pencere kodları (G7/G8/G9) etiketle gösterilir, ham kod görünmez", () => {
+  assert.match(chip({id: "npm", lastStatus: "atlandi", lastWhen: "w", lastDetail: "G7"}), /araç yok/);
+  assert.match(chip({id: "pip", lastStatus: "atlandi", lastWhen: "w", lastDetail: "G8"}), /yol yok/);
+  assert.match(chip({id: "docker", lastStatus: "atlandi", lastWhen: "w", lastDetail: "G9"}), /kaynak yok/);
+  assert.ok(!chip({id: "npm", lastStatus: "atlandi", lastWhen: "w", lastDetail: "G7"}).includes("G7"));
+});
+
 test("tanınmayan kod ham gösterilir, ölçülemeyen sayılmaz", () => {
-  const html = chip({id: "apt", lastStatus: "bitti", lastWhen: "w", lastDetail: "G9:5"});
-  assert.match(html, /G9:5/);
+  const html = chip({id: "apt", lastStatus: "bitti", lastWhen: "w", lastDetail: "G0"});
+  assert.match(html, /G0/);
   assert.ok(!html.includes("last-bilinmiyor"));
 });
 
 test("eksik/fazla yüklü kod yorumlanmaz, ham gösterilir", () => {
   assert.match(chip({id: "docker", lastStatus: "hata", lastWhen: "w", lastDetail: "G4:1"}), /G4:1/);
   assert.match(chip({id: "apt", lastStatus: "atlandi", lastWhen: "w", lastDetail: "G1:5"}), /G1:5/);
+  assert.match(chip({id: "npm", lastStatus: "atlandi", lastWhen: "w", lastDetail: "G7:5"}), /G7:5/);
   const bare = chip({id: "apt", lastStatus: "bitti", lastWhen: "w", lastDetail: "G6"});
   assert.match(bare, /G6/);
   assert.ok(!bare.includes("last-bilinmiyor"));
