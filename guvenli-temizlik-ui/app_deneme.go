@@ -79,22 +79,43 @@ func parseTrialLine(line string) (TrialRecord, bool) {
 	}, true
 }
 
-func readLastTrial(path string) (*TrialRecord, error) {
+// trialHistoryLimit, arayüze sunulan en güncel deneme sayısıdır. Kalıcı
+// yüzey geçmişi gösterir; dosyanın tamamı (budanana dek) kayıtta durur,
+// arayüz yalnız pencereyi taşır — sınır kayıt değil sunum kararıdır.
+const trialHistoryLimit = 10
+
+// readTrialHistory, en güncel limit kaydı yenisi üstte döndürür. Dosya
+// yoksa boş dilim; okunamazsa hata (boş kayıt sanılmasın).
+func readTrialHistory(path string, limit int) ([]TrialRecord, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return []TrialRecord{}, nil
 		}
 		return nil, err
 	}
-	var last *TrialRecord
+	recs := []TrialRecord{}
 	for _, line := range strings.Split(string(data), "\n") {
 		if rec, ok := parseTrialLine(line); ok {
-			r := rec
-			last = &r
+			recs = append(recs, rec)
 		}
 	}
-	return last, nil
+	// Yenisi üstte: ters çevir, sonra pencereyi kes.
+	for i, j := 0, len(recs)-1; i < j; i, j = i+1, j-1 {
+		recs[i], recs[j] = recs[j], recs[i]
+	}
+	if limit >= 0 && len(recs) > limit {
+		recs = recs[:limit]
+	}
+	return recs, nil
+}
+
+func readLastTrial(path string) (*TrialRecord, error) {
+	recs, err := readTrialHistory(path, 1)
+	if err != nil || len(recs) == 0 {
+		return nil, err
+	}
+	return &recs[0], nil
 }
 
 // LastTrial, en güncel deneme kaydını döndürür; kayıt yoksa nil. Dosya var
@@ -105,4 +126,16 @@ func (a *App) LastTrial() (*TrialRecord, error) {
 		return nil, err
 	}
 	return readLastTrial(path)
+}
+
+// TrialHistory, deneme geçmişinin kalıcı arayüz yüzeyidir: en güncel
+// trialHistoryLimit kayıt yenisi üstte. Dosya yoksa boş dilim; okunamazsa
+// hata. Hüküm kayda yazıldığı hâliyle okunur (parseTrialLine indirgemesi
+// geçerlidir) — geçmiş, tutmayan denemeleri de aynen taşır.
+func (a *App) TrialHistory() ([]TrialRecord, error) {
+	path, err := trialPath()
+	if err != nil {
+		return nil, err
+	}
+	return readTrialHistory(path, trialHistoryLimit)
 }

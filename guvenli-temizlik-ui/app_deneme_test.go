@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -119,6 +120,70 @@ func TestLastTrialUnreadable(t *testing.T) {
 	}
 	defer os.Chmod(path, 0o644)
 	if _, err := readLastTrial(path); err == nil {
+		t.Fatal("okunamayan deneme dosyası hata döndürmeli")
+	}
+}
+
+func TestTrialHistoryMissingFile(t *testing.T) {
+	path := denemeTestEnv(t)
+	recs, err := readTrialHistory(path, trialHistoryLimit)
+	if err != nil || len(recs) != 0 {
+		t.Fatalf("kayıt yoksa boş dilim bekleniyordu: %+v err=%v", recs, err)
+	}
+}
+
+func TestTrialHistoryNewestFirstAndLimit(t *testing.T) {
+	path := denemeTestEnv(t)
+	body := ""
+	for i := 1; i <= 12; i++ {
+		body += fmt.Sprintf("2026-01-%02d 10:00:00\t6000\t6000\ttuttu\n", i)
+	}
+	writeTrialFile(t, path, body)
+	recs, err := readTrialHistory(path, trialHistoryLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != trialHistoryLimit {
+		t.Fatalf("pencere %d kayıt olmalıydı: %d", trialHistoryLimit, len(recs))
+	}
+	if recs[0].When != "2026-01-12 10:00:00" || recs[len(recs)-1].When != "2026-01-03 10:00:00" {
+		t.Fatalf("yenisi üstte + pencere yanlış: ilk=%s son=%s", recs[0].When, recs[len(recs)-1].When)
+	}
+}
+
+func TestTrialHistorySkipsMalformedKeepsVerdicts(t *testing.T) {
+	path := denemeTestEnv(t)
+	body := "2026-01-01 10:00:00\t6000\t6000\ttuttu\n" +
+		"bozuk\n" +
+		"2026-01-02 10:00:00\t6000\t3000\ttutmadı\n" +
+		"2026-01-03 10:00:00\t\t\tbelirlenemiyor\n"
+	writeTrialFile(t, path, body)
+	recs, err := readTrialHistory(path, trialHistoryLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 3 {
+		t.Fatalf("bozuk satır atlanmalıydı: %+v", recs)
+	}
+	if recs[0].Verdict != "belirlenemiyor" || recs[0].ExpectedBytes != -1 {
+		t.Fatalf("ölçülemeyen hücre en güncelde durmalı: %+v", recs[0])
+	}
+	if recs[2].Verdict != "tuttu" {
+		t.Fatalf("tutmadı/tuttu kayıtları aynen durmalı: %+v", recs[2])
+	}
+}
+
+func TestTrialHistoryUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root okunamayan dosya ayırt edemez")
+	}
+	path := denemeTestEnv(t)
+	writeTrialFile(t, path, "2026-01-01 10:00:00\t1\t1\ttuttu\n")
+	if err := os.Chmod(path, 0o200); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(path, 0o644)
+	if _, err := readTrialHistory(path, trialHistoryLimit); err == nil {
 		t.Fatal("okunamayan deneme dosyası hata döndürmeli")
 	}
 }
