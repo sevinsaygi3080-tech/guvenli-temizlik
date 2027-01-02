@@ -10,7 +10,7 @@ import {createPackagesLoader} from './packages-loader.mjs';
 import {createPackagesRemover} from './packages-remove.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {createArmGuard} from './arm-guard.mjs';
-import {decisionReasonHTML, lastRunChipHTML, skipRecheckHintHTML} from './step-last-run.mjs';
+import {decisionReasonHTML, lastRunChipHTML, skipRecheckHintHTML, lockVerdictHTML} from './step-last-run.mjs';
 import {UPDATE_CACHE_KEY, UPDATE_DISMISSED_KEY, LATEST_RELEASE_URL, shouldCheckNow, updateCardVisible} from './update-check.mjs';
 import {createLogDrawer} from './log-drawer.mjs';
 import {createPlanView} from './plan-view.mjs';
@@ -607,6 +607,7 @@ function renderSteps() {
       ${s.disabled ? `<span class="step-enable-row"><button type="button" class="btn small enable-step" data-step="${escapeHTML(s.id)}">${t('steps.enable')}</button></span>` : `<span class="step-enable-row"><button type="button" class="btn small disable-step" data-step="${escapeHTML(s.id)}">${t('steps.disable')}</button></span>`}
       ${skipRecheckHintHTML(s, t, escapeHTML, formatBytes)}
       ${decisionReasonHTML(s, t, escapeHTML)}
+      ${lockVerdictHTML(s, t, escapeHTML)}
       ${stepAreaChipHTML(decisionAreaByID[s.id], t, escapeHTML)}
     </label>
   `).join("");

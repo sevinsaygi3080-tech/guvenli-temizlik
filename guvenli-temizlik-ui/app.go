@@ -224,6 +224,12 @@ type StepInfo struct {
 	// tetikleyicisi. Hüküm değildir (yalnızca yeniden gözden geçirme
 	// önerisi); karar kaydı yoksa asla true olmaz.
 	ConditionChanged bool `json:"conditionChanged,omitempty"`
+	// LockVerdict/LockMissing: kilitlenme hükmü (14.4) — yalnız kapalı
+	// adımda doldurulur; üç koşul birlikte gösterilemezse hüküm
+	// "belirlenemiyor" ve eksik koşullar LockMissing'de tek tek durur
+	// (app_kilitlenme.go). Açık adımda alanlar boştur.
+	LockVerdict string   `json:"lockVerdict,omitempty"`
+	LockMissing []string `json:"lockMissing,omitempty"`
 }
 
 // Deletion semantics for cleanup steps.
@@ -493,6 +499,16 @@ func (a *App) GetAvailableSteps() []StepInfo {
 			if when, ok := decisionTimes[infos[i].ID]; ok {
 				infos[i].ConditionChanged, _ = conditionChangedForStep(history, infos[i].ID, when.Unix())
 			}
+		}
+	}
+	// Kilitlenme hükmü (14.4): yalnız kapalı adımda; türetim saf
+	// fonksiyonda (app_kilitlenme.go), alanlar önceki bloklardan sonra
+	// hazırdır (Disabled, DecisionAgeDays/Reason, ConditionChanged).
+	for i := range infos {
+		if infos[i].Disabled {
+			v, m := lockVerdictForStep(true, infos[i].DecisionAgeDays, infos[i].DecisionReason, infos[i].ConditionChanged)
+			infos[i].LockVerdict = v
+			infos[i].LockMissing = m
 		}
 	}
 	return infos

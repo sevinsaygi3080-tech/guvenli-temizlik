@@ -496,6 +496,24 @@ textarea:focus-visible,
   margin-top: 0.35rem;
 }
 
+/* Kilitlenme hükmü (14.4): gösterilemiyorsa soluk, kurulduysa belirgin. */
+.step-lock-verdict {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.step-lock-verdict.lock-established {
+  border-color: #991b1b;
+  color: #f87171;
+  font-weight: 600;
+}
+
 .step-recheck-hint {
   display: block;
   margin-top: 0.25rem;
