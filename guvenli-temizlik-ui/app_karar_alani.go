@@ -126,8 +126,8 @@ func areaForStep(id string, disabled bool, last *stepRunInfo) StepArea {
 			case last.Status == "atlandi" && (area.LastCode == "G7" || area.LastCode == "G8" || area.LastCode == "G9" || area.LastCode == "G1" || area.LastCode == "G2"):
 				area.State = areaStateUnavailable
 				area.Channel = areaChannelMaterial
-			case last.Status == "atlandi" && area.LastCode == "":
-				// Eski serbest metin: kanal kayıttan çıkmaz (bilgisel).
+			case last.Status == "atlandi" && area.LastCode != "G3":
+				// Eski serbest metin ya da atlama ile uyumsuz kod: kanal kayıttan çıkmaz (bilgisel).
 				area.State = areaStateUnknown
 				area.Channel = areaChannelInfo
 			case last.Status == "basladi":
