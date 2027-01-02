@@ -3365,7 +3365,11 @@ dup_prune() {
                 deleted_here=$((deleted_here + 1))
                 files_deleted=$((files_deleted + 1))
                 TOTAL_GAIN=$((${TOTAL_GAIN:-0} + size))
-                islem_gunlugu_olay "$_ig_dup" "bitti" "dup" "$path" "I9:$(_guvenli_bayt_yuk "$size")"
+                if (( TRASH_MODE == 1 )); then
+                    islem_gunlugu_olay "$_ig_dup" "bitti" "dup" "$path" "I10:$(_guvenli_bayt_yuk "$size")"
+                else
+                    islem_gunlugu_olay "$_ig_dup" "bitti" "dup" "$path" "I9:$(_guvenli_bayt_yuk "$size")"
+                fi
             else
                 delete_failed=$((delete_failed + 1))
                 echo "    Dosya silinmedi: $path" >&2
@@ -5349,7 +5353,7 @@ islem_gunlugu_ozet() {
 # ham bırakan ayrıntıyı olduğu gibi döndürür (bozuk kayıt geçerli
 # sonuç gibi görünmez). Eski serbest metin de aynen geçer.
 islem_ayrinti_metin() {
-    local d=$1 etiket="" yuk=""
+    local d=$1 durum=${2:-} etiket="" yuk=""
     if [[ $d =~ ^I([0-9]+)(:([0-9]+|-))?$ ]]; then
         local kod=${BASH_REMATCH[1]} alanlar=0
         [[ -n ${BASH_REMATCH[3]:-} ]] && alanlar=1
@@ -5372,6 +5376,17 @@ islem_ayrinti_metin() {
             15) etiket="seçildi" ;;
             *) etiket="" ;;
         esac
+        # Kod ile olay durumu eşleşmezse çevirme: çelişkili kayıt ham
+        # kalır (hata satırında "silindi" gösterilmez).
+        if [[ -n $etiket ]]; then
+            case $kod in
+                1|2|3|4|5|6|7|8) [[ $durum == atlandi ]] || etiket="" ;;
+                9|10|11) [[ $durum == bitti ]] || etiket="" ;;
+                12|13) [[ $durum == hata ]] || etiket="" ;;
+                14) [[ $durum == basladi ]] || etiket="" ;;
+                15) [[ $durum == secildi || $durum == bekliyor ]] || etiket="" ;;
+            esac
+        fi
         if [[ -n $etiket ]]; then
             case $kod in
                 9|10|15)
@@ -5447,7 +5462,7 @@ islem_gunlugu_goster() {
         IFS=$'\t' read -r st step yol ayr <<<"$line"
         case $st in
             basladi|bekliyor)
-                printf '  [KALDI] %s  %s  %s\n' "$step" "$yol" "${ayr:+($(islem_ayrinti_metin "$ayr"))}"
+                printf '  [KALDI] %s  %s  %s\n' "$step" "$yol" "${ayr:+($(islem_ayrinti_metin "$ayr" "$st"))}"
                 shown=$((shown+1))
                 ;;
         esac
@@ -5457,7 +5472,7 @@ islem_gunlugu_goster() {
     for line in "${rows[@]}"; do
         IFS=$'\t' read -r st step yol ayr <<<"$line"
         if [[ $st == "hata" ]]; then
-            printf '  [HATA]  %s  %s  %s\n' "$step" "$yol" "${ayr:+($(islem_ayrinti_metin "$ayr"))}"
+            printf '  [HATA]  %s  %s  %s\n' "$step" "$yol" "${ayr:+($(islem_ayrinti_metin "$ayr" "$st"))}"
             shown=$((shown+1))
         fi
         (( shown >= 20 )) && { echo "  ... (hatalar günlükte: $dosya)"; break; }

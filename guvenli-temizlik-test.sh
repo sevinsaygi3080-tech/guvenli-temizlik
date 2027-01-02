@@ -727,6 +727,7 @@ hata	big	/ev/b	I12
 secildi	dup	/ev/c	I15:-
 hata	dup	/ev/d	izin yok
 hata	plan	/ev/e	I9
+hata	plan	/ev/f	I9:1024
 FIXEOF
 env HOME="$TEST_HOME" XDG_STATE_HOME="$TEST_STATE" \
     "$SRC" --islem-gunlugu "$M9_FIX" >"$TEST_HOME/m9-goster.out" 2>&1 || true
@@ -734,11 +735,32 @@ require_text "$TEST_HOME/m9-goster.out" "[KALDI] dup  /ev/c  (seçildi (ölçül
 require_text "$TEST_HOME/m9-goster.out" "[HATA]  big  /ev/b  (silinemedi)" || exit 1
 require_text "$TEST_HOME/m9-goster.out" "[HATA]  dup  /ev/d  (izin yok)" || exit 1
 require_text "$TEST_HOME/m9-goster.out" "[HATA]  plan  /ev/e  (I9)" || exit 1
+require_text "$TEST_HOME/m9-goster.out" "[HATA]  plan  /ev/f  (I9:1024)" || exit 1
 if grep -Fq "I12" "$TEST_HOME/m9-goster.out"; then
     echo "FAIL: ham I12 kodu gösterime sızdı" >&2
     exit 1
 fi
 echo "PASS: gösterim kodları çeviriyor, eski/bozuk ayrıntı ham kalıyor" >&2
+
+# dup çöp modunda taşındı (I10), silindi (I9) değil: kayıt kurtarılabilir
+# taşımayı kalıcı silmeden ayırır.
+M9D_HOME="$TEST_HOME/m9dup-home"
+M9D_STATE="$TEST_HOME/m9dup-state"
+mkdir -p "$M9D_HOME/proj" "$M9D_HOME/.config" "$M9D_STATE/guvenli-temizlik/cop-kutusu"
+head -c 8192 /dev/urandom > "$M9D_HOME/proj/a.bin"
+cp "$M9D_HOME/proj/a.bin" "$M9D_HOME/proj/b.bin"
+run_real "$TEST_HOME/m9dup.out" $'\n2' \
+    env HOME="$M9D_HOME" XDG_CONFIG_HOME="$M9D_HOME/.config" \
+    XDG_STATE_HOME="$M9D_STATE" MIN_FILE_BYTES=4096 \
+    "$SRC" --cop-kutusu "$M9D_STATE/guvenli-temizlik/cop-kutusu" --sadece dup || true
+M9D_JOURNAL="$M9D_STATE/guvenli-temizlik/islem-gunlugu-dup.tsv"
+grep -Eq $'^bitti\tdup\t.*\tI10:[0-9]+$' "$M9D_JOURNAL" || { echo "FAIL: dup çöp modunda I10 yazmadı" >&2; cat "$M9D_JOURNAL" >&2; exit 1; }
+if grep -Eq $'^bitti\tdup\t.*\tI9(:|$)' "$M9D_JOURNAL"; then
+    echo "FAIL: dup çöp modunda I9 (kalıcı silme) yazıldı" >&2
+    exit 1
+fi
+echo "PASS: dup çöp modu I10 yazıyor (I9 değil)" >&2
+rm -rf "$M9D_HOME" "$M9D_STATE"
 
 # Kontrol: etkileşimli büyük dosya adımı da makbuz üretir; silinen yol
 # ikinci kez denetlenir ve log satırı doğrulanan sayısını taşır.

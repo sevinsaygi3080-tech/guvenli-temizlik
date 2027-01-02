@@ -1880,7 +1880,19 @@ var islemBaytKodlari = map[string]bool{"9": true, "10": true, "15": true}
 // metin (örn. "plandan_sonra_degismis") ve tanınmayan/bozuk kod
 // aynen döner. Bayt yükü ham sayı olarak yazılır (denetlenebilir
 // hücre; biçimlendirme arayüz katmanındadır).
-func islemAyrintiMetni(det string) string {
+// islemKodDurumu, kodun tanımlı olay durumudur; I15 ayrıca özet
+// görünümünde "bekliyor" satırında da geçerlidir (Go tarafında ham
+// olay durumu korunur; bekliyor eşlemesi yalnız CLI özetindedir).
+var islemKodDurumu = map[string]string{
+	"1": "atlandi", "2": "atlandi", "3": "atlandi", "4": "atlandi",
+	"5": "atlandi", "6": "atlandi", "7": "atlandi", "8": "atlandi",
+	"9": "bitti", "10": "bitti", "11": "bitti",
+	"12": "hata", "13": "hata",
+	"14": "basladi",
+	"15": "secildi",
+}
+
+func islemAyrintiMetni(det, durum string) string {
 	if !strings.HasPrefix(det, "I") {
 		return det
 	}
@@ -1893,12 +1905,28 @@ func islemAyrintiMetni(det string) string {
 	if !ok {
 		return det
 	}
+	// Kod ile olay durumu eşleşmezse çevirme: çelişkili kayıt ham kalır.
+	if islemKodDurumu[kod] != durum {
+		return det
+	}
 	if islemBaytKodlari[kod] {
 		if !alanli {
 			return det
 		}
 		if yuk == "-" {
 			return etiket + " (ölçülemedi)"
+		}
+		// Yük yalnız rakamlardan oluşmalı (işaretli/bozuk yük ham kalır;
+		// CLI çevirmeniyle aynı kural).
+		sayisal := yuk != ""
+		for _, r := range yuk {
+			if r < '0' || r > '9' {
+				sayisal = false
+				break
+			}
+		}
+		if !sayisal {
+			return det
 		}
 		if _, err := strconv.ParseInt(yuk, 10, 64); err != nil {
 			return det
@@ -1975,7 +2003,7 @@ func readIslemGunlugu(path string) (status string, text string) {
 			r.step = step
 			r.path = yol
 			if det != "" || parts[0] != "secildi" {
-				r.detail = islemAyrintiMetni(det)
+				r.detail = islemAyrintiMetni(det, parts[0])
 			}
 			rows[yol] = r
 		}

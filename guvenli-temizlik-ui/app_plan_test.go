@@ -827,29 +827,36 @@ func TestReadStepRuns(t *testing.T) {
 }
 
 func TestIslemAyrintiMetni(t *testing.T) {
-	cases := map[string]string{
-		"I1":          "kök dışında",
-		"I7":          "plandan sonra değişmiş",
-		"I12":         "silinemedi",
-		"I14":         "silme",
-		"I9:6000":     "silindi (6000 bayt)",
-		"I10:42":      "çöp kutusuna taşındı (42 bayt)",
-		"I15:-":       "seçildi (ölçülemedi)",
+	cases := []struct{ in, durum, want string }{
+		{"I1", "atlandi", "kök dışında"},
+		{"I7", "atlandi", "plandan sonra değişmiş"},
+		{"I12", "hata", "silinemedi"},
+		{"I14", "basladi", "silme"},
+		{"I9:6000", "bitti", "silindi (6000 bayt)"},
+		{"I10:42", "bitti", "çöp kutusuna taşındı (42 bayt)"},
+		{"I15:-", "secildi", "seçildi (ölçülemedi)"},
+		{"I15:6000", "secildi", "seçildi (6000 bayt)"},
 		// Eski serbest metin aynen geçer (geriye dönüklük).
-		"plandan_sonra_degismis": "plandan_sonra_degismis",
-		"silindi 1,2 MB":         "silindi 1,2 MB",
-		"izin yok":               "izin yok",
+		{"plandan_sonra_degismis", "atlandi", "plandan_sonra_degismis"},
+		{"silindi 1,2 MB", "bitti", "silindi 1,2 MB"},
+		{"izin yok", "hata", "izin yok"},
 		// Katı alan sayısı: bozuk kod ham gösterilir.
-		"I9":        "I9",
-		"I1:5":      "I1:5",
-		"I99":       "I99",
-		"I9:abc":    "I9:abc",
-		"I9:1:2":    "I9:1:2",
-		"":          "",
+		{"I9", "bitti", "I9"},
+		{"I1:5", "atlandi", "I1:5"},
+		{"I99", "atlandi", "I99"},
+		{"I9:abc", "bitti", "I9:abc"},
+		{"I9:1:2", "bitti", "I9:1:2"},
+		// İşaretli yük ham kalır (CLI ile aynı kural).
+		{"I9:-1", "bitti", "I9:-1"},
+		{"I9:+1", "bitti", "I9:+1"},
+		// Durum-kod eşleşmezliği ham kalır: hata satırında "silindi" yok.
+		{"I9:1024", "hata", "I9:1024"},
+		{"I12", "bitti", "I12"},
+		{"", "bitti", ""},
 	}
-	for in, want := range cases {
-		if got := islemAyrintiMetni(in); got != want {
-			t.Errorf("islemAyrintiMetni(%q) = %q, beklenen %q", in, got, want)
+	for _, c := range cases {
+		if got := islemAyrintiMetni(c.in, c.durum); got != c.want {
+			t.Errorf("islemAyrintiMetni(%q,%q) = %q, beklenen %q", c.in, c.durum, got, c.want)
 		}
 	}
 }
