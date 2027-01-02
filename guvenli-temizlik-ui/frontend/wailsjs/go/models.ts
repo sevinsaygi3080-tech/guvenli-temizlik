@@ -68,6 +68,70 @@ export namespace main {
 	        this.verdict = source["verdict"];
 	    }
 	}
+	export class StepArea {
+	    id: string;
+	    state: string;
+	    channel: string;
+	    lastCode: string;
+	    lastStatus: string;
+	    lastWhen: string;
+
+	    static createFrom(source: any = {}) {
+	        return new StepArea(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.state = source["state"];
+	        this.channel = source["channel"];
+	        this.lastCode = source["lastCode"];
+	        this.lastStatus = source["lastStatus"];
+	        this.lastWhen = source["lastWhen"];
+	    }
+	}
+	export class AreaEvent {
+	    when: string;
+	    stepId: string;
+	    channel: string;
+	    code: string;
+
+	    static createFrom(source: any = {}) {
+	        return new AreaEvent(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.when = source["when"];
+	        this.stepId = source["stepId"];
+	        this.channel = source["channel"];
+	        this.code = source["code"];
+	    }
+	}
+	export class DecisionAreaInfo {
+	    total: number;
+	    selectable: number;
+	    closedAcceptance: number;
+	    unavailableMaterial: number;
+	    unknown: number;
+	    steps: StepArea[];
+	    events: AreaEvent[];
+
+	    static createFrom(source: any = {}) {
+	        return new DecisionAreaInfo(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.total = source["total"];
+	        this.selectable = source["selectable"];
+	        this.closedAcceptance = source["closedAcceptance"];
+	        this.unavailableMaterial = source["unavailableMaterial"];
+	        this.unknown = source["unknown"];
+	        this.steps = source["steps"] != null ? source["steps"].map((s: any) => StepArea.createFrom(s)) : [];
+	        this.events = source["events"] != null ? source["events"].map((s: any) => AreaEvent.createFrom(s)) : [];
+	    }
+	}
 	export class CategoryInfo {
 	    id: string;
 	    label: string;

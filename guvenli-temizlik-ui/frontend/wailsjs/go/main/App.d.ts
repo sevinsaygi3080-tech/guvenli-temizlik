@@ -48,6 +48,8 @@ export function LastTrial():Promise<main.TrialRecord | null>;
 
 export function TrialHistory():Promise<Array<main.TrialRecord>>;
 
+export function DecisionArea():Promise<main.DecisionAreaInfo>;
+
 export function LastInventory():Promise<main.RememberedInventory>;
 
 export function LastKesif():Promise<main.ScanInfo>;

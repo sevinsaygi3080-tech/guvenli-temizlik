@@ -310,6 +310,39 @@ anlamı tablo verir:
 - `# sonuc` özet hücresi (sayım anahtarları) kapsam dışıdır; zaten
   anahtar=değer disiplinindedir.
 
+### M10. Karar alanı daralması göstergesi: katman durumu + kanal dökümü (11)
+
+*Kitap dayanağı:* Daralma tek olgu değildir: adımın görünür olmaması
+(olanak yok), ölçülememesi (bilgi yok) ve kullanıcıca kapatılması
+(kabul) aynı "yok" hücresinde görünürse kanal ayrımı kurulamaz.
+Gösterge hüküm değildir: her adımın katman durumunu ve daralma
+olaylarının kanalını kayıttan döker; neden sorusu ayrıca sorulur.
+
+*Uygulamadaki karşılığı:* Go `DecisionArea()` (app_karar_alani.go)
+yalnız kayıtlardan türetir — ATLA üyeliği, adım günlüğünün son olayı,
+terminal olay dökümü. Katman durumu önceliği:
+
+| Durum | Koşul | Kanal |
+|---|---|---|
+| kapalı | ATLA'da (son koşu koduna bakılmaksızın) | kabul |
+| uygulanamadı | son koşu atlandı, kodu G7/G8/G9 (pencere) ya da G1/G2 (ölçülen 0/eşik altı) | maddi |
+| bilinmiyor | kayıt yok, yalnız "başladı" izi, ya da eski serbest metinli atlandı | bilgisel |
+| açık | diğer her şey (bitti/hata/atlandı-G3) | — |
+
+- Son koşuda G3 (geçici hayır) kalıcı kapanış değildir: adım açık
+  sayılır; olay dökümünde kabul kanalında koduyla durur — geçici
+  red ile kalıcı kapama aynı hücreye yazılmaz.
+- Döküm olayları yalnız kanalı belirlenebilen atlamalardır
+  (G1/G2/G7/G8/G9 maddi, G3 kabul), yenisi üstte, en güncel 20 kayıt.
+  Eski serbest metinli atlamalar uydurulmaz; döküm dışı kalırlar.
+- Sınır: döküm, adım günlüğünün saklama ufku kadardır; ATLA
+  üyeliğinin geçmişi kayıtta yoktur (yalnız güncel yapılandırma ve
+  karar zamanları durur) — geçmişe dönük seçilebilir-adım sayısı
+  bu kayıtlardan kurulamaz ve kurulmuyor.
+- Arayüz: Temizlik sekmesinde kalıcı kart (açılışta yüklenir, plan
+  uygulaması ve adım aç/kapa sonrasında tazelenir) + adım kartında
+  kanal çipi (açık adımda çip basılmaz).
+
 ## Sınır tablosu (22.4 uyarlaması)
 
 | Kayıt | Kurulabilecek sonuç | Kurulamayacak sonuç |
@@ -325,6 +358,7 @@ anlamı tablo verir:
 | Koşul değişti tetikleyicisi (M5) | Karardan sonra ölçülen potansiyel var; gözden geçirme önerilir | "Kilitlenme var" / "kullanıcı yanıldı" |
 | Kodlu ayrıntı (G1–G9) | Ayrıntı denetlenebilir kayıt sınıfı olarak okunur | "Kod mekanizmayı kanıtlar" — kod yalnız sınıftır |
 | Kodlu ayrıntı (I1–I15) | Yol-başına olayın kayıt sınıfı + bayt yükü okunur | "Kod silmenin nedenini kanıtlar" — sınıf yalnız kayıttır; eski serbest metin aynen kalır |
+| Karar alanı dökümü (M10) | Adımın katman durumu + kanal sınıfı kayıtlardan okunur | "Daralma şu kanaldan oldu / adım kilitlendi" — döküm olayı söyler, neden hükmü kurmaz; geçmiş ATLA durumu kayıtta yok |
 | Karar gerekçe kodu (1–3) | Kullanıcının kapanışta belirttiği neden kartta görünür | "Gerekçe ipucunu bastırır/yükseltir" — kural değişmez |
 | Pencere kodu (G7/G8/G9) | Kapalı pencerenin cinsi (araç/yol/kaynak) kayıtta adlandırılır | "Adım o pencereden kilitlendi/içerik denetimi yapıldı" — teşhis yalnız yoklamayı söyler |
 
@@ -347,9 +381,8 @@ Arayüz metinleri yazılırken şu kalıplar denetlenir:
   karşılaştırmasıdır; katsayı sonradan ayarlanarak hüküm kurtarılamaz,
   tutmadı kaydı da durur (M4).
 
-## Henüz uygulanmayan yöntemler (tasarım notları)
+## Henüz uygulanmayan yöntemler
 
-- **Karar alanı daralması göstergesi (11):** Zaman içinde seçilebilir
-  adım sayısının ve her adımın katman durumunun (görünür mü, seçili
-  mi, kapalı mı) dökümü; daralmanın hangi kanaldan (maddi/bilgisel/
-  kabule bağlı) olduğunun ayrımı için kayıt altyapısı.
+Bu belgede ertelenen yöntem kalmadı: 10.1 (M8) ve 11 (M10) uygulandı;
+M1–M10'un tamamı kayıt + türetim + arayüz yüzeyiyle durur.
+

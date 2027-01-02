@@ -322,6 +322,29 @@ textarea:focus-visible,
 .trial-tutmadi .trial-verdict { color: #f87171; }
 .trial-belirlenemiyor .trial-verdict { color: #94a3b8; }
 
+/* Karar alanı çipleri (decision-area.mjs): kanal rengi sınıfı taşır;
+   açık adımda çip basılmaz. */
+.step-area-chip {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+.step-area-chip.area-kabul { border-color: #92400e; color: #fbbf24; }
+.step-area-chip.area-maddi { border-color: #991b1b; color: #f87171; }
+.step-area-chip.area-bilgisel { border-color: #475569; color: #94a3b8; }
+
+.area-summary {
+  font-size: 0.85rem;
+  color: #cbd5e1;
+  margin-bottom: 10px;
+}
+
 .btn-link {
   background: none;
   border: none;

@@ -2,7 +2,7 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
-  ExcludePlanPaths, FolderExclusions, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, MarkFolderExcluded, OpenFolder, PendingPlan, RemoveApps, RemovePackages, RestoreStateSnapshot, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SetStepSkipped, SystemProfile, TrashStatus, TrialHistory, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, FolderExclusions, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, MarkFolderExcluded, OpenFolder, PendingPlan, RemoveApps, RemovePackages, RestoreStateSnapshot, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SetStepSkipped, SystemProfile, TrashStatus, TrialHistory, DecisionArea, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
 import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime';
 import {barPercent, escapeHTML, formatBytes, growingSpots, growthForecastText, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
@@ -20,6 +20,7 @@ import {diskWarnings} from './insights.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
 import {trialHistoryHTML} from './trial-history.mjs';
+import {areaSummaryHTML, stepAreaChipHTML} from './decision-area.mjs';
 import {createAnnouncer} from './announce.mjs';
 import {createBootFailureReporter} from './boot-failures.mjs';
 import {TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, isTabName, isSubtab, nextTabName, nextSubtab, tabForCard, tabLabel, subTabsHtml, initSubtabClicks} from './tabs.mjs';
@@ -96,6 +97,14 @@ document.querySelector('#app').innerHTML = `
           <span class="note">${t('trial.note')}</span>
         </div>
         <div id="trial-card"><div class="result-empty">${t('trial.loading')}</div></div>
+      </section>
+
+      <section class="section-compact" id="area-section">
+        <div class="step-title">
+          <h2>${t('area.title')}</h2>
+          <span class="note">${t('area.note')}</span>
+        </div>
+        <div id="area-card"><div class="result-empty">${t('area.loading')}</div></div>
       </section>
     </div>
 
@@ -326,6 +335,7 @@ const modalEl = document.getElementById("modal");
 const modalListEl = document.getElementById("modal-list");
 const stepsGrid = document.getElementById("steps-grid");
 const trialCard = document.getElementById("trial-card");
+const areaCard = document.getElementById("area-card");
 const catsGrid = document.getElementById("cats-grid");
 const btnPlan = document.getElementById("btn-plan");
 const btnApply = document.getElementById("btn-apply");
@@ -364,6 +374,7 @@ const renderRemembered = inventoryView.renderRemembered;
 const setFolderExclusions = inventoryView.setFolderExclusions;
 
 let availableSteps = [];
+let decisionAreaByID = {};
 let availableCategories = [];
 let currentPlan = null;
 let excludedPaths = new Set();
@@ -481,6 +492,24 @@ function loadTrialHistory() {
     });
 }
 
+// Karar alanı dökümü: açılışta + adım aç/kapa ve plan uygulamasından
+// sonra tazelenir. Kartlar adıma göre yeniden çizilir (çip durumu buradan).
+function loadDecisionArea() {
+  return DecisionArea()
+    .then((info) => {
+      decisionAreaByID = {};
+      for (const a of info?.steps || []) {
+        if (a?.id) decisionAreaByID[a.id] = a;
+      }
+      areaCard.innerHTML = areaSummaryHTML(info, t, escapeHTML);
+      renderSteps();
+    })
+    .catch((err) => {
+      noteBootFailure('area.title', err);
+      areaCard.innerHTML = `<div class="result-empty">${escapeHTML(t('area.loadError'))}</div>`;
+    });
+}
+
 function loadLastInventory() {
   return LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
 }
@@ -523,6 +552,7 @@ async function boot() {
     ['inv.title', loadFolderExclusions],
     ['scanPanel.title', loadLastScan],
     ['trial.title', loadTrialHistory],
+    ['area.title', loadDecisionArea],
   ];
   const results = await Promise.allSettled(steps.map(([, step]) => {
     try {
@@ -571,6 +601,7 @@ function renderSteps() {
       ${s.disabled ? `<span class="step-enable-row"><button type="button" class="btn small enable-step" data-step="${escapeHTML(s.id)}">${t('steps.enable')}</button></span>` : `<span class="step-enable-row"><button type="button" class="btn small disable-step" data-step="${escapeHTML(s.id)}">${t('steps.disable')}</button></span>`}
       ${skipRecheckHintHTML(s, t, escapeHTML, formatBytes)}
       ${decisionReasonHTML(s, t, escapeHTML)}
+      ${stepAreaChipHTML(decisionAreaByID[s.id], t, escapeHTML)}
     </label>
   `).join("");
   syncStepCards();
@@ -892,6 +923,7 @@ stepsGrid.addEventListener("click", async (event) => {
     syncCats();
     invalidatePlan();
     showStatus(t('steps.enabledNow', {step: stepId}), "success");
+    loadDecisionArea();
   } catch (err) {
     showStatus(t('steps.enableFailed', {error: String(err?.message || err)}), "error");
   }
@@ -933,6 +965,7 @@ stepsGrid.addEventListener("click", async (event) => {
     syncStepCards();
     syncCats();
     showStatus(t('steps.disabledNow', {step: stepId}), "success");
+    loadDecisionArea();
   } catch (err) {
     showStatus(t('steps.disableFailed', {error: String(err?.message || err)}), "error");
   }
@@ -1118,6 +1151,7 @@ btnConfirmApply.onclick = async () => {
     // Deneme kaydı kısmi başarısız koşuda da yazılmış olabilir (betik
     // satırı yazıp çıkış 1 döner); kart her sonuçta yenilenir.
     loadTrialHistory();
+    loadDecisionArea();
     setBusy(false);
   }
 };
