@@ -119,12 +119,12 @@ func loadXDGUserDirs(home string) []struct{ id, rel string } {
 		return nil
 	}
 	want := map[string]string{
-		"XDG_DOWNLOAD_DIR":  "indirilenler",
-		"XDG_DOCUMENTS_DIR": "belgeler",
-		"XDG_DESKTOP_DIR":   "masaustu",
-		"XDG_PICTURES_DIR":  "gorseller",
-		"XDG_MUSIC_DIR":     "muzik",
-		"XDG_VIDEOS_DIR":    "videolar",
+		"XDG_DOWNLOAD_DIR":     "indirilenler",
+		"XDG_DOCUMENTS_DIR":    "belgeler",
+		"XDG_DESKTOP_DIR":      "masaustu",
+		"XDG_PICTURES_DIR":     "gorseller",
+		"XDG_MUSIC_DIR":        "muzik",
+		"XDG_VIDEOS_DIR":       "videolar",
 		"XDG_PUBLIC_SHARE_DIR": "genel",
 	}
 	var out []struct{ id, rel string }

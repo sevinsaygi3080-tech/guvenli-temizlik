@@ -70,12 +70,12 @@ type AreaEvent struct {
 
 // DecisionAreaInfo, karar alanının anlık dökümüdür.
 type DecisionAreaInfo struct {
-	Total               int        `json:"total"`
-	Selectable          int        `json:"selectable"`
-	ClosedAcceptance    int        `json:"closedAcceptance"`
-	UnavailableMaterial int        `json:"unavailableMaterial"`
-	Unknown             int        `json:"unknown"`
-	Steps               []StepArea `json:"steps"`
+	Total               int         `json:"total"`
+	Selectable          int         `json:"selectable"`
+	ClosedAcceptance    int         `json:"closedAcceptance"`
+	UnavailableMaterial int         `json:"unavailableMaterial"`
+	Unknown             int         `json:"unknown"`
+	Steps               []StepArea  `json:"steps"`
 	Events              []AreaEvent `json:"events"`
 }
 
@@ -232,9 +232,9 @@ func (a *App) DecisionArea() (*DecisionAreaInfo, error) {
 	runs := lastEventsByStep(events)
 
 	info := &DecisionAreaInfo{
-		Total:      len(stepCatalog),
-		Steps:      []StepArea{},
-		Events:     []AreaEvent{},
+		Total:  len(stepCatalog),
+		Steps:  []StepArea{},
+		Events: []AreaEvent{},
 	}
 	for _, s := range stepCatalog {
 		last := runs[s.ID] // yoksa nil: kayıt yok durumu

@@ -39,9 +39,9 @@ func TestRestoreStateSnapshot(t *testing.T) {
 		t.Fatalf("geri yükleme başarılı olmalı: ok=%v err=%v", ok, err)
 	}
 	for path, want := range map[string]string{
-		filepath.Join(uiDir, "plan.tsv"):            "iyi-plan",
-		filepath.Join(uiDir, "kesif-son.json"):      "iyi-kesif",
-		filepath.Join(scriptDir, "envanter.tsv"):    "iyi-envanter",
+		filepath.Join(uiDir, "plan.tsv"):         "iyi-plan",
+		filepath.Join(uiDir, "kesif-son.json"):   "iyi-kesif",
+		filepath.Join(scriptDir, "envanter.tsv"): "iyi-envanter",
 	} {
 		got, err := os.ReadFile(path)
 		if err != nil || string(got) != want {
