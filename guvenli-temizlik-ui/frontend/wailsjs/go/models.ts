@@ -735,6 +735,7 @@ export namespace main {
 	    lastDetail: string;
 	    disabled: boolean;
 	    decisionAgeDays: number;
+	    decisionReason: number;
 	    potentialBytes: number;
 	    potentialPartial: boolean;
 	    conditionChanged: boolean;
@@ -753,6 +754,7 @@ export namespace main {
 	        this.lastDetail = source["lastDetail"];
         this.disabled = source["disabled"];
         this.decisionAgeDays = source["decisionAgeDays"];
+        this.decisionReason = source["decisionReason"];
         this.potentialBytes = source["potentialBytes"];
         this.potentialPartial = source["potentialPartial"];
         this.conditionChanged = source["conditionChanged"];

@@ -180,6 +180,38 @@ hangi mekanizmanın çalıştığı kodun adından okunamaz.
   eski arayüz yeni kodu ham gösterir: bilinmiyorluk sessizce
   yitmez, etiket yerine kodun kendisi görünür.
 
+### M7. Kullanıcı kararı gerekçe kodları (kapanışın nedeni kayda geçer)
+
+*Kitap dayanağı:* Gerekçeli dışlama ile gerekçelendirilmemiş kapanma
+aynı kayıt hücresinde görünmezse denetim ikisini ayıramaz; M1/M5
+yalnız yaş ve koşul-değişimi vekâletleriyle yetinmek zorunda kalır.
+Kullanıcının kapanışta belirttiği neden, kullanıcı eliyle yazılmış
+tek kayıttır — mekanizma çıkarımı değil, beyanın kendisidir.
+
+*Uygulamadaki karşılığı:* `kararlar.tsv` biçimine isteğe bağlı 4.
+alan (gerekçe kodu) eklendi: `zaman<TAB>adım<TAB>hayır<TAB><kod>`.
+Kodlar kapalı listedir (M6 ile aynı disiplin; kod mekanizma adı
+taşımaz, anlamı tablo verir):
+
+| Kod | Anlam (yalnız tablo verir) |
+|---|---|
+| 1 | Sistem için gerekli |
+| 2 | Sonra bakarım |
+| 3 | Riskli buluyorum |
+
+- Yakalama arayüzdendir: adım kartındaki "Kalıcı kapat" düğmesi
+  gerekçe seçim modalını açar; vazgeçme kapatmayı iptal eder,
+  "gerekçe belirtmeden" kodu alanı boş bırakır. Uçbirimdeki
+  etkileşimli "hayır" gerekçe sormaz (kayıt 3 alanlı kalır) —
+  belirtilmemiş gerekçe uydurulmaz, satır basılmaz.
+- İpucu kuralları değişmez: gerekçe kartta olgusal satır olarak
+  görünür ("Gerekçe: …"); M1 yaş ve M5 tetikleyici önceliği aynen
+  sürer. Gerekçe, ipucunu bastırmaz da yükseltmez de — kayıt
+  konuşur, hüküm kurulmaz.
+- Betik tarafı değişmez: 4. alan budama ve okuyucularla uyumludur
+  (ek alan yok sayılır); Go `readDecisions` son "hayır"ın kodunu
+  verir, son karar "evet" ise gerekçe de düşer.
+
 ## Sınır tablosu (22.4 uyarlaması)
 
 | Kayıt | Kurulabilecek sonuç | Kurulamayacak sonuç |
@@ -194,6 +226,7 @@ hangi mekanizmanın çalıştığı kodun adından okunamaz.
 | `denemeler.tsv` kaydı (beklenen/gerçekleşen) | Beklentinin bu koşuda tuttuğu/tutmadı (düz karşılaştırma) | "Model doğrulandı" — tek deneme katsayıları doğrulamaz |
 | Koşul değişti tetikleyicisi (M5) | Karardan sonra ölçülen potansiyel var; gözden geçirme önerilir | "Kilitlenme var" / "kullanıcı yanıldı" |
 | Kodlu ayrıntı (G1–G6) | Ayrıntı denetlenebilir kayıt sınıfı olarak okunur | "Kod mekanizmayı kanıtlar" — kod yalnız sınıftır |
+| Karar gerekçe kodu (1–3) | Kullanıcının kapanışta belirttiği neden kartta görünür | "Gerekçe ipucunu bastırır/yükseltir" — kural değişmez |
 
 Bu tablonun kuralı: bir aşamadaki yeterli kanıt, sonraki aşamaya
 kendiliğinden kesinlik aktarmaz (22.4).

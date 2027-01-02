@@ -1796,7 +1796,18 @@ state_prune_candidates() {
     fi
 }
 
+# Karar dosyası budaması da aynı kilit altında yapılır: budama anlık
+# görüntüsü alınırken arayüzün eklediği karar yitmez. Grup yönlendirmesi
+# bu kabukta çalışır; STATE_PRUNED_* sayaçları çağırana aynen döner.
 state_prune_decisions() {
+    if command -v flock >/dev/null 2>&1 && [[ -f $DECISIONS_FILE ]]; then
+        { flock -x 8 || true; _state_prune_decisions "$@"; } 8>>"$DECISIONS_FILE.lock"
+    else
+        _state_prune_decisions "$@"
+    fi
+}
+
+_state_prune_decisions() {
     local simdi=$1 kesim kesim_metin gecici eski boyut _karar_limit
     [[ -f $DECISIONS_FILE ]] || return 0
     if (( DURUM_MAX_AGE_DAYS > 0 )); then
@@ -3850,7 +3861,20 @@ adim_gunlugu_olay() {
 
 # Kararlar adım kimliğiyle saklanır (dup/big dâhil). Kayıt hiçbir zaman temizliği
 # durdurmaz: yazılamazsa sessizce atlanır.
+# Karar yazımı flock ile serileştirilir (klasör iziyle aynı şema):
+# kabuk budaması ile arayüz eklemesi çakışırsa biri diğerinin kaydını
+# ezemez. Kilit dosyası açılamazsa kayıt yine de denenir (en iyi çaba).
 record_decision() {
+    [[ -d ${DECISIONS_FILE%/*} ]] || mkdir -p -- "${DECISIONS_FILE%/*}" 2>/dev/null || return 0
+    if command -v flock >/dev/null 2>&1; then
+        ( flock -x 9 || true; _record_decision_yaz "$@" ) 9>"$DECISIONS_FILE.lock"
+    else
+        _record_decision_yaz "$@"
+    fi
+    return 0
+}
+
+_record_decision_yaz() {
     local label=$1 decision=$2 id
     if ! mkdir -p -- "${DECISIONS_FILE%/*}" 2>/dev/null; then
         return 0
@@ -4051,7 +4075,7 @@ recent_decisions() {
     [[ -f $DECISIONS_FILE ]] || return 0
     cutoff=$(date -d '30 days ago' '+%Y-%m-%d %H:%M:%S' 2>/dev/null) || cutoff=""
     LC_ALL=C awk -F'\t' -v want="$decision" -v cutoff="$cutoff" '
-        NF == 3 && $3 == want && (cutoff == "" || $1 >= cutoff) {
+        (NF == 3 || NF == 4) && $3 == want && (cutoff == "" || $1 >= cutoff) {
             count[$2]++
             when[$2] = $1
         }

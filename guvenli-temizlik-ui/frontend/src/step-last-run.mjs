@@ -87,6 +87,18 @@ export function stepDetailText(detail, t, formatBytes) {
   }
 }
 
+// Kullanıcı kararının gerekçe kodu (M7): 1..3 kayıtlı gerekçeler;
+// 0 = belirtilmedi/kayıt yok (satır hiç basılmaz — uydurma yerine sessiz).
+const REASON_KEYS = {1: 'steps.reasonNeeded', 2: 'steps.reasonLater', 3: 'steps.reasonRisky'};
+
+export function decisionReasonHTML(step, t, escapeHTML) {
+  const key = REASON_KEYS[step?.decisionReason];
+  if (!key) {
+    return '';
+  }
+  return `<span class="step-decision-reason">${escapeHTML(t('steps.decisionReason', {reason: t(key)}))}</span>`;
+}
+
 export function lastRunChipHTML(step, t, escapeHTML, formatBytes) {
   // Betik, kazancı ölçülemeyen bitmiş koşumu da "bitti" yazar; ayrıntı
   // bunu söyler (kodlu kayıtta G6:-, eskide "kazanç ölçülemedi").

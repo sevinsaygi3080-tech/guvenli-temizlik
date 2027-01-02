@@ -47,7 +47,7 @@ func TestSetStepSkippedAddRemove(t *testing.T) {
 	writeAtlaConf(t, path, "MIN_FILE_BYTES=1024\nATLA=docker bilinmeyen_adim docker\n")
 	app := &App{}
 
-	if err := app.SetStepSkipped("big", true); err != nil {
+	if err := app.SetStepSkipped("big", true, 0); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := readConfigValue(path, "ATLA")
@@ -56,24 +56,24 @@ func TestSetStepSkippedAddRemove(t *testing.T) {
 		t.Fatalf("ATLA = %q, beklenen %q", got, want)
 	}
 	// Tekrar eklemek tekrarlamaz.
-	if err := app.SetStepSkipped("big", true); err != nil {
+	if err := app.SetStepSkipped("big", true, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := readConfigValue(path, "ATLA"); got != "docker bilinmeyen_adim big" {
 		t.Fatalf("tekrar ekleme ATLA'yı değiştirmemeli: %q", got)
 	}
 	// Bilinmeyen adım kimliği reddedilir (ekleme de çıkarma da).
-	if err := app.SetStepSkipped("yok-boyle", true); err == nil {
+	if err := app.SetStepSkipped("yok-boyle", true, 0); err == nil {
 		t.Fatal("bilinmeyen adım kabul edilmemeli")
 	}
-	if err := app.SetStepSkipped("bilinmeyen_adim", false); err == nil {
+	if err := app.SetStepSkipped("bilinmeyen_adim", false, 0); err == nil {
 		t.Fatal("bilinmeyen kimlik çıkarmada da reddedilmeli")
 	}
 	// Çıkarma bilinenleri düşürür; bilinmeyen token korunur (kullanıcı verisi).
-	if err := app.SetStepSkipped("docker", false); err != nil {
+	if err := app.SetStepSkipped("docker", false, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.SetStepSkipped("big", false); err != nil {
+	if err := app.SetStepSkipped("big", false, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := readConfigValue(path, "ATLA"); got != "bilinmeyen_adim" {
@@ -81,7 +81,7 @@ func TestSetStepSkippedAddRemove(t *testing.T) {
 	}
 	// Son bilinen adım çıkınca liste "ATLA=" satırı olarak kalır.
 	writeAtlaConf(t, path, "MIN_FILE_BYTES=1024\nATLA=apt\n")
-	if err := app.SetStepSkipped("apt", false); err != nil {
+	if err := app.SetStepSkipped("apt", false, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok := readConfigValue(path, "ATLA"); !ok || got != "" {
@@ -93,7 +93,7 @@ func TestSetStepSkippedAddRemove(t *testing.T) {
 	}
 	// Ortam değişkeni ayarlıyken yazma reddedilir.
 	t.Setenv("ATLA", "apt")
-	if err := app.SetStepSkipped("apt", true); err == nil {
+	if err := app.SetStepSkipped("apt", true, 0); err == nil {
 		t.Fatal("ortam ATLA varken yazma reddedilmeli")
 	}
 }

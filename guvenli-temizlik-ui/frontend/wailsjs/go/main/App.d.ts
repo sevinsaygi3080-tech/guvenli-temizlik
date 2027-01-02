@@ -64,7 +64,7 @@ export function ScanBloat():Promise<main.ScanInfo>;
 
 export function ScanBloatNoHistory():Promise<main.ScanInfo>;
 
-export function SetStepSkipped(arg1:string,arg2:boolean):Promise<void>;
+export function SetStepSkipped(arg1:string,arg2:boolean,arg3:number):Promise<void>;
 
 export function FolderExclusions():Promise<Array<main.FolderExclusion>>;
 

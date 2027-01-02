@@ -10,7 +10,7 @@ import {createPackagesLoader} from './packages-loader.mjs';
 import {createPackagesRemover} from './packages-remove.mjs';
 import {createBusyRetry, isBusyError} from './operation-status.mjs';
 import {createArmGuard} from './arm-guard.mjs';
-import {lastRunChipHTML, skipRecheckHintHTML} from './step-last-run.mjs';
+import {decisionReasonHTML, lastRunChipHTML, skipRecheckHintHTML} from './step-last-run.mjs';
 import {UPDATE_CACHE_KEY, UPDATE_DISMISSED_KEY, LATEST_RELEASE_URL, shouldCheckNow, updateCardVisible} from './update-check.mjs';
 import {createLogDrawer} from './log-drawer.mjs';
 import {createPlanView} from './plan-view.mjs';
@@ -539,8 +539,9 @@ function renderSteps() {
       </span>
       <span class="step-desc">${escapeHTML(localizedStepLabel(s.id, s.label))}</span>
       ${lastRunChipHTML(s, t, escapeHTML, formatBytes)}
-      ${s.disabled ? `<span class="step-enable-row"><button type="button" class="btn small enable-step" data-step="${escapeHTML(s.id)}">${t('steps.enable')}</button></span>` : ''}
+      ${s.disabled ? `<span class="step-enable-row"><button type="button" class="btn small enable-step" data-step="${escapeHTML(s.id)}">${t('steps.enable')}</button></span>` : `<span class="step-enable-row"><button type="button" class="btn small disable-step" data-step="${escapeHTML(s.id)}">${t('steps.disable')}</button></span>`}
       ${skipRecheckHintHTML(s, t, escapeHTML, formatBytes)}
+      ${decisionReasonHTML(s, t, escapeHTML)}
     </label>
   `).join("");
   syncStepCards();
@@ -846,17 +847,17 @@ stepsGrid.addEventListener("click", async (event) => {
   if (!btn) return;
   event.preventDefault();
   const stepId = btn.dataset.step;
-  const checkedBefore = new Set(
-    Array.from(document.querySelectorAll(".step-cb:checked")).map((cb) => cb.value)
-  );
   try {
-    await SetStepSkipped(stepId, false);
+    await SetStepSkipped(stepId, false, 0);
     availableSteps = await GetAvailableSteps();
+    // Seçim fotoğrafı render'dan hemen önce alınır (beklerken yapılan
+    // değişiklikler korunur); yeni etkinleşen adım işaretli gelir.
+    const checkedNow = new Set(
+      Array.from(document.querySelectorAll(".step-cb:checked")).map((cb) => cb.value)
+    );
     renderSteps();
-    // renderSteps kutulari varsayilanla (etkin adimlar isaretli) cizer;
-    // kullanicinin secimi korunur, yeni etkinlesen adim isaretli gelir.
     document.querySelectorAll(".step-cb").forEach((cb) => {
-      cb.checked = cb.value === stepId || checkedBefore.has(cb.value);
+      cb.checked = cb.value === stepId || checkedNow.has(cb.value);
     });
     syncStepCards();
     syncCats();
@@ -864,6 +865,47 @@ stepsGrid.addEventListener("click", async (event) => {
     showStatus(t('steps.enabledNow', {step: stepId}), "success");
   } catch (err) {
     showStatus(t('steps.enableFailed', {error: String(err?.message || err)}), "error");
+  }
+});
+// Kalıcı kapatma düğmesi: önce gerekçe seçimi (modal); vazgeçme kapatmayı
+// iptal eder. Kapatma, seçimi (checkedBefore) koruyarak kartları tazeler.
+stepsGrid.addEventListener("click", async (event) => {
+  const btn = event.target.classList?.contains("disable-step") ? event.target : null;
+  if (!btn) return;
+  event.preventDefault();
+  const stepId = btn.dataset.step;
+  const reason = await confirmModal.choose({
+    title: t('steps.disableReasonTitle'),
+    description: t('steps.disableReasonDesc', {step: stepId}),
+    options: [
+      {value: 1, label: t('steps.reasonNeeded')},
+      {value: 2, label: t('steps.reasonLater')},
+      {value: 3, label: t('steps.reasonRisky')},
+      {value: 0, label: t('steps.reasonNone')},
+    ],
+  });
+  if (reason === null) return;
+  // Eski plan kapatılan adımın satırlarını içerebilir: doğrulamayı
+  // işlemden ÖNCE geçersiz kıl (tazeleme başarısız olsa bile eski
+  // plan uygulanamaz).
+  invalidatePlan();
+  try {
+    await SetStepSkipped(stepId, true, reason);
+    availableSteps = await GetAvailableSteps();
+    // Seçim fotoğrafı render'dan hemen önce alınır; beklerken yapılan
+    // seçim değişiklikleri geri alınmaz.
+    const checkedNow = new Set(
+      Array.from(document.querySelectorAll(".step-cb:checked")).map((cb) => cb.value)
+    );
+    renderSteps();
+    document.querySelectorAll(".step-cb").forEach((cb) => {
+      cb.checked = cb.value !== stepId && checkedNow.has(cb.value);
+    });
+    syncStepCards();
+    syncCats();
+    showStatus(t('steps.disabledNow', {step: stepId}), "success");
+  } catch (err) {
+    showStatus(t('steps.disableFailed', {error: String(err?.message || err)}), "error");
   }
 });
 document.addEventListener("change", (event) => {

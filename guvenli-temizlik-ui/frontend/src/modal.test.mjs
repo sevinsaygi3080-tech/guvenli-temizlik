@@ -98,3 +98,50 @@ test("onay düğmesi odaklanır", async () => {
   cancelBtn.click();
   assert.equal(await p, false);
 });
+
+const CHOOSE_OPTS = {
+  title: "Kapatma gerekçesi",
+  description: "apt kapatılacak",
+  options: [
+    {value: 1, label: "Sistem için gerekli"},
+    {value: 2, label: "Sonra bakarım"},
+    {value: 0, label: "Gerekçe belirtmeden kapat"},
+  ],
+};
+
+test("choose seçenek değerini çözer ve durumu geri yükler", async () => {
+  const {modal, modalEl, titleEl, listEl, confirmBtn} = setup();
+  const planConfirm = () => "plan";
+  confirmBtn.onclick = planConfirm;
+  const p = modal.choose(CHOOSE_OPTS);
+  assert.equal(modalEl.hidden, false);
+  assert.equal(titleEl.textContent, "Kapatma gerekçesi");
+  assert.equal(confirmBtn.hidden, true);
+  const btns = listEl.querySelectorAll(".reason-opt");
+  assert.equal(btns.length, 3);
+  btns[1].click();
+  assert.equal(await p, 2);
+  assert.equal(modalEl.hidden, true);
+  // Geri yükleme: onay düğmesi görünür, işleyicisi plan modalınınki.
+  assert.equal(titleEl.textContent, "Temizliği uygula?");
+  assert.equal(listEl.innerHTML, "<li>plan satırı</li>");
+  assert.equal(confirmBtn.hidden, false);
+  assert.equal(confirmBtn.onclick, planConfirm);
+});
+
+test("choose vazgeçte ve Escape ile null çözer", async () => {
+  {
+    const {modal, modalEl, cancelBtn} = setup();
+    const p = modal.choose(CHOOSE_OPTS);
+    cancelBtn.click();
+    assert.equal(await p, null);
+    assert.equal(modalEl.hidden, true);
+  }
+  {
+    const {modal, modalEl} = setup();
+    const p = modal.choose(CHOOSE_OPTS);
+    assert.equal(modal.handleEscape(), true);
+    assert.equal(await p, null);
+    assert.equal(modalEl.hidden, true);
+  }
+});

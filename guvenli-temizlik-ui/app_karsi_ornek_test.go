@@ -106,18 +106,48 @@ func TestFillSpotSteps(t *testing.T) {
 	}
 }
 
+func TestReadDecisionReasons(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kararlar.tsv")
+	body := "2026-01-01 10:00:00\tapt\thayır\t2\n" +
+		"2026-01-02 10:00:00\tdocker\thayır\n" + // gerekçe alanı yok (betik kaydı)
+		"2026-01-03 10:00:00\tnpm\thayır\t9\n" + // aralık dışı kod yok sayılır
+		"2026-01-04 10:00:00\tpip\thayır\tx\n" + // bozuk kod yok sayılır
+		"2026-01-01 10:00:00\tcache\thayır\t1\n" +
+		"2026-02-01 10:00:00\tcache\tevet\t1\n" // son karar evet: gerekçe de düşer
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, reasons := readDecisions(path)
+	if reasons["apt"] != 2 {
+		t.Fatalf("apt gerekçesi 2 olmalıydı: %v", reasons)
+	}
+	if _, ok := reasons["docker"]; ok {
+		t.Fatalf("gerekçesiz kayıt haritada olmamalı: %v", reasons)
+	}
+	if _, ok := reasons["npm"]; ok {
+		t.Fatalf("aralık dışı kod haritada olmamalı: %v", reasons)
+	}
+	if _, ok := reasons["pip"]; ok {
+		t.Fatalf("bozuk kod haritada olmamalı: %v", reasons)
+	}
+	if _, ok := reasons["cache"]; ok {
+		t.Fatalf("son kararı evet olan adımın gerekçesi olmamalı: %v", reasons)
+	}
+}
+
 func TestSetStepSkippedRecordsDecision(t *testing.T) {
 	path := atlaConfPath(t)
 	writeAtlaConf(t, path, "")
 	app := &App{}
-	if err := app.SetStepSkipped("apt", true); err != nil {
+	if err := app.SetStepSkipped("apt", true, 2); err != nil {
 		t.Fatal(err)
 	}
 	stateDir, err := scriptStateDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	times := readDecisionTimes(filepath.Join(stateDir, "kararlar.tsv"))
+	kararlarPath := filepath.Join(stateDir, "kararlar.tsv")
+	times, reasons := readDecisions(kararlarPath)
 	when, ok := times["apt"]
 	if !ok {
 		t.Fatal("kapatma kararı kararlar.tsv'ye yazılmalıydı")
@@ -126,12 +156,52 @@ func TestSetStepSkippedRecordsDecision(t *testing.T) {
 	if age := int64(time.Since(when).Hours() / 24); age != 0 {
 		t.Fatalf("karar zamanı taze olmalıydı: %v", when)
 	}
-	if err := app.SetStepSkipped("apt", false); err != nil {
+	if reasons["apt"] != 2 {
+		t.Fatalf("gerekçe kodu kayda geçmeliydi: %v", reasons)
+	}
+	// Gerekçe doğrulaması: aralık dışı kod ve açarken gerekçe reddedilir.
+	if err := app.SetStepSkipped("apt", true, 9); err == nil {
+		t.Fatal("aralık dışı gerekçe reddedilmeliydi")
+	}
+	if err := app.SetStepSkipped("apt", false, 1); err == nil {
+		t.Fatal("açarken gerekçe reddedilmeliydi")
+	}
+	if err := app.SetStepSkipped("apt", false, 0); err != nil {
 		t.Fatal(err)
 	}
-	times = readDecisionTimes(filepath.Join(stateDir, "kararlar.tsv"))
+	times, reasons = readDecisions(kararlarPath)
 	if _, ok := times["apt"]; ok {
 		t.Fatal("yeniden açma sonrası son karar evet olmalı (haritada yok)")
+	}
+	if _, ok := reasons["apt"]; ok {
+		t.Fatal("yeniden açma sonrası gerekçe de düşmeliydi")
+	}
+}
+
+func TestSetStepSkippedRollbackOnDecisionFailure(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root yazılamaz dizini ayırt edemez")
+	}
+	path := atlaConfPath(t)
+	writeAtlaConf(t, path, "")
+	stateDir, err := scriptStateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stateDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(stateDir, 0o755)
+	if err := (&App{}).SetStepSkipped("apt", true, 1); err == nil {
+		t.Fatal("karar yazılamayınca hata dönmeliydi")
+	}
+	// Geri alma: ATLA apt içermemeli (gerekçesiz kapatma başarı sayılmaz).
+	skipped, _ := skippedStepIDs()
+	if skipped["apt"] {
+		t.Fatal("karar yazılamayınca ATLA değişikliği geri alınmalıydı")
 	}
 }
 

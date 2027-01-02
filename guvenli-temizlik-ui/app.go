@@ -207,6 +207,11 @@ type StepInfo struct {
 	// bu yana geçen gün; -1 = kayıt yok. Kalıcı kapalı adımda
 	// yeniden-inceleme ipucunu besler (ön yüzde skipRecheckHintHTML).
 	DecisionAgeDays int64 `json:"decisionAgeDays"`
+	// DecisionReason: son "hayır" kararının gerekçe kodu (1..3);
+	// 0 = gerekçe belirtilmedi ya da karar kaydı yok. Kod anlamı ön
+	// yüzde i18n etiketleriyle verilir (steps.reason*); kod mekanizma
+	// adı taşımaz (M7).
+	DecisionReason int `json:"decisionReason"`
 	// PotentialBytes: en son keşif taramasında bu adıma bağlı noktalarda
 	// ölçülen toplam bayt; -1 = ölçüm yok. Kısmi ölçüm eksik sayar
 	// (PotentialPartial). Karşı örnek tetikleyicisi (bölüm 15) bunu
@@ -267,21 +272,24 @@ type stepRunInfo struct {
 // readStepRuns, adım günlüğünü okuyup adım başına SON terminal olayı (ya da
 // kesintide takılı kalan "basladi") döndürür. Bozuk kayıtlar sessizce atlanır;
 // günlük yoksa boş harita döner.
-// readDecisionTimes, kararlar.tsv'de son kararı "hayır" olan adımın o
-// kararın zamanını döndürür (betik record_decision biçimi:
-// "zaman\tadım\tevet|hayır"). Son karar evet ise adım reddin ardından
-// çalıştırılmış demektir; güncel kapatma kayıt dışı bir config
-// düzenlemesinden gelmiş olmalı ve yaşı bilinemez — haritada yer almaz
-// (çağıran -1 ile "kayıt yok" sayar).
-func readDecisionTimes(path string) map[string]time.Time {
+// readDecisions, kararlar.tsv'de adım başına SON kararı döndürür:
+// son kararı "hayır" olanların zamanları ve (varsa) gerekçe kodları.
+// Biçim: zaman<TAB>adım<TAB>evet|hayır[<TAB>gerekçe] — betik
+// record_decision 3 alan yazar; 4. alan yalnız GUI gerekçe seçimidir
+// (M7). Son karar evet ise adım reddin ardından çalıştırılmıştır;
+// güncel kapatma kayıt dışı bir config düzenlemesinden gelmiş
+// olmalı ve yaşı/gerekçesi bilinemez — haritalarda yer almaz
+// (çağıran -1/0 ile "kayıt yok" sayar).
+func readDecisions(path string) (map[string]time.Time, map[string]int) {
 	type lastDecision struct {
 		when    time.Time
 		refusal bool
+		reason  int
 	}
 	last := map[string]lastDecision{}
 	f, err := os.Open(path)
 	if err != nil {
-		return map[string]time.Time{}
+		return map[string]time.Time{}, map[string]int{}
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
@@ -297,47 +305,85 @@ func readDecisionTimes(path string) map[string]time.Time {
 		}
 		id := strings.TrimSpace(parts[1])
 		if cur, ok := last[id]; !ok || !when.Before(cur.when) {
-			last[id] = lastDecision{when: when, refusal: strings.TrimSpace(parts[2]) == "hayır"}
+			reason := 0
+			if len(parts) > 3 {
+				if n, err := strconv.Atoi(strings.TrimSpace(parts[3])); err == nil && n >= 1 && n <= 3 {
+					reason = n
+				}
+			}
+			last[id] = lastDecision{when: when, refusal: strings.TrimSpace(parts[2]) == "hayır", reason: reason}
 		}
 	}
 	out := map[string]time.Time{}
+	reasons := map[string]int{}
 	for id, d := range last {
 		if d.refusal {
 			out[id] = d.when
+			if d.reason > 0 {
+				reasons[id] = d.reason
+			}
 		}
 	}
-	return out
+	return out, reasons
+}
+
+// readDecisionTimes, readDecisions'in zaman haritasıdır (mevcut
+// çağıranlar ve testler için ince sarmalayıcı).
+func readDecisionTimes(path string) map[string]time.Time {
+	times, _ := readDecisions(path)
+	return times
 }
 
 // recordDecision, kullanıcı kararını kararlar.tsv'ye ekler (betiğin
-// record_decision biçimiyle aynı: zaman<TAB>adım<TAB>evet|hayır).
+// record_decision biçimiyle aynı: zaman<TAB>adım<TAB>evet|hayır;
+// gerekçe kodu yalnız "hayır"da 4. alan olarak eklenir, M7).
 // GUI adım açma/kapama da bir karardır: M1 yaşı ve karşı örnek
-// tetikleyicisi (15) bu kayda dayanır; kayıt yazılamasa bile çağıran
-// (yapılandırma yazımı) durdurulmaz — betik sözleşmesiyle aynı.
-func recordDecision(stepID string, refusal bool) {
+// tetikleyicisi (15) bu kayda dayanır. Yazma, betikle ortak kilit
+// dosyası (flock) altında serileştirilir: kabuk budaması ile çakışırsa
+// kayıt yitmez. Hata çağırana döner (SetStepSkipped geri alır);
+// betiğin etkileşimli yolu kendi en-iyi-çaba sözleşmesini korur.
+func recordDecision(stepID string, refusal bool, reason int) error {
 	dir, err := scriptStateDir()
 	if err != nil {
-		return
+		return err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return
+		return err
+	}
+	path := filepath.Join(dir, "kararlar.tsv")
+	lockF, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		unlockErr := syscall.Flock(int(lockF.Fd()), syscall.LOCK_UN)
+		closeErr := lockF.Close()
+		if unlockErr != nil || closeErr != nil {
+			// Kilit dosyası: bırakma/kapanış hatası kaydı etkilemez;
+			// tanıtıcı kapanışı kilidi OS katmanında da bırakır.
+		}
+	}()
+	if err := syscall.Flock(int(lockF.Fd()), syscall.LOCK_EX); err != nil {
+		return err
 	}
 	decision := "evet"
 	if refusal {
 		decision = "hayır"
 	}
-	line := fmt.Sprintf("%s\t%s\t%s\n", time.Now().Format("2006-01-02 15:04:05"), stepID, decision)
-	f, err := os.OpenFile(filepath.Join(dir, "kararlar.tsv"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	line := fmt.Sprintf("%s\t%s\t%s", time.Now().Format("2006-01-02 15:04:05"), stepID, decision)
+	if refusal && reason >= 1 && reason <= 3 {
+		line += fmt.Sprintf("\t%d", reason)
+	}
+	line += "\n"
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return
+		return err
 	}
 	_, werr := f.WriteString(line)
 	if cerr := f.Close(); cerr != nil && werr == nil {
 		werr = cerr
 	}
-	if werr != nil {
-		return // best-effort: kayıt yazılamadı, çağıran yine de durdurulmaz
-	}
+	return werr
 }
 
 func readStepRuns(path string) map[string]stepRunInfo {
@@ -422,12 +468,13 @@ func (a *App) GetAvailableSteps() []StepInfo {
 				infos[i].LastDetail = r.Detail
 			}
 		}
-		times := readDecisionTimes(filepath.Join(dir, "kararlar.tsv"))
+		times, reasons := readDecisions(filepath.Join(dir, "kararlar.tsv"))
 		decisionTimes = times
 		now := time.Now()
 		for i := range infos {
 			if when, ok := times[infos[i].ID]; ok {
 				infos[i].DecisionAgeDays = int64(now.Sub(when).Hours() / 24)
+				infos[i].DecisionReason = reasons[infos[i].ID]
 			}
 		}
 	}

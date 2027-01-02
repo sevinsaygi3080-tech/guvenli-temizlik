@@ -214,9 +214,18 @@ func skippedStepIDs() (map[string]bool, bool) {
 // Liste betikle paylaşılır: atlanan adım CLI'de de koşmaz. ATLA ortam
 // değişkeni ayarlıyken yazma reddedilir (yazılan değer etkisiz olurdu).
 // Boş liste "ATLA=" satırı olarak kalır; betik de öyle yazar.
-func (a *App) SetStepSkipped(stepID string, skipped bool) error {
+// reason (M7): kapatırken belirtilen gerekçe kodu (0 = belirtilmedi,
+// 1..3 = kod listesi); yalnız skipped=true iken kabul edilir ve
+// kararlar.tsv'ye yazılır. Açarken reason sıfır olmalıdır.
+func (a *App) SetStepSkipped(stepID string, skipped bool, reason int) error {
 	if !knownStepID(stepID) {
 		return fmt.Errorf("bilinmeyen adım: %s", stepID)
+	}
+	if reason < 0 || reason > 3 {
+		return fmt.Errorf("geçersiz gerekçe kodu: %d", reason)
+	}
+	if !skipped && reason != 0 {
+		return fmt.Errorf("gerekçe yalnız adım kapatılırken verilebilir")
 	}
 	if _, set := os.LookupEnv("ATLA"); set {
 		return fmt.Errorf("ATLA ortam değişkeni ayarlı; önce onu kaldırın")
@@ -252,8 +261,12 @@ func (a *App) SetStepSkipped(stepID string, skipped bool) error {
 	// Açma/kapama kararı kararlar.tsv'ye de düşer: M1 yaşı ve karşı
 	// örnek tetikleyicisi (15) son "hayır" zamanına dayanır; GUI'den
 	// yapılan kapatma da kayda geçmezse tetikleyici eski kanıtla
-	// yanlış kurulur.
-	recordDecision(stepID, skipped)
+	// yanlış kurulur. Kayda yazılamazsa yapılandırma geri alınır:
+	// gerekçesiz kapatma başarı sayılmaz, hata arayüze gösterilir.
+	if err := recordDecision(stepID, skipped, reason); err != nil {
+		_ = writeConfigSettings(path, [2]string{"ATLA", strings.Join(ids, " ")})
+		return fmt.Errorf("karar kaydı yazılamadı, değişiklik geri alındı: %w", err)
+	}
 	return nil
 }
 

@@ -3461,7 +3461,7 @@ AYAR_OUT="$TEST_HOME/ayarlar.out"
 AYAR_NOTTY_ERR="$TEST_HOME/ayarlar-notty.err"
 mkdir -p "$AYAR_STATE/guvenli-temizlik"
 printf 'MIN_FILE_BYTES=10485760\n# korunacak yorum\n' > "$AYAR_CONF/guvenli-temizlik.conf"
-printf '%s\tpycache\thayır\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
+printf '%s\tpycache\thayır\t2\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
     > "$AYAR_STATE/guvenli-temizlik/kararlar.tsv"
 
 if env HOME="$AYAR_HOME" XDG_CONFIG_HOME="$AYAR_CONF" XDG_STATE_HOME="$AYAR_STATE" \
