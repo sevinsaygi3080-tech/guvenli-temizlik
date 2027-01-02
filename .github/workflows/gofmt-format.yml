@@ -1,0 +1,38 @@
+name: gofmt-format (gecici, madde 10)
+
+# Go dosyalarini gercek gofmt ile bicimleyip artefakt olarak sunar;
+# bicimlenmis kopyalar alindiktan sonra bu dosya kaldirilir ve yerine
+# ci.yml'de salt-okunur gofmt gecidi gelir.
+
+on:
+  push:
+    branches: [arena/89949bb5-guvenli-temizlik]
+    paths:
+      - ".github/workflows/gofmt-format.yml"
+      - "guvenli-temizlik-ui/*.go"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Format Go sources
+        run: |
+          echo "go: $(go version)"
+          echo "bicimlennmesi gerekenler:"
+          gofmt -w -l guvenli-temizlik-ui/*.go | tee /tmp/formatted.txt
+          tar -czf formatted-go.tar.gz guvenli-temizlik-ui/*.go
+          cat /tmp/formatted.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formatted-go
+          path: formatted-go.tar.gz
+          if-no-files-found: error
