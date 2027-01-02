@@ -76,7 +76,7 @@ func lockVerdictForStep(disabled bool, hasRecord bool, ageDays int64, reason int
 // newInfoProvenForStep, hükmün yeni-bilgi koşulunun güçlü kanıtıdır:
 // karar sonrası en yeni taramada ölçülen potansiyel > 0 VE karar
 // öncesi en yeni taramada adım ölçüldü ve potansiyel ölçülmüş 0
-(kısmi ölçüm 0 kanıtlamaz — eksik sayar). Tetikleyiciden (M5) farkı:
+// (kısmi ölçüm 0 kanıtlamaz — eksik sayar). Tetikleyiciden (M5) farkı:
 // öncesi tarama ölçülmemişse tetikleyici kurulur ama hüküm koşulu
 // kurulamaz — yokluk kanıt değildir (14.4).
 func newInfoProvenForStep(history []kesifCacheEntry, stepID string, decisionUnix int64) bool {
