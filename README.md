@@ -688,7 +688,11 @@ Uygula; bu aşamada hiçbir şey silinmez. Uygula'da her yol yeniden
 doğrulanır; yeniden indirilebilir öğeler kalıcı silinir, kullanıcı
 dosyaları (dup/big) yalnızca çöp kutusu açıkken karantinaya alınır ve
 geri yüklenebilir). **Anladım** ile kapatılınca localStorage'a
-yazılabildiği sürece işareti sayesinde bir daha gösterilmez.
+yazılabildiği sürece işareti sayesinde bir daha gösterilmez; üstbardaki
+**Başlarken kartını göster** düğmesi kartı her zaman yeniden açar.
+Arayüz ayrıca son açık sekmeyi ve işaretli temizlik adımlarını hatırlar
+(`gt-ui-tab` / `gt-ui-steps`); bozuk ya da bilinmeyen kayıtlar sessizce
+varsayılana (Temizlik sekmesi, etkin adımların tamamı) döner.
 
 Temizlik sekmesinde iki kalıcı kayıt kartı durur: **deneme geçmişi**
 (`denemeler.tsv` kayıtlarından son 10 hüküm; beklenen/gerçekleşen yan yana,

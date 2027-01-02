@@ -77,3 +77,50 @@ test("ilk açılış kartı: görünür, kapatılır, ikinci açılışta çıkm
   assert.equal(card2.hidden, true, "işaretliyken kart gösterilmemeli");
   assert.equal(card2.innerHTML, "", "işaretliyken kart içeriği çizilmemeli");
 });
+
+test("Başlarken kartı yeniden gösterilebilir (üstbar düğmesi işareti kaldırır)", {skip: skipDom}, async () => {
+  const dom = new JSDOM(
+    `<!doctype html><html lang="tr"><head><title>t</title></head><body><div id="app"></div></body></html>`,
+    {url: "http://localhost/", pretendToBeVisual: true},
+  );
+  const {window} = dom;
+  const shapes = {
+    GetScriptVersion: "0.0.0-test",
+    SystemProfile: {os: "linux", kernel: "6.x", cpu: "test-cpu", ramBytes: 1, disks: []},
+    DoctorHealth: [],
+    PendingPlan: null,
+    LastTrial: null,
+    GetAvailableSteps: [{
+      id: "apt", label: "apt", semantics: "yeniden-indirilebilir",
+      lastStatus: "", lastWhen: "", lastDetail: "",
+      disabled: false, decisionAgeDays: -1, decisionReason: 0,
+      potentialBytes: -1, potentialPartial: false, conditionChanged: false,
+    }],
+    TrialHistory: [],
+    DecisionArea: {total: 1, selectable: 1, closedAcceptance: 0, unavailableMaterial: 0, unknown: 1, steps: [], events: []},
+  };
+  stubWails(window, shapes);
+  // Kart daha önce kapatılmış: işaret '1'. Sekme de baska yerde kayitli:
+  // dugme tiklamasi Temizlik sekmesini gercekten acmali (varsayilanla
+  // gecerdigne dair sahte guven olmasin).
+  window.localStorage.setItem("gt-first-run-seen", "1");
+  window.localStorage.setItem("gt-ui-tab", "tarama");
+
+  const doc = await bootMain(window, "?boot=3");
+  const card = doc.getElementById("first-run-card");
+  assert.equal(card.hidden, true, "işaretliyken kart gizli başlamalı");
+
+  const showBtn = doc.getElementById("btn-first-run-show");
+  const expectedLabel = {tr: "Başlarken kartını göster", en: "Show getting-started card", de: "Einführungskarte anzeigen"}[doc.documentElement.lang];
+  assert.equal(showBtn?.textContent.trim(), expectedLabel, "düğme metni etkin dilde olmalı");
+  showBtn.click();
+  assert.equal(window.localStorage.getItem("gt-first-run-seen"), null, "işaret kaldırılmalı");
+  assert.equal(card.hidden, false, "kart yeniden görünmeli");
+  assert.equal(doc.getElementById("panel-temizlik").hidden, false, "temizlik sekmesi açılmalı");
+  assert.ok(doc.getElementById("first-run-dismiss"), "kapatma düğmesi çizilmeli");
+
+  // Yeniden kapatma işareti geri yazar.
+  doc.getElementById("first-run-dismiss").click();
+  assert.equal(card.hidden, true);
+  assert.equal(window.localStorage.getItem("gt-first-run-seen"), "1");
+});

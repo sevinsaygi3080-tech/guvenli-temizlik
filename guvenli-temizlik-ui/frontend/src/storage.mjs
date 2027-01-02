@@ -14,3 +14,7 @@ export function storageGet(key, storage = browserStorage()) {
 export function storageSet(key, value, storage = browserStorage()) {
   try { storage?.setItem(key, value); } catch { /* ignore */ }
 }
+
+export function storageRemove(key, storage = browserStorage()) {
+  try { storage?.removeItem(key); } catch { /* ignore */ }
+}
