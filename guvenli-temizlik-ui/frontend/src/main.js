@@ -18,6 +18,7 @@ import {UI_STEPS_KEY, UI_TAB_KEY, parseStoredSteps, parseStoredTab, serializeSte
 import {createPlanView} from './plan-view.mjs';
 import {createInventoryView, rememberedFromInfo} from './inventory-view.mjs';
 import {buildErrorReport} from './error-report.mjs';
+import {buildCleanupReport} from './cleanup-report.mjs';
 import {diskWarnings} from './insights.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
@@ -390,6 +391,8 @@ let availableSteps = [];
 let decisionAreaByID = {};
 let availableCategories = [];
 let currentPlan = null;
+// Tamamlanan son uygulamanin rapor verisi (madde 8); yeni plan gelince temizlenir.
+let lastCleanupReportData = null;
 let excludedPaths = new Set();
 let folderExclusionList = [];
 let busy = false;
@@ -803,6 +806,76 @@ function syncReceiptCard(output) {
   `);
 }
 
+function downloadTextFile(filename, text) {
+  const blob = new Blob([text], {type: 'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// Temizlik raporu karti (madde 8): tamamlanan uygulamanin plan + makbuz
+// kaydini indirilebilir/kopyalanabilir metne donusturur.
+function renderCleanupReportCard(data) {
+  lastCleanupReportData = data;
+  const card = showCard('cleanupReportCard', `
+    <div class="result-head"><h3>${t('cleanupReport.title')}</h3></div>
+    <p>${escapeHTML(t('cleanupReport.cardText'))}</p>
+    <div class="group">
+      <button type="button" class="btn small" id="cleanup-report-download">${escapeHTML(t('cleanupReport.download'))}</button>
+      <button type="button" class="btn small secondary" id="cleanup-report-copy">${escapeHTML(t('cleanupReport.copy'))}</button>
+    </div>`);
+  card.querySelector('#cleanup-report-download')?.addEventListener('click', downloadCleanupReport);
+  card.querySelector('#cleanup-report-copy')?.addEventListener('click', copyCleanupReport);
+}
+
+async function currentCleanupReportText() {
+  const version = await GetScriptVersion().catch(() => null);
+  return buildCleanupReport({
+    plan: lastCleanupReportData?.plan,
+    output: lastCleanupReportData?.output,
+    excludedPaths: lastCleanupReportData?.excludedPaths,
+    version,
+    generatedAt: lastCleanupReportData?.at,
+    t,
+    formatBytes,
+  });
+}
+
+function cleanupReportFilename() {
+  const d = new Date(lastCleanupReportData?.at || Date.now());
+  const p = (n) => String(n).padStart(2, '0');
+  return `guvenli-temizlik-raporu-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.txt`;
+}
+
+async function downloadCleanupReport() {
+  try {
+    downloadTextFile(cleanupReportFilename(), await currentCleanupReportText());
+    showStatus(t('cleanupReport.saved'), 'success');
+  } catch {
+    showStatus(t('cleanupReport.failed'), 'error');
+  }
+}
+
+async function copyCleanupReport() {
+  try {
+    const text = await currentCleanupReportText();
+    try {
+      await navigator.clipboard.writeText(text);
+      showStatus(t('cleanupReport.copied'), 'success');
+    } catch {
+      downloadTextFile(cleanupReportFilename(), text);
+      showStatus(t('cleanupReport.saved'), 'success');
+    }
+  } catch {
+    showStatus(t('cleanupReport.failed'), 'error');
+  }
+}
+
 function showCard(id, html) {
   removeCard(id);
   const card = document.createElement('div');
@@ -1121,7 +1194,11 @@ const planView = createPlanView({
   showCard,
   syncApply,
   announcer,
-  onPlanRendered: (plan) => { currentPlan = plan; },
+  onPlanRendered: (plan) => {
+    currentPlan = plan;
+    lastCleanupReportData = null;
+    removeCard('cleanupReportCard');
+  },
   stepLabel,
 });
 const renderPlan = planView.renderPlan;
@@ -1253,12 +1330,14 @@ btnConfirmApply.onclick = async () => {
       await ExcludePlanPaths(Array.from(excludedPaths));
     }
     const output = await ApplyPlan();
+    const reportData = {plan: currentPlan, output, excludedPaths: Array.from(excludedPaths), at: new Date()};
     setOutput(output, 'uygulama');
     currentPlan = null;
     excludedPaths = new Set();
     removeCard('planCard');
     syncApply();
     showStatus(t('status.applyDone'), "success");
+    renderCleanupReportCard(reportData);
     loadTrashStatus();
   } catch (err) {
     setOutput(String(err), 'uygulama');
@@ -2059,15 +2138,7 @@ async function copyErrorReport() {
       await navigator.clipboard.writeText(text);
       showStatus(t('report.copied'), 'success');
     } catch {
-      const blob = new Blob([text], {type: 'text/plain;charset=utf-8'});
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'guvenli-temizlik-teknik-rapor.txt';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      downloadTextFile('guvenli-temizlik-teknik-rapor.txt', text);
       showStatus(t('report.saved'), 'success');
     }
   } catch {
