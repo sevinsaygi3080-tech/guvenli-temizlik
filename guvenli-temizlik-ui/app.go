@@ -491,7 +491,8 @@ func (a *App) GetAvailableSteps() []StepInfo {
 	// Karşı örnek tetikleyicisi (15): en son tarama potansiyeli + karar
 	// öncesi/sonrası karşılaştırması. Tarama geçmişi yoksa alanlar
 	// -1/false kalır (ipucu kurulamaz, M1 davranışı korunur).
-	if history := loadKesifHistory(); len(history) > 0 {
+	history := loadKesifHistory()
+	if len(history) > 0 {
 		for i := range infos {
 			latest := latestScanStepPotential(history, infos[i].ID)
 			infos[i].PotentialBytes = latest.bytes
@@ -502,14 +503,55 @@ func (a *App) GetAvailableSteps() []StepInfo {
 		}
 	}
 	// Kilitlenme hükmü (14.4): yalnız kapalı adımda; türetim saf
-	// fonksiyonda (app_kilitlenme.go), alanlar önceki bloklardan sonra
-	// hazırdır (Disabled, DecisionAgeDays/Reason, ConditionChanged).
+	// fonksiyonda (app_kilitlenme.go). Yeni bilgi koşulu tetikleyicinin
+	// güçlü hâlidir (karar öncesi ölçülmüş yokluk — newInfoProvenForStep);
+	// hasRecord karar haritasının varlığıdır, yaşın işareti değil.
+	type lockInput struct {
+		when  time.Time
+		reason int
+		ok     bool
+	}
+	applyLockInput := func(i int, in lockInput) {
+		changed := false
+		if in.ok {
+			changed = newInfoProvenForStep(history, infos[i].ID, in.when.Unix())
+		}
+		v, m := lockVerdictForStep(true, in.ok, infos[i].DecisionAgeDays, in.reason, changed)
+		infos[i].LockVerdict = v
+		infos[i].LockMissing = m
+	}
 	for i := range infos {
 		if infos[i].Disabled {
-			v, m := lockVerdictForStep(true, infos[i].DecisionAgeDays, infos[i].DecisionReason, infos[i].ConditionChanged)
-			infos[i].LockVerdict = v
-			infos[i].LockMissing = m
+			when, ok := decisionTimes[infos[i].ID]
+			applyLockInput(i, lockInput{when: when, reason: infos[i].DecisionReason, ok: ok})
 		}
+	}
+	// Yarış koruması: karar dosyası okumalar sırasında değiştiyse
+	// (adım aç/kapa araya girdiyse) hüküm eski kayda dayanmasın —
+	// değişen adımların alanları taze kayıttan yeniden kurulur.
+	if dir, err := scriptStateDir(); err == nil {
+		times2, reasons2 := readDecisions(filepath.Join(dir, "kararlar.tsv"))
+		now2 := time.Now()
+		for i := range infos {
+			when, ok := decisionTimes[infos[i].ID]
+			when2, ok2 := times2[infos[i].ID]
+			if ok == ok2 && (!ok || (when.Equal(when2) && infos[i].DecisionReason == reasons2[infos[i].ID])) {
+				continue
+			}
+			if ok2 {
+				infos[i].DecisionAgeDays = int64(now2.Sub(when2).Hours() / 24)
+				infos[i].DecisionReason = reasons2[infos[i].ID]
+				infos[i].ConditionChanged, _ = conditionChangedForStep(history, infos[i].ID, when2.Unix())
+			} else {
+				infos[i].DecisionAgeDays = -1
+				infos[i].DecisionReason = 0
+				infos[i].ConditionChanged = false
+			}
+			if infos[i].Disabled {
+				applyLockInput(i, lockInput{when: when2, reason: infos[i].DecisionReason, ok: ok2})
+			}
+		}
+		decisionTimes = times2
 	}
 	return infos
 }

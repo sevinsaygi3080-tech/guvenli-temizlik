@@ -47,11 +47,16 @@ const (
 // lockVerdictForStep, kapalı adımın kilitlenme hükmünü üç koşulun
 // birlikte gösterilip gösterilemediğine göre türetir. Kapalı olmayan
 // adımda hüküm yüzeyi yoktur: ("", nil).
-func lockVerdictForStep(disabled bool, ageDays int64, reason int, conditionChanged bool) (string, []string) {
+//
+// hasRecord yaşından bağımsızdır: gelecek zaman damgalı kayıt
+// (saat kayması) negatif yaş üretir ama kayıt vardır — koşul
+// varlığı yaşla karıştırılmaz. Son "hayır" kaydı güncel kapanışın
+// kayıtlı kökeni sayılır; ATLA config'den elle çıkarılıp yeniden
+// eklendiyse köken kayıttan doğrulanamaz (M1 sınır notu).
+func lockVerdictForStep(disabled bool, hasRecord bool, ageDays int64, reason int, newInfo bool) (string, []string) {
 	if !disabled {
 		return "", nil
 	}
-	hasRecord := ageDays >= 0
 	missing := []string{}
 	if !(hasRecord && reason == lockReasonTemporary && ageDays >= lockContinuityDays) {
 		missing = append(missing, lockCondReason)
@@ -59,11 +64,34 @@ func lockVerdictForStep(disabled bool, ageDays int64, reason int, conditionChang
 	if !hasRecord {
 		missing = append(missing, lockCondFunction)
 	}
-	if !(hasRecord && conditionChanged && ageDays >= lockContinuityDays) {
+	if !(hasRecord && newInfo && ageDays >= lockContinuityDays) {
 		missing = append(missing, lockCondNewInfo)
 	}
 	if len(missing) == 0 {
 		return lockVerdictLock, nil
 	}
 	return lockVerdictUnknown, missing
+}
+
+// newInfoProvenForStep, hükmün yeni-bilgi koşulunun güçlü kanıtıdır:
+// karar sonrası en yeni taramada ölçülen potansiyel > 0 VE karar
+// öncesi en yeni taramada adım ölçüldü ve potansiyel ölçülmüş 0
+(kısmi ölçüm 0 kanıtlamaz — eksik sayar). Tetikleyiciden (M5) farkı:
+// öncesi tarama ölçülmemişse tetikleyici kurulur ama hüküm koşulu
+// kurulamaz — yokluk kanıt değildir (14.4).
+func newInfoProvenForStep(history []kesifCacheEntry, stepID string, decisionUnix int64) bool {
+	var before, after stepPotential
+	before.bytes, after.bytes = -1, -1
+	beforeAt, afterAt := int64(-1), int64(-1)
+	for _, e := range history {
+		p := scanStepPotential(e.Spots, stepID)
+		if e.AtUnix > decisionUnix {
+			if e.AtUnix >= afterAt {
+				afterAt, after = e.AtUnix, p
+			}
+		} else if e.AtUnix >= beforeAt {
+			beforeAt, before = e.AtUnix, p
+		}
+	}
+	return beforeAt >= 0 && before.measured && !before.partial && before.bytes == 0 && after.measured && after.bytes > 0
 }

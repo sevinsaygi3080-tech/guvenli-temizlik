@@ -62,10 +62,16 @@ eklenmişse, veya durum budaması kaydı silmişse).
   - Kapatan işlev: adım ATLA'da ve son "hayır" kararının kaydı
     duruyor (kapanışın kökeni kayıtta; elle eklenmişse işlev var
     ama kayıt yok — koşul gösterilemez).
-  - Yeni bilgi karşısında süreklilik: M5 tetikleyicisi (karar
-    sonrası yeni potansiyel, karar yenilenmemiş) + karar ≥30 gün
-    eski + adım hâlâ kapalı. Taze kararda tetikleyici ipucudur,
-    hüküm değildir.
+  - Yeni bilgi karşısında süreklilik: M5 tetikleyicisinin güçlü
+    hâli — karar sonrası en yeni taramada ölçülen potansiyel > 0
+    VE karar öncesi en yeni taramada adım ölçüldü ve potansiyel
+    ölçülmüş 0 (kısmi ölçüm yokluğu kanıtlamaz) + karar ≥30 gün
+    eski + adım hâlâ kapalı. Öncesi tarama ölçülmemişse tetikleyici
+    kurulur ama hüküm koşulu kurulamaz: yokluk kanıt değildir.
+    Taze kararda tetikleyici ipucudur, hüküm değildir.
+  - Son "hayır" kaydı güncel kapanışın kayıtlı kökeni sayılır;
+    ATLA config'den elle çıkarılıp yeniden eklendiyse köken
+    kayıttan doğrulanamaz (hüküm bu varsayımda kurulur).
   Arayüz satırı yalnız kapalı adımda basılır (`steps.lock*`); açık
   adımda hüküm yüzeyi yoktur.
 
