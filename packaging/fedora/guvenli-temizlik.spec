@@ -88,8 +88,6 @@ install -m 0644 completions/guvenli-temizlik.bash \
     %{buildroot}%{_datadir}/bash-completion/completions/%{name}
 install -m 0644 completions/_guvenli-temizlik \
     %{buildroot}%{_datadir}/zsh/vendor-completions/
-install -m 0644 README.en.md %{buildroot}%{_docdir}/%{name}/
-
 ln -s ../lib/%{name}/guvenli-temizlik.sh %{buildroot}%{_bindir}/%{name}
 ln -s ../lib/%{name}/guvenli-temizlik-ui %{buildroot}%{_bindir}/%{name}-ui
 
