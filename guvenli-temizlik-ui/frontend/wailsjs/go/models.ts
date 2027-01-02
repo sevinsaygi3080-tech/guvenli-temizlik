@@ -52,8 +52,8 @@ export namespace main {
 	}
 	export class TrialRecord {
 	    when: string;
-	    expectedBytes: number;
-	    actualBytes: number;
+	    expectedBytes: string;
+	    actualBytes: string;
 	    verdict: string;
 
 	    static createFrom(source: any = {}) {
