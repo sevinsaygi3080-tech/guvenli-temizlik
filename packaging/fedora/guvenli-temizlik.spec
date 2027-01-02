@@ -1,7 +1,7 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.90" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.91" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
@@ -136,6 +136,12 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc release-signing.pub
 
 %changelog
+* Sat Jan 2 2027 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.91-1
+- Deneme kaydi (21.3): --apply beklenen ve gerceklesen kazanci denemeler.tsv'de yan yana tutar; makbuzda gosterilir
+- Karsi ornek tetikleyicisi: kalici kapali adimda kosullar degisti ise yeniden-inceleme ipucu (son taramada olculen potansiyel)
+- GUI'den adim acma/kapama karari da kararlar.tsv'ye yazilir
+- Adim gunlugu ayrintilari G1-G6 gerekce kodlariyla denetlenebilir hucrelere tasindi (betik + yerellesik GUI etiketleri)
+- Zamanlayici kesif taramasi noktalari GUI'de ait olduklari adima atfedilir
 * Fri Jan 1 2027 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.90-1
 - Yeni: geri alınan/silinen klasörler izlenir; geri alınan klasör silme önerilerinden hariç tutulabilir
 - Yeni: kesinti sonrası önceki durum kartından tek tıkla geri yükleme
