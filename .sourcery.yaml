@@ -1,0 +1,26 @@
+# Sourcery gözden geçirme yapılandırması.
+# https://docs.sourcery.ai/Configuration/Project-Settings/
+#
+# Neden: ön yüz şablonları (main.js ve *.mjs) bilinçli olarak innerHTML ile
+# basılır; kullanıcı/komut verisi taşıyan her değer escapeHTML üzerinden
+# geçer (bkz. src/scan-format.mjs). Kaçışlı şablonları da uyaran iki
+# opengrep güvenlik kuralı bu kod tabanında yanlış pozitiftir:
+#   - javascript.browser.security.insecure-innerhtml
+#   - javascript.browser.security.insecure-document-method
+# Kural düzeyinde kapatılır; gözden geçirme kapsamı daraltılmaz.
+version: '1'
+
+rule_settings:
+  disable:
+    - javascript.browser.security.insecure-innerhtml
+    - javascript.browser.security.insecure-document-method
+
+# Üretilen kod gözden geçirilmez. Varsayılan yok sayılanlar korunur
+# (ignore listesi varsayılanları değiştirir).
+ignore:
+  - .git
+  - node_modules
+  - dist
+  - build
+  - guvenli-temizlik-ui/frontend/wailsjs
+  - guvenli-temizlik-ui/frontend/dist

@@ -498,7 +498,7 @@ function loadTrialHistory() {
   const isCurrent = () => seq === trialLoadSeq;
   return TrialHistory()
     .then((records) => {
-      if (isCurrent()) trialCard.innerHTML = trialHistoryHTML(records, t, escapeHTML, formatBytes);
+      if (isCurrent()) trialCard.innerHTML = trialHistoryHTML(records, t, escapeHTML, formatBytes); // deneme geçmişi kartı (kalıcı yüzey)
     })
     .catch((err) => {
       if (!isCurrent()) return;
