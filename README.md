@@ -693,6 +693,9 @@ yazılabildiği sürece işareti sayesinde bir daha gösterilmez; üstbardaki
 Arayüz ayrıca son açık sekmeyi ve işaretli temizlik adımlarını hatırlar
 (`gt-ui-tab` / `gt-ui-steps`); bozuk ya da bilinmeyen kayıtlar sessizce
 varsayılana (Temizlik sekmesi, etkin adımların tamamı) döner.
+Uygulama bitince beliren **temizlik raporu** kartından bu koşunun düz
+metin raporu (plan beklentisi, adım dökümü, hariç tutulan yollar, makbuz
+satırları) indirilebilir ya da panoya kopyalanabilir.
 
 Temizlik sekmesinde iki kalıcı kayıt kartı durur: **deneme geçmişi**
 (`denemeler.tsv` kayıtlarından son 10 hüküm; beklenen/gerçekleşen yan yana,
