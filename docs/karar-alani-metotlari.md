@@ -114,6 +114,12 @@ kayda düşer.
   tuttu/tutmadı") ve arayüz makbuz kartında görünür.
 - Go `LastTrial()` (app_deneme.go) son kaydı yapılandırır; baytlar
   -1 = ölçülemedi olarak sunulur.
+- Kalıcı arayüz yüzeyi: `TrialHistory()` en güncel 10 kaydı yenisi
+  üstte verir (sınır sunum kararıdır; dosya budanana dek tamdır) ve
+  Temizlik sekmesindeki kart açılışta yüklenir, her başarılı plan
+  uygulamasından sonra yenilenir. Kart hükmü kayda yazıldığı gibi
+  gösterir; toplam/oran çıkarılmaz ("kaç tuttu" sayımı doğrulama
+  hükmü değildir — sınır tablosundaki deneme satırı sürer).
 
 ### M5. Karşı örnek tetikleyicisi: değişen koşul bilgisi (15)
 

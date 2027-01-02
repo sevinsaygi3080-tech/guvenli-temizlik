@@ -90,6 +90,10 @@ export function LastTrial() {
   return window['go']['main']['App']['LastTrial']();
 }
 
+export function TrialHistory() {
+  return window['go']['main']['App']['TrialHistory']();
+}
+
 export function LastInventory() {
   return window['go']['main']['App']['LastInventory']();
 }

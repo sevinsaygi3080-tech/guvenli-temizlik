@@ -2,7 +2,7 @@ import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
-  ExcludePlanPaths, FolderExclusions, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, MarkFolderExcluded, OpenFolder, PendingPlan, RemoveApps, RemovePackages, RestoreStateSnapshot, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SetStepSkipped, SystemProfile, TrashStatus, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
+  ExcludePlanPaths, FolderExclusions, GetAvailableSteps, GetCategories, GetScriptVersion, InstallScheduledTask, KesifAyarlari, KesifAyarlariKaydet, LastInventory, LastKesif, MarkFolderExcluded, OpenFolder, PendingPlan, RemoveApps, RemovePackages, RestoreStateSnapshot, ScanBloat, ScanBloatNoHistory, ScanInventory, ScanPackages, ScheduledTasks, SetScheduledTaskEnabled, SetStepSkipped, SystemProfile, TrashStatus, TrialHistory, UninstallScheduledTask, BrowseInventoryDirectory, InventoryShortcuts} from '../wailsjs/go/main/App';
 import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime';
 import {barPercent, escapeHTML, formatBytes, growingSpots, growthForecastText, signedDelta, sparklinePoints, spotSizeText, trendDelta} from './scan-format.mjs';
 import {mountConfirmModal} from './modal.mjs';
@@ -19,6 +19,7 @@ import {buildErrorReport} from './error-report.mjs';
 import {diskWarnings} from './insights.mjs';
 import {renderScheduledTasks} from './scheduled-jobs.mjs';
 import {receiptLines} from './receipt.mjs';
+import {trialHistoryHTML} from './trial-history.mjs';
 import {createAnnouncer} from './announce.mjs';
 import {createBootFailureReporter} from './boot-failures.mjs';
 import {TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, isTabName, isSubtab, nextTabName, nextSubtab, tabForCard, tabLabel, subTabsHtml, initSubtabClicks} from './tabs.mjs';
@@ -87,6 +88,14 @@ document.querySelector('#app').innerHTML = `
         <div id="results">
           <div class="result-empty" id="results-empty">${t('results.empty')}</div>
         </div>
+      </section>
+
+      <section class="section-compact" id="trial-section">
+        <div class="step-title">
+          <h2>${t('trial.title')}</h2>
+          <span class="note">${t('trial.note')}</span>
+        </div>
+        <div id="trial-card"><div class="result-empty">${t('trial.loading')}</div></div>
       </section>
     </div>
 
@@ -316,6 +325,7 @@ const applyNoteEl = document.getElementById("apply-note");
 const modalEl = document.getElementById("modal");
 const modalListEl = document.getElementById("modal-list");
 const stepsGrid = document.getElementById("steps-grid");
+const trialCard = document.getElementById("trial-card");
 const catsGrid = document.getElementById("cats-grid");
 const btnPlan = document.getElementById("btn-plan");
 const btnApply = document.getElementById("btn-apply");
@@ -453,6 +463,24 @@ function loadLastScan() {
   return LastKesif().then(renderScan).catch(() => { /* son tarama yoksa yer tutucu kalır */ });
 }
 
+// Deneme geçmişi kalıcı kartı: açılışta son kayıtlar, plan uygulamasından
+// sonra yenilenir. Hata yer tutucuya işlenir ve açılış özetine not edilir.
+let trialLoadSeq = 0;
+function loadTrialHistory() {
+  const seq = ++trialLoadSeq;
+  // Eski istek geç biterse kartı geri sarmasın: yalnız en güncel istek yazar.
+  const isCurrent = () => seq === trialLoadSeq;
+  return TrialHistory()
+    .then((records) => {
+      if (isCurrent()) trialCard.innerHTML = trialHistoryHTML(records, t, escapeHTML, formatBytes);
+    })
+    .catch((err) => {
+      if (!isCurrent()) return;
+      noteBootFailure('trial.title', err);
+      trialCard.innerHTML = `<div class="result-empty">${escapeHTML(t('trial.loadError'))}</div>`;
+    });
+}
+
 function loadLastInventory() {
   return LastInventory().then(renderRemembered).catch(() => { /* yer tutucu metin kalır */ });
 }
@@ -494,6 +522,7 @@ async function boot() {
     ['inv.title', loadLastInventory],
     ['inv.title', loadFolderExclusions],
     ['scanPanel.title', loadLastScan],
+    ['trial.title', loadTrialHistory],
   ];
   const results = await Promise.allSettled(steps.map(([, step]) => {
     try {
@@ -1086,6 +1115,9 @@ btnConfirmApply.onclick = async () => {
       t('status.applyBusy')
     );
   } finally {
+    // Deneme kaydı kısmi başarısız koşuda da yazılmış olabilir (betik
+    // satırı yazıp çıkış 1 döner); kart her sonuçta yenilenir.
+    loadTrialHistory();
     setBusy(false);
   }
 };
