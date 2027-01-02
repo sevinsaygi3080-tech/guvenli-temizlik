@@ -50,9 +50,14 @@ package() {
         "$pkgdir/usr/share/icons/hicolor/1024x1024/apps/guvenli-temizlik.png"
     install -Dm0644 man/guvenli-temizlik.1 \
         "$pkgdir/usr/share/man/man1/guvenli-temizlik.1"
+    install -Dm0644 completions/guvenli-temizlik.bash \
+        "$pkgdir/usr/share/bash-completion/completions/$pkgname"
+    install -Dm0644 completions/_guvenli-temizlik \
+        "$pkgdir/usr/share/zsh/vendor-completions/_$pkgname"
 
     local docdir="$pkgdir/usr/share/doc/$pkgname"
     install -Dm0644 README.md "$docdir/README.md"
+    install -Dm0644 README.en.md "$docdir/README.en.md"
     install -Dm0644 LICENSE "$docdir/LICENSE"
     install -Dm0644 SECURITY.md "$docdir/SECURITY.md"
     install -Dm0644 THREAT_MODEL.md "$docdir/THREAT_MODEL.md"
