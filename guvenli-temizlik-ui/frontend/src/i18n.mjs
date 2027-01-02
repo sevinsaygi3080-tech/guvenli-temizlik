@@ -761,6 +761,7 @@ export const MESSAGES = {
     'firstRun.step2': 'Planı gözden geçirin: her yolun neden listede olduğunu ve ne kadar alan kazanılacağını görün.',
     'firstRun.step3': 'Uygula\'ya basıp onaylayın. Her yol silinmeden önce yeniden doğrulanır; yeniden indirilebilir öğeler kalıcı silinir (içerik tekrar indirilir), kullanıcı dosyaları (dup/big) varsayılan olarak kalıcı silinir — çöp kutusu açıkken karantinaya alınır ve geri yüklenebilir.',
     'firstRun.dismiss': 'Anladım',
+    'firstRun.showAgain': 'Başlarken kartını göster',
 
     'drawer.title': 'Çıktı günlüğü',
     'drawer.empty': 'Çıktı burada görünecek...',
@@ -1351,6 +1352,7 @@ export const MESSAGES = {
     'firstRun.step2': 'Review the plan: see why each path is listed and how much space will be freed.',
     'firstRun.step3': 'Press Apply and confirm. Every path is re-verified before deletion; re-downloadable items are permanently deleted (the content is downloaded again), and user files (dup/big) are permanently deleted by default — with the trash box enabled they are quarantined and restorable.',
     'firstRun.dismiss': 'Got it',
+    'firstRun.showAgain': 'Show getting-started card',
 
     'drawer.title': 'Output log',
     'drawer.empty': 'Output will appear here...',
@@ -1911,6 +1913,7 @@ export const MESSAGES = {
     'firstRun.step2': 'Prüfen Sie den Plan: sehen Sie, warum jeder Pfad aufgeführt ist und wie viel Platz gewonnen wird.',
     'firstRun.step3': 'Klicken Sie auf Anwenden und bestätigen Sie. Jeder Pfad wird vor dem Löschen erneut geprüft; erneut herunterladbare Elemente werden endgültig gelöscht (der Inhalt wird erneut heruntergeladen), und Benutzerdateien (dup/big) werden standardmäßig endgültig gelöscht – bei aktivierter Papierkorbbox werden sie quarantäniert und können wiederhergestellt werden.',
     'firstRun.dismiss': 'Verstanden',
+    'firstRun.showAgain': 'Einführungskarte anzeigen',
 
     'drawer.title': 'Ausgabeprotokoll',
     'drawer.empty': 'Die Ausgabe erscheint hier...',

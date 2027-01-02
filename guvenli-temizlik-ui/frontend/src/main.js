@@ -13,7 +13,8 @@ import {decisionReasonHTML, lastRunChipHTML, skipRecheckHintHTML, lockVerdictHTM
 import {UPDATE_CACHE_KEY, UPDATE_DISMISSED_KEY, LATEST_RELEASE_URL, shouldCheckNow, updateCardVisible} from './update-check.mjs';
 import {createLogDrawer} from './log-drawer.mjs';
 import {FIRST_RUN_KEY, shouldShowFirstRun} from './first-run.mjs';
-import {storageGet, storageSet} from './storage.mjs';
+import {storageGet, storageRemove, storageSet} from './storage.mjs';
+import {UI_STEPS_KEY, UI_TAB_KEY, parseStoredSteps, parseStoredTab, serializeSteps} from './ui-state.mjs';
 import {createPlanView} from './plan-view.mjs';
 import {createInventoryView, rememberedFromInfo} from './inventory-view.mjs';
 import {buildErrorReport} from './error-report.mjs';
@@ -49,6 +50,7 @@ document.querySelector('#app').innerHTML = `
         <div id="fs-text">${t('app.homeWaiting')}</div>
         <div class="fs-bar"><i id="fs-fill"></i></div>
       </div>
+      <button id="btn-first-run-show" class="btn small" type="button">${t('firstRun.showAgain')}</button>
       <label class="sr-only" for="locale-select">${t('app.language')}</label>
       <select id="locale-select" class="locale-select" aria-label="${t('app.language')}"><option value="tr">Türkçe</option><option value="en">English</option><option value="de">Deutsch</option></select>
       <div class="status-pill" id="statusPill" title="${t('app.readyTitle')}"><span class="dot"></span><span id="statusText">${t('app.ready')}</span><button id="btn-retry" class="btn-retry" type="button" hidden>${t('app.retry')}</button></div>
@@ -603,10 +605,16 @@ const SEMANTICS_TITLE_KEYS = {
 };
 
 function renderSteps() {
+  // Kayitli adim secimi (madde 4): anahtar yoksa varsayilan (tum etkinler).
+  const storedSteps = parseStoredSteps(
+    storageGet(UI_STEPS_KEY),
+    availableSteps.map((s) => s.id),
+  );
+  const storedSet = storedSteps ? new Set(storedSteps) : null;
   stepsGrid.innerHTML = availableSteps.map((s) => `
     <label class="step-card${isPlanStepId(s.id) ? ' file-step' : ''}">
       <span class="row">
-        <input type="checkbox" class="step-cb" value="${escapeHTML(s.id)}"${s.disabled ? ' disabled' : ' checked'}>
+        <input type="checkbox" class="step-cb" value="${escapeHTML(s.id)}"${s.disabled ? ' disabled' : (storedSet && !storedSet.has(s.id) ? '' : ' checked')}>
         <span class="step-name">${escapeHTML(s.id)}</span>
         <span class="tag ${isPlanStepId(s.id) ? 'file' : 'sys'}">${isPlanStepId(s.id) ? t('steps.tagPlan') : t('steps.tagSystem')}</span>
         ${SEMANTICS_KEYS[s.semantics] ? `<span class="tag sem"${SEMANTICS_TITLE_KEYS[s.semantics] ? ` title="${escapeHTML(t(SEMANTICS_TITLE_KEYS[s.semantics]))}"` : ''}>${t(SEMANTICS_KEYS[s.semantics])}</span>` : ''}
@@ -658,6 +666,13 @@ function stepLabel(id) {
 function getSelectedSteps() {
   return Array.from(document.querySelectorAll(".step-cb:checked:not(:disabled)"))
     .map((cb) => cb.value);
+}
+
+// Adim secimini kalici depoya yaz (madde 4). Adimlar henuz yuklenmediyse
+// yazma: bos liste kayitli secimi silmesin.
+function persistSelectedSteps() {
+  if (!document.querySelectorAll('.step-cb').length) return;
+  storageSet(UI_STEPS_KEY, serializeSteps(getSelectedSteps()));
 }
 
 function getSelectedCategories() {
@@ -811,6 +826,8 @@ function activateTab(name) {
   });
   const barEl = document.getElementById('actionbar');
   if (barEl) barEl.hidden = name === 'sistem';
+  // Son sekmeyi hatirla (madde 4): programatik gecisler de yazilir.
+  if (isTabName(name)) storageSet(UI_TAB_KEY, name);
 }
 
 // Ana sekme rozetleri: sonuç sayısını başlıkta göster (0 → düz metin).
@@ -878,7 +895,8 @@ document.getElementById('inv-subtabs')?.addEventListener('keydown', (e) => {
   document.querySelector(`.inv-subtab[data-subtab="${next}"]`)?.focus();
 });
 activateInventorySubtab('ozet');
-activateTab('temizlik');
+// Son sekme kaliciligi (madde 4): kayitli gecerli sekme varsayilanin yerine gecer.
+activateTab(parseStoredTab(storageGet(UI_TAB_KEY)) ?? 'temizlik');
 document.querySelector('.tabbar')?.addEventListener('click', (e) => {
   const tab = e.target.closest('.tab');
   if (tab && isTabName(tab.dataset.tab)) activateTab(tab.dataset.tab);
@@ -913,6 +931,7 @@ stepsGrid.addEventListener("change", (event) => {
   if (event.target.classList.contains("step-cb")) {
     syncStepCards();
     syncCats();
+    persistSelectedSteps();
     invalidatePlan();
   }
 });
@@ -939,6 +958,7 @@ stepsGrid.addEventListener("click", async (event) => {
     });
     syncStepCards();
     syncCats();
+    persistSelectedSteps();
     invalidatePlan();
     showStatus(t('steps.enabledNow', {step: stepId}), "success");
     loadDecisionArea();
@@ -982,6 +1002,7 @@ stepsGrid.addEventListener("click", async (event) => {
     });
     syncStepCards();
     syncCats();
+    persistSelectedSteps();
     showStatus(t('steps.disabledNow', {step: stepId}), "success");
     loadDecisionArea();
   } catch (err) {
@@ -999,6 +1020,7 @@ document.getElementById("btn-select-all").onclick = () => {
   document.querySelectorAll(".step-cb:not(:disabled)").forEach((cb) => (cb.checked = true));
   syncStepCards();
   syncCats();
+  persistSelectedSteps();
   invalidatePlan();
 };
 
@@ -1006,6 +1028,7 @@ document.getElementById("btn-select-none").onclick = () => {
   document.querySelectorAll(".step-cb").forEach((cb) => (cb.checked = false));
   syncStepCards();
   syncCats();
+  persistSelectedSteps();
   invalidatePlan();
 };
 
@@ -1036,12 +1059,29 @@ function renderFirstRunCard() {
     storageSet(FIRST_RUN_KEY, '1');
     el.hidden = true;
   });
-  // Baska pencerede kapatilirsa bu pencere de gizler (storage olayi).
-  window.addEventListener('storage', (e) => {
-    if (e.key === FIRST_RUN_KEY && !shouldShowFirstRun(e.newValue)) el.hidden = true;
-  });
 }
 renderFirstRunCard();
+
+// Baska pencerede kapatilirsa bu pencere de gizler (storage olayi);
+// isaret baska pencerede kaldirilirsa bu pencere de yeniden gosterir.
+window.addEventListener('storage', (e) => {
+  if (e.key !== FIRST_RUN_KEY) return;
+  if (shouldShowFirstRun(e.newValue)) {
+    renderFirstRunCard();
+  } else {
+    const el = document.getElementById('first-run-card');
+    if (el) el.hidden = true;
+  }
+});
+
+// Karti yeniden goster (madde 4): goruldu isaretini kaldirip temizlik
+// sekmesinde karti acar; odak kapatma dugmesine tasinir.
+document.getElementById('btn-first-run-show')?.addEventListener('click', () => {
+  storageRemove(FIRST_RUN_KEY);
+  activateTab('temizlik');
+  renderFirstRunCard();
+  document.getElementById('first-run-dismiss')?.focus();
+});
 
 const planView = createPlanView({
   document,
