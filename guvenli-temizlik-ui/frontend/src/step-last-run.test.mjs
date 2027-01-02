@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import {lastRunChipHTML, skipRecheckHintHTML, SKIP_RECHECK_DAYS} from "./step-last-run.mjs";
+import {decisionReasonHTML, lastRunChipHTML, skipRecheckHintHTML, SKIP_RECHECK_DAYS} from "./step-last-run.mjs";
 
 function escapeHTML(s) {
   return String(s ?? "")
@@ -24,7 +24,11 @@ const STR = {
   'steps.detailG4': 'çıkış kodu {code}; kazanç {gain}',
   'steps.detailG5': 'ölçüm arttı; kazanç {gain}',
   'steps.detailG6': 'kazanç {gain}',
-  'steps.gainUnmeasured': 'ölçülemedi', 
+  'steps.gainUnmeasured': 'ölçülemedi',
+  'steps.reasonNeeded': 'Sistem için gerekli',
+  'steps.reasonLater': 'Sonra bakarım',
+  'steps.reasonRisky': 'Riskli buluyorum',
+  'steps.decisionReason': 'Gerekçe: {reason}', 
   'steps.lastRunUnmeasured': 'Son koşum {when}: kazanç ölçülemedi',
 };
 function t(key, params = {}) {
@@ -157,6 +161,15 @@ test("eksik/fazla yüklü kod yorumlanmaz, ham gösterilir", () => {
   const bare = chip({id: "apt", lastStatus: "bitti", lastWhen: "w", lastDetail: "G6"});
   assert.match(bare, /G6/);
   assert.ok(!bare.includes("last-bilinmiyor"));
+});
+
+test("kayıtlı gerekçe kartta görünür; gerekçesizde satır yok", () => {
+  assert.match(decisionReasonHTML({decisionReason: 1}, t, escapeHTML), /Gerekçe: Sistem için gerekli/);
+  assert.match(decisionReasonHTML({decisionReason: 2}, t, escapeHTML), /Sonra bakarım/);
+  assert.match(decisionReasonHTML({decisionReason: 3}, t, escapeHTML), /Riskli buluyorum/);
+  assert.equal(decisionReasonHTML({decisionReason: 0}, t, escapeHTML), "");
+  assert.equal(decisionReasonHTML({}, t, escapeHTML), "");
+  assert.equal(decisionReasonHTML({decisionReason: 9}, t, escapeHTML), "");
 });
 
 test("kazancı ölçülemeyen bitmiş koşum olumlu sayılmaz", () => {

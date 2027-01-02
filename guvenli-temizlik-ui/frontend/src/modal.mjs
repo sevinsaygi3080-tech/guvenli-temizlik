@@ -19,6 +19,7 @@ export function mountConfirmModal(doc) {
       const saved = {
         title: titleEl.textContent, desc: descEl.textContent, warn: warnEl.textContent,
         list: listEl.innerHTML, confirm: confirmBtn.textContent,
+        confirmHidden: confirmBtn.hidden,
         onConfirm: confirmBtn.onclick, onCancel: cancelBtn.onclick,
       };
       const doRestore = () => {
@@ -27,6 +28,7 @@ export function mountConfirmModal(doc) {
         warnEl.textContent = saved.warn;
         listEl.innerHTML = saved.list;
         confirmBtn.textContent = saved.confirm;
+        confirmBtn.hidden = saved.confirmHidden;
         confirmBtn.onclick = saved.onConfirm;
         cancelBtn.onclick = saved.onCancel;
         restore = null;
@@ -46,7 +48,48 @@ export function mountConfirmModal(doc) {
     });
   }
 
-  // Escape kapatma: bekleyen onay varsa false ile çözüp true döner.
+  // Seçim modalı: seçenek düğmeleri seçenek değerini çözer; vazgeçme ve
+  // Escape null çözer. Onay düğmesi seçim sırasında gizlidir.
+  function choose({title, description, options}) {
+    return new Promise((resolve) => {
+      const saved = {
+        title: titleEl.textContent, desc: descEl.textContent, warn: warnEl.textContent,
+        list: listEl.innerHTML, confirm: confirmBtn.textContent,
+        confirmHidden: confirmBtn.hidden,
+        onConfirm: confirmBtn.onclick, onCancel: cancelBtn.onclick,
+      };
+      const doRestore = () => {
+        titleEl.textContent = saved.title;
+        descEl.textContent = saved.desc;
+        warnEl.textContent = saved.warn;
+        listEl.innerHTML = saved.list;
+        confirmBtn.textContent = saved.confirm;
+        confirmBtn.hidden = saved.confirmHidden;
+        confirmBtn.onclick = saved.onConfirm;
+        cancelBtn.onclick = saved.onCancel;
+        restore = null;
+        pendingResolve = null;
+      };
+      restore = doRestore;
+      // Escape yolu false ile çağırır; seçim modalında iptal null demektir.
+      pendingResolve = (v) => resolve(v === false ? null : v);
+      titleEl.textContent = title;
+      descEl.textContent = description;
+      warnEl.textContent = '';
+      listEl.innerHTML = options.map((o) => `<li><button type="button" class="btn small reason-opt" data-value="${o.value}">${escapeHTML(o.label)}</button></li>`).join("");
+      confirmBtn.hidden = true;
+      cancelBtn.onclick = () => { doRestore(); modalEl.hidden = true; resolve(null); };
+      listEl.querySelectorAll('.reason-opt').forEach((b) => {
+        b.onclick = () => { const v = Number(b.dataset.value); doRestore(); modalEl.hidden = true; resolve(v); };
+      });
+      modalEl.hidden = false;
+      const first = listEl.querySelector('.reason-opt');
+      if (first) first.focus();
+    });
+  }
+
+  // Escape kapatma: bekleyen onay varsa false ile (seçimde null'a
+  // çevrilerek) çözüp true döner.
   function handleEscape() {
     if (!pendingResolve) return false;
     const resolve = pendingResolve;
@@ -56,5 +99,5 @@ export function mountConfirmModal(doc) {
     return true;
   }
 
-  return {confirm, handleEscape};
+  return {confirm, choose, handleEscape};
 }
