@@ -36,7 +36,8 @@ test("parseStoredSteps: suzme, tekillesme, bozuk degerde null", () => {
   assert.equal(parseStoredSteps("", known), null);
   assert.equal(parseStoredSteps("bozuk-json", known), null);
   assert.equal(parseStoredSteps('{"apt":true}', known), null);
-  assert.deepEqual(parseStoredSteps('["apt"]', null), [], "bilinen kumesi yoksa her sey suzulur");
+  assert.equal(parseStoredSteps('["apt"]', null), null, "bilinen kumesi yoksa kayit varsayilana duser");
+  assert.equal(parseStoredSteps('["kaldirilmis-adim"]', known), null, "tum adimlar bilinmiyorsa varsayilan");
 });
 
 test("serializeSteps parseStoredSteps ile gidis-donus yapar", () => {

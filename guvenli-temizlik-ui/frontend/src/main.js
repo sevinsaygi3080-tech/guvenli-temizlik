@@ -455,6 +455,9 @@ function loadStepsAndPendingPlan() {
     })
     .then((plan) => {
       if (plan && planHasWork(plan)) {
+        // Geri yuklenen plan Temizlik sekmesinde: kayitli baska sekme
+        // aciksa plan gorunmez kalmasin (madde 4 incelemesi).
+        activateTab('temizlik');
         renderPlan(plan);
         const detail = plan.fileCount > 0 ? plural('common.files', plan.fileCount) : plural('common.dirs', plan.dirCount);
         showStatus(t('status.planRestored', {detail}), "success");
@@ -1065,8 +1068,27 @@ renderFirstRunCard();
 // Baska pencerede kapatilirsa bu pencere de gizler (storage olayi);
 // isaret baska pencerede kaldirilirsa bu pencere de yeniden gosterir.
 window.addEventListener('storage', (e) => {
-  if (e.key !== FIRST_RUN_KEY) return;
-  if (shouldShowFirstRun(e.newValue)) {
+  // localStorage.clear() key=null gonderir: isaretleri yeniden oku.
+  if (e.key === UI_STEPS_KEY) {
+    // Pencereler arasi adim secimi senkronu (madde 4 incelemesi): baska
+    // pencerenin yazdigi secim bu pencereye de uygulanir; boylece sonraki
+    // kalici yazma bayat tam-kume anlik goruntusuyle ezmez. Depoya geri
+    // yazilmaz (yanki yok) ve plan gecersiz kilinmaz.
+    const stored = parseStoredSteps(e.newValue, availableSteps.map((s) => s.id));
+    if (stored) {
+      const set = new Set(stored);
+      document.querySelectorAll('.step-cb').forEach((cb) => {
+        cb.checked = !cb.disabled && set.has(cb.value);
+      });
+      syncStepCards();
+      syncCats();
+    }
+    return;
+  }
+  if (e.key !== null && e.key !== FIRST_RUN_KEY) return;
+  const seen = e.key === null ? storageGet(FIRST_RUN_KEY) : e.newValue;
+  if (shouldShowFirstRun(seen)) {
+    activateTab('temizlik'); // kart Temizlik sekmesinde; gizli panelde kalmasin
     renderFirstRunCard();
   } else {
     const el = document.getElementById('first-run-card');
@@ -2064,16 +2086,19 @@ btnScan.onclick = async () => {
     // ipuçları yeni tarama geçmişiyle hesaplanır. Kullanıcı seçimi
     // korunur; tazeleme başarısızsa tarama sonucu yine de gösterilir.
     try {
+      availableSteps = await GetAvailableSteps();
+      // Secim fotografi await SONRASI alinir: istek sirasinda yapilan
+      // degisiklikler (change dinleyicisi depoya da yazdi) korunur.
       const checkedBefore = new Set(
         Array.from(document.querySelectorAll(".step-cb:checked")).map((cb) => cb.value)
       );
-      availableSteps = await GetAvailableSteps();
       renderSteps();
       document.querySelectorAll(".step-cb").forEach((cb) => {
         cb.checked = checkedBefore.has(cb.value);
       });
       syncStepCards();
       syncCats();
+      persistSelectedSteps();
     } catch (refreshErr) {
       console.error(refreshErr);
     }

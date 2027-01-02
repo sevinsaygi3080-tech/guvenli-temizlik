@@ -100,15 +100,19 @@ test("Başlarken kartı yeniden gösterilebilir (üstbar düğmesi işareti kald
     DecisionArea: {total: 1, selectable: 1, closedAcceptance: 0, unavailableMaterial: 0, unknown: 1, steps: [], events: []},
   };
   stubWails(window, shapes);
-  // Kart daha önce kapatılmış: işaret '1'.
+  // Kart daha önce kapatılmış: işaret '1'. Sekme de baska yerde kayitli:
+  // dugme tiklamasi Temizlik sekmesini gercekten acmali (varsayilanla
+  // gecerdigne dair sahte guven olmasin).
   window.localStorage.setItem("gt-first-run-seen", "1");
+  window.localStorage.setItem("gt-ui-tab", "tarama");
 
   const doc = await bootMain(window, "?boot=3");
   const card = doc.getElementById("first-run-card");
   assert.equal(card.hidden, true, "işaretliyken kart gizli başlamalı");
 
   const showBtn = doc.getElementById("btn-first-run-show");
-  assert.ok(showBtn?.textContent.trim(), "yeniden göster düğmesi adsız");
+  const expectedLabel = {tr: "Başlarken kartını göster", en: "Show getting-started card", de: "Einführungskarte anzeigen"}[doc.documentElement.lang];
+  assert.equal(showBtn?.textContent.trim(), expectedLabel, "düğme metni etkin dilde olmalı");
   showBtn.click();
   assert.equal(window.localStorage.getItem("gt-first-run-seen"), null, "işaret kaldırılmalı");
   assert.equal(card.hidden, false, "kart yeniden görünmeli");

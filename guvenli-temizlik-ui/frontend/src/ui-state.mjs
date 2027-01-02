@@ -34,6 +34,10 @@ export function parseStoredSteps(value, knownIds) {
       result.push(id);
     }
   }
+  // Kayit bos degildi ama bilinen adim kalmadiysa (adim kaldirildi/yeniden
+  // adlandirildi) bos secim degil "kayit yok" say: varsayilan uygulanir.
+  // Bilinerek bosaltilmis secim ([]) yukarida ayirt edilir.
+  if (result.length === 0 && parsed.length > 0) return null;
   return result;
 }
 
