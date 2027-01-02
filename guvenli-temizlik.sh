@@ -5370,7 +5370,8 @@ islem_gunlugu_ozet() {
 # sonuç gibi görünmez). Eski serbest metin de aynen geçer.
 islem_ayrinti_metin() {
     local d=$1 durum=${2:-} etiket="" yuk=""
-    if [[ $d =~ ^I([0-9]+)(:([0-9]+|-))?$ ]]; then
+    # Bayt alani en cok 18 basamak (G cozucusuyle ayni sinir).
+    if [[ $d =~ ^I([0-9]+)(:([0-9]{1,18}|-))?$ ]]; then
         local kod=${BASH_REMATCH[1]} alanlar=0
         [[ -n ${BASH_REMATCH[3]:-} ]] && alanlar=1
         yuk=${BASH_REMATCH[3]:-}
@@ -5506,7 +5507,9 @@ islem_gunlugu_goster() {
 # karşılıklarıyla aynıdır (steps.detailG*).
 adim_ayrinti_metin() {
     local d=$1 durum=${2:-}
-    if [[ $d =~ ^G([1-9])(:([0-9]+|-))?(:([0-9]+|-))?$ ]]; then
+    # Bayt alanlari en cok 18 basamak: daha uzun yuk (bozuk kayit) ham
+    # kalir; human_bytes awk carpma tasmasi (inf) onlenir.
+    if [[ $d =~ ^G([1-9])(:([0-9]{1,18}|-))?(:([0-9]{1,18}|-))?$ ]]; then
         local kod=${BASH_REMATCH[1]} f1=${BASH_REMATCH[3]:-} f2=${BASH_REMATCH[5]:-} n=0 yuk=""
         [[ -n $f1 ]] && n=$((n + 1))
         [[ -n $f2 ]] && n=$((n + 1))

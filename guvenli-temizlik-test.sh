@@ -3344,6 +3344,78 @@ if grep -Fq "koşu=1000000000000000000" "$TEST_HOME/plan-fuzz.out"; then
     exit 1
 fi
 echo "PASS: plan ayrıştırıcı fuzz (bozuk satırlar silme üretmiyor, betik düşmüyor)" >&2
+
+# Günlük görüntüleyici fuzz (2): rastgele bozuk günlük satırları betiği
+# düşürmemeli, gömülü komutları çalıştırmamalı ve devasa bayt yükleri
+# taşmayla biçimlenmemeli (ham kalmalı). Tohum GT_FUZZ_SEED.
+VIEW_FUZZ_HOME=$(mktemp -d)
+VIEW_FUZZ_STATE=$(mktemp -d)
+printf 'nöbetçi\n' > "$VIEW_FUZZ_HOME/keep.txt"
+VIEW_MARKER="$VIEW_FUZZ_HOME/pwned-marker"
+VIEW_ADIM="$VIEW_FUZZ_HOME/adim-fuzz.tsv"
+VIEW_ISLEM="$VIEW_FUZZ_HOME/islem-fuzz.tsv"
+python3 - "$VIEW_ADIM" "$VIEW_ISLEM" "$VIEW_MARKER" "${GT_FUZZ_N:-300}" "${GT_FUZZ_SEED:-1}" <<'PYEOF'
+import random, sys
+adim_path, islem_path, marker = sys.argv[1], sys.argv[2], sys.argv[3]
+n, seed = int(sys.argv[4]), int(sys.argv[5])
+random.seed(seed)
+print("SEED", seed, "N", n, file=sys.stderr)
+def digits():
+    k = random.choice([0, 1, 5, 18, 19, 25, 100, 4000])
+    return "9" * k if k else "-"
+def aline(status, tail):
+    return "\t".join([status, "apt", "2026-01-01 10:00:00", tail])
+adim, islem = [], []
+for _ in range(n):
+    kind = random.random()
+    if kind < 0.3:
+        adim.append(aline("bitti", f"G6:{digits()}"))
+        islem.append("\t".join(["bitti", "apt", "/home/x", f"I9:{digits()}"]))
+    elif kind < 0.5:
+        adim.append(aline(random.choice(["bitti", "atlandi", "hata", "basladi"]),
+                          random.choice([f"G2:{digits()}", f"G4:1:{digits()}", f"G5:{digits()}", "G6:-"])))
+        islem.append("\t".join([random.choice(["bitti", "hata", "atlandi"]), "pip", "/home/y",
+                                 random.choice([f"I10:{digits()}", "I12:x", "I15"])]))
+    elif kind < 0.7:  # komut gömme denemeleri (çalıştırılmamalı)
+        payload = random.choice([f"$(touch {marker})", f"`touch {marker}`", f"x;touch {marker}"])
+        adim.append(aline("hata", payload))
+        islem.append("\t".join(["hata", "dup", payload, "I12"]))
+    elif kind < 0.85:  # tamamen rastgele satır
+        alphabet = "abc\t dupbigGIX0123456789.:#=/.-_+eE\x01é"
+        junk = "".join(random.choice(alphabet) for _ in range(random.randint(0, 120)))
+        adim.append(junk)
+        islem.append(junk)
+    else:  # uzun satır
+        adim.append(aline("bitti", "G6:42") + "\t" + "z" * random.randint(200, 3000))
+        islem.append(random.choice(["# durum\tbozuk", "# sonuc\tbitti", "# ozet\tkoşu=999"]))
+# Her iki dosyada da devasa-yuk satiri ham kalmali (18 basamak siniri):
+adim.append(aline("bitti", "G6:" + "9" * 19))
+islem.append("\t".join(["bitti", "apt", "/home/x", "I9:" + "9" * 19]))
+with open(adim_path, "w", encoding="utf-8") as fh:
+    fh.write("\n".join(adim) + "\n")
+with open(islem_path, "w", encoding="utf-8") as fh:
+    fh.write("\n".join(islem) + "\n")
+PYEOF
+VIEW_RC=0
+timeout 120 env HOME="$VIEW_FUZZ_HOME" XDG_STATE_HOME="$VIEW_FUZZ_STATE" "$SRC" --adim-gunlugu "$VIEW_ADIM" </dev/null >"$TEST_HOME/view-fuzz-adim.out" 2>&1 || VIEW_RC=$?
+if [[ $VIEW_RC -ne 0 ]]; then echo "FAIL: --adim-gunlugu fuzz rc=$VIEW_RC" >&2; tail -30 "$TEST_HOME/view-fuzz-adim.out" >&2; exit 1; fi
+VIEW_RC=0
+timeout 120 env HOME="$VIEW_FUZZ_HOME" XDG_STATE_HOME="$VIEW_FUZZ_STATE" "$SRC" --islem-gunlugu "$VIEW_ISLEM" </dev/null >"$TEST_HOME/view-fuzz-islem.out" 2>&1 || VIEW_RC=$?
+if [[ $VIEW_RC -ne 0 ]]; then echo "FAIL: --islem-gunlugu fuzz rc=$VIEW_RC" >&2; tail -30 "$TEST_HOME/view-fuzz-islem.out" >&2; exit 1; fi
+if [[ ! -f $VIEW_FUZZ_HOME/keep.txt || -e $VIEW_MARKER ]]; then
+    echo "FAIL: görüntüleyici fuzz ya nöbetçiyi sildi ya komut çalıştırdı" >&2
+    exit 1
+fi
+if grep -Fq "inf TB" "$TEST_HOME/view-fuzz-adim.out" "$TEST_HOME/view-fuzz-islem.out"; then
+    echo "FAIL: devasa bayt yükü inf olarak biçimlendi" >&2
+    exit 1
+fi
+if grep -Fq "command not found" "$TEST_HOME/view-fuzz-adim.out" "$TEST_HOME/view-fuzz-islem.out"; then
+    echo "FAIL: görüntüleyici girdiyi komut gibi yorumladı" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/view-fuzz-adim.out" "G6:999999999999999999" || exit 1
+echo "PASS: günlük görüntüleyici fuzz (bozuk satırlar betiği düşürmüyor, komut çalışmıyor, devasa yük ham kalıyor)" >&2
 require_text "$PLAN_A" "# durum: eskimis" || exit 1
 require_text "$PLAN_A" "kosu=2" || exit 1
 require_text "$PLAN_A" "eski=2" || exit 1

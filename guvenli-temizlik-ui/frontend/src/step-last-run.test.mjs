@@ -134,6 +134,18 @@ test("kodlu G6 ayrıntısı etiketle gösterilir, ham kod görünmez", () => {
   assert.ok(!html.includes("G6:5000"));
 });
 
+test("18 basamağı aşan bayt yükü ham kalır (taşma koruması)", () => {
+  const big19 = "G6:" + "9".repeat(19);
+  const html19 = chip({id: "apt", lastStatus: "bitti", lastWhen: "w", lastDetail: big19});
+  assert.ok(html19.includes(big19), "19 basamaklı yük ham gösterilmeli");
+  const big4000 = "G6:" + "9".repeat(4000);
+  const html4000 = chip({id: "apt", lastStatus: "bitti", lastWhen: "w", lastDetail: big4000});
+  assert.ok(html4000.includes(big4000));
+  const ok18 = "G6:" + "9".repeat(18);
+  assert.ok(!chip({id: "apt", lastStatus: "bitti", lastWhen: "w", lastDetail: ok18}).includes(ok18),
+    "18 basamaklı yük biçimlenmeli");
+});
+
 test("G6:- ölçülemeyen sayılır (M3), ayrıntı tekrarlanmaz", () => {
   const html = chip({id: "apt", lastStatus: "bitti", lastWhen: "2026-12-24 10:00:00", lastDetail: "G6:-"});
   assert.match(html, /kazanç ölçülemedi/);
