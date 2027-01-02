@@ -67,7 +67,6 @@ test("kontrast: tema metin değişkenleri AA; sabit metin renkleri yasak", () =>
   // (koyu ada bileşenleri) gerekçeli izin listesinde ve kendi zeminine karşı
   // ölçülür — yeni sabit renk listeye girmeden CI'dan geçemez.
   const allowlist = [
-    {color: "#e5edf7", bg: "#101a2c", sel: ":hover", why: "alt sekme hover metni, tabanın koyu ada renginde (#101a2c) kalır"},
     {color: "#ffffff", bg: "#2563eb", sel: ".skip-link", why: "skip-link odak durumu marka rengi üzerinde beyaz metin"},
     {color: "#ffffff", bg: "#2563eb", sel: ".step-cb", why: "işaretli kutu onay işareti (:checked zemini marka rengi)"},
   ];
@@ -104,6 +103,46 @@ test("kontrast: tema metin değişkenleri AA; sabit metin renkleri yasak", () =>
   }
   assert.deepEqual(offenders, [], "sabit metin rengi tema değişkeni kullanmalı (veya gerekçeli izin):\n" + offenders.join("\n"));
   allowlist.forEach((a, i) => assert.ok(usedAllow.has(i), `izin listesi girdisi kullanılmıyor: ${a.why}`));
+});
+
+// Madde 5: koyu ada yuzeyler de tema degiskeninde; acik temada her yuzey
+// metniyle AA ciftini korur, koyu sabitler token bloklari disinda yasak.
+test("yüzey değişkenleri: metin çiftleri AA; koyu yüzey sabitleri yasak", () => {
+  const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+  const themes = [
+    ["koyu (:root)", themeVars(css, ":root {")],
+    ["açık", themeVars(css, '[data-theme="light"] {')],
+  ];
+  const pairs = [
+    ["text-primary", "surface-card"],
+    ["text-primary", "surface-step"],
+    ["text-primary", "surface-step-on"],
+    ["text-primary", "surface-sunken"],
+    ["text-primary", "surface-tab-on"],
+    ["text-primary", "surface-main-tab-on"],
+    ["text-primary", "surface-btn"],
+    ["text-primary", "surface-btn-hover"],
+    ["text-primary", "surface-hover"],
+    ["text-secondary", "surface-sunken"],
+    ["text-warn", "tint-warn-bg"],
+    ["text-info", "tint-info-bg"],
+    ["text-purple", "tint-purple-bg"],
+  ];
+  for (const [name, vars] of themes) {
+    for (const [tv, sv] of pairs) {
+      assert.ok(vars[tv] && vars[sv], `${name}: ${tv}/${sv} tanımsız`);
+      const ratio = contrast(vars[tv], vars[sv]);
+      assert.ok(ratio >= 4.5, `${name}: ${tv} (${vars[tv]}) on ${sv} (${vars[sv]}) = ${ratio.toFixed(2)} < 4.5`);
+    }
+  }
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/:root\s*\{[^}]*\}/, "")
+    .replace(/\[data-theme="light"\]\s*\{[^}]*\}/, "");
+  const banned = ["#101a2c", "#111c2e", "#16233a", "#1b2c49", "#183153", "#16283f", "#24344d", "#2d4160", "#273549", "#24354f", "#334155", "#2b3f5c", "#3b5a86", "#35507a", "#2b4a73"];
+  const lower = clean.toLowerCase();
+  for (const hex of banned) {
+    assert.ok(!lower.includes(hex), `koyu yüzey sabiti token dışında kullanılmış: ${hex}`);
+  }
 });
 
 // --- Açılış (bir kez) ------------------------------------------------------
