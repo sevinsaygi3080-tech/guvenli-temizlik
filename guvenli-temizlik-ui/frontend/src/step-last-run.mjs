@@ -70,7 +70,7 @@ export function lockVerdictHTML(step, t, escapeHTML) {
 // i18n etiketlerindedir (steps.detailG*). Tanınmayan ayrıntı eski
 // serbest metindir: olduğu gibi gösterilir, yorumlanmaz (geriye
 // dönüklük — uyduurma yerine kayıt aynen durur).
-const DETAIL_CODE_RE = /^G([1-9])(?::(\d+|-))?(?::(\d+|-))?$/;
+const DETAIL_CODE_RE = /^G([1-9])(?::(\d{1,18}|-))?(?::(\d{1,18}|-))?$/;
 
 // Katı alan sayısı: eksik/fazla yük taşıyan ayrıntı yorumlanmaz,
 // ham gösterilir (bozuk kayıt geçerli sonuç gibi görünmez).
