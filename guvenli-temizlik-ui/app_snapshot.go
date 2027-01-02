@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/rand"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,41 +32,58 @@ func (a *App) RestoreStateSnapshot() (bool, error) {
 	return restoreStateSnapshot(dir)
 }
 
-// resolvedDir, dizinin sembolik bağları çözülmüş mutlak hâlini döner;
-// çözülemezse temizlenmiş yolun kendisini (sözlüksel yedek).
-func resolvedDir(dir string) string {
-	if real, err := filepath.EvalSymlinks(filepath.Clean(dir)); err == nil {
-		return real
-	}
-	return filepath.Clean(dir)
-}
-
 // writeRestoredFile, içeriği hedefe geçici dosya + yeniden adlandırma ile
 // yazar; hedef son bir sembolik bağ ise dokunmaz (yazma bağı izlemez).
-// Hedef üst dizininin çözülmüş hâli izinli dizinlerden biriyse yazar.
+// Hedef üst dizini izinli dizinlerden biriyle aynı dizinse yazar. Tüm dosya
+// işlemleri, doğrulanan dizinin açık tutamacı (os.Root) üzerinden yapılır;
+// böylece doğrulamadan sonra yol değişse bile yazma o dizinin dışına çıkmaz.
 func writeRestoredFile(dest string, content []byte, allowedDirs []string) bool {
 	cleanDest := filepath.Clean(dest)
 	parent := filepath.Dir(cleanDest)
-	realParent := resolvedDir(parent)
-	parentOK := false
+	base := filepath.Base(cleanDest)
+	parentFi, err := os.Stat(parent)
+	if err != nil || !parentFi.IsDir() {
+		return false
+	}
+	var root *os.Root
 	for _, dir := range allowedDirs {
-		if realParent == resolvedDir(dir) {
-			parentOK = true
+		r, err := os.OpenRoot(dir)
+		if err != nil {
+			continue
+		}
+		if fi, err := r.Stat("."); err == nil && os.SameFile(fi, parentFi) {
+			root = r
 			break
 		}
+		r.Close()
 	}
-	if !parentOK {
+	if root == nil {
 		return false
 	}
-	if fi, err := os.Lstat(cleanDest); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+	defer root.Close()
+	if fi, err := root.Lstat(base); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return false
 	}
-	tmp, err := os.CreateTemp(parent, ".guvenli-temizlik-restore-*")
-	if err != nil {
+	var tmpName string
+	var tmp *os.File
+	for i := 0; i < 8 && tmp == nil; i++ {
+		name := ".guvenli-temizlik-restore-" + rand.Text()
+		f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err == nil {
+			tmpName, tmp = name, f
+		} else if !os.IsExist(err) {
+			return false
+		}
+	}
+	if tmp == nil {
 		return false
 	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
+	renamed := false
+	defer func() {
+		if !renamed {
+			_ = root.Remove(tmpName)
+		}
+	}()
 	if _, err := tmp.Write(content); err != nil {
 		tmp.Close()
 		return false
@@ -76,7 +95,11 @@ func writeRestoredFile(dest string, content []byte, allowedDirs []string) bool {
 	if err := tmp.Close(); err != nil {
 		return false
 	}
-	return os.Rename(tmpName, cleanDest) == nil
+	if err := root.Rename(tmpName, base); err != nil {
+		return false
+	}
+	renamed = true
+	return true
 }
 
 func restoreStateSnapshot(planStateDir string) (bool, error) {
@@ -97,26 +120,44 @@ func restoreStateSnapshot(planStateDir string) (bool, error) {
 	}
 	allowedDirs := []string{planStateDir, scriptDir}
 	restored := false
+	failed := 0
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
 		name, dest, ok := strings.Cut(line, "\t")
 		if !ok || !allowed[name] || name != filepath.Base(name) {
+			failed++
 			continue
 		}
 		if filepath.Base(filepath.Clean(dest)) != name {
+			failed++
 			continue
 		}
 		src := filepath.Join(snapDir, name)
 		// Görüntü dosyası sembolik bağ ya da duzenli dosya degilse atla.
 		if fi, err := os.Lstat(src); err != nil || !fi.Mode().IsRegular() {
+			failed++
 			continue
 		}
 		content, err := os.ReadFile(src)
 		if err != nil {
+			failed++
 			continue
 		}
-		if writeRestoredFile(dest, content, allowedDirs) {
-			restored = true
+		if !writeRestoredFile(dest, content, allowedDirs) {
+			failed++
+			continue
 		}
+		restored = true
+	}
+	// Görüntü yalnızca tüm girdiler geri yüklendiyse tüketilir; kısmi
+	// geri yüklemede yedekler korunur ki yeniden denenebilsin.
+	if failed > 0 {
+		if restored {
+			return false, fmt.Errorf("kısmi geri yükleme: %d girdi geri yüklenemedi, görüntü korundu", failed)
+		}
+		return false, fmt.Errorf("geri yükleme başarısız: %d girdi geri yüklenemedi", failed)
 	}
 	if restored {
 		_ = os.RemoveAll(snapDir)
