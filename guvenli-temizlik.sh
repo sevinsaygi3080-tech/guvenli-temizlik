@@ -4499,14 +4499,32 @@ _pencere_dizin_var_mi() {
 # Docker daemon'ına sınırlı yoklama: asılı kalan bir daemon koşuyu
 # sonsuza dek bekletmesin diye 5 sn ile sınırlanır (timeout yoksa düz
 # çağrı — önceki davranış). Dağıtım önbilgisi de bu kapıdan geçer.
-# npm'in etkin önbellek dizini var mı? Yalnızca yol yoklamasında,
-# varsayılan dizin bulunamadığında sorulur (ölçüm yolu bunu çağırmaz;
-# ölçümün KB kayması gerekçesiyle npm_cache_dir bilinçli olarak kendi
-# çözümlemesini yapar).
-_npm_etkin_onbellek_var_mi() {
-    local etkin=""
-    etkin=$(npm config get cache 2>/dev/null) || return 1
-    [[ -n $etkin && -d $etkin ]]
+# npm'in yapılandırılmış önbellek dizini var mı? Yalnızca yol
+# yoklamasında, varsayılan dizin bulunamadığında sorulur. ÖNEMLİ:
+# `npm config get cache` ÇAĞRILMAZ — npm, günlük dizinini başlatırken
+# önbellek dizinini sessizce OLUŞTURUR; yoklama, yokluğunu sınadığı
+# yolu varmış gibi gösterirdi (ve kuru çalışmada ev dizinine yazardı).
+# Onun yerine yan-etkisiz adaylar yoklanır: NPM_CONFIG_CACHE ortamı ve
+# çalışma dizininden yukarı .npmrc cache= satırları. Aday bulamamak
+# kesin hüküm değildir (npm'in tam çözümlemesi yinelenmez); bulunan
+# aday pencereyi açık tutar ve adım eski soru yoluna döner — yanlış
+# kapanma, yanlış açılmaya yeğdir (G8 hard-skip'i geri alınamaz işi
+# atlar; açık pencere en fazla sorar).
+_npm_yapilandirilmis_onbellek_var_mi() {
+    [[ -n ${NPM_CONFIG_CACHE:-} && -d $NPM_CONFIG_CACHE ]] && return 0
+    local d=${PWD:-.} v=""
+    while [[ -n $d ]]; do
+        if [[ -f $d/.npmrc ]]; then
+            v=$(sed -n 's/^[[:space:]]*cache[[:space:]]*=[[:space:]]*//p' "$d/.npmrc" 2>/dev/null | tail -n 1 | sed 's/[[:space:]]*$//') || v=""
+            v=${v//\"/}; v=${v//\'/}
+            v=${v/#\~/$HOME}
+            [[ -n $v && -d $v ]] && return 0
+        fi
+        [[ $d == "/" ]] && break
+        d=${d%/*}
+        [[ -z $d ]] && d="/"
+    done
+    return 1
 }
 
 docker_erisim_var_mi() {
@@ -4552,14 +4570,15 @@ pencere_teshisi() {
             command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
         npm)
             command -v npm >/dev/null 2>&1 || { printf 'arac\tnpm bulunamadı\n'; return 0; }
-            # Yol yoklaması etkin önbelleği yoklar: varsayılan dizin yoksa
-            # NPM_CONFIG_CACHE ve npm'in kendi çözümlemesi de sorulur —
-            # yapılandırılmış önbellek, varsayılan yok diye atlanmaz
-            # (ölçüm yolu aynı npm_cache_dir'dir; temizlik npm'in etkin
-            # yapılandırmasına gider, teşhis de onu yoklar).
+            # Yol yoklaması yapılandırılmış önbelleği de yoklar:
+            # varsayılan dizin yoksa NPM_CONFIG_CACHE ve .npmrc
+            # adayları da sorulur — yapılandırılmış önbellek,
+            # varsayılan yok diye atlanmaz (ölçüm yolu aynı
+            # npm_cache_dir'dir; temizlik npm'in etkin yapılandırmasına
+            # gider, teşhis de onu yoklar; yoklama npm'i çağırmaz).
             if [[ ! -d "$(npm_cache_dir)" ]] \
                 && { [[ -z ${NPM_CONFIG_CACHE:-} || ! -d $NPM_CONFIG_CACHE ]] \
-                    && ! _npm_etkin_onbellek_var_mi; }; then
+                    && ! _npm_yapilandirilmis_onbellek_var_mi; }; then
                 printf 'yol\tnpm önbellek dizini yok\n'
             fi ;;
         docker)

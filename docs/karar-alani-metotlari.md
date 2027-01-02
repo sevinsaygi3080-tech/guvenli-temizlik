@@ -245,10 +245,12 @@ insan dili cinsi konsol/günlük metnindedir):
 - Teşhis bir gözlem anının kaydıdır: yoklamadan sonra ortaya çıkan
   iş (sonradan kurulan araç, açılan daemon) bir sonraki koşuda
   görünür; aynı koşuda pencere yeniden yoklanmaz. npm yol yoklaması
-  varsayılan dizinle yetinmez; `NPM_CONFIG_CACHE` ve npm'in etkin
-  çözümlemesi (`npm config get cache`) de yoklanır — yapılandırılmış
-  önbellek "yol yok" sayılmaz. Docker yoklaması sınırlıdır (5 sn):
-  asılı daemon koşuyu bekletmez, G9 yazar.
+  varsayılan dizinle yetinmez; `NPM_CONFIG_CACHE` ve `.npmrc` adayları
+  da yoklanır — yapılandırılmış önbellek "yol yok" sayılmaz. Yoklama
+  `npm config get cache` çağırmaz: npm o çağrıda önbellek dizinini
+  başlatırken oluşturur, yoklama yokluğu varmış gibi gösterirdi.
+  Docker yoklaması sınırlıdır (5 sn): asılı daemon koşuyu bekletmez,
+  G9 yazar.
 - pycache'te yol penceresi sorgulanmaz: ev dizini taraması `--pahalı`
   sözü gereği onaydan önce yapılmaz; orada yalnız HOME kaynağı
   teşhis edilir. dup/big bu kapsama girmez (clean_step yolundan

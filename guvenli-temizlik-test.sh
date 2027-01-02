@@ -640,6 +640,36 @@ if command -v npm >/dev/null 2>&1; then
 else
     echo "SKIP: npm yok; yapılandırılmış önbellek senaryosu atlandı" >&2
 fi
+# Yoklama yan-etkisizliği: npm kurulu ve hiç önbellek yokken kuru koşu
+# yolu kapalı saymalı ve ~/.npm DİZİNİNİ OLUŞTURMAMALI (npm config get
+# cache çağrılsaydı dizin sessizce doğardı). Etkileşimli koşu da G8
+# yazar, sormaz.
+if command -v npm >/dev/null 2>&1; then
+    PENCERE_NPM2_HOME="$TEST_HOME/pencere-npm2-home"
+    mkdir -p "$PENCERE_NPM2_HOME/.config" "$PENCERE_NPM2_HOME/.local/state"
+    env -u NPM_CONFIG_CACHE HOME="$PENCERE_NPM2_HOME" \
+        XDG_CONFIG_HOME="$PENCERE_NPM2_HOME/.config" XDG_STATE_HOME="$PENCERE_NPM2_HOME/.local/state" \
+        "$TEST_HOME/guvenli-temizlik.sh" --dry-run --sadece npm >"$TEST_HOME/pencere-npm-dry2.out" 2>&1 || true
+    require_text "$TEST_HOME/pencere-npm-dry2.out" "pencere kapalı: yol yok" || exit 1
+    if [[ -e $PENCERE_NPM2_HOME/.npm ]]; then
+        echo "FAIL: kuru koşu ~/.npm dizinini oluşturdu (yoklama yan etkili)" >&2
+        exit 1
+    fi
+    run_real "$TEST_HOME/pencere-npm2.out" "h" \
+        env -u NPM_CONFIG_CACHE HOME="$PENCERE_NPM2_HOME" \
+        XDG_CONFIG_HOME="$PENCERE_NPM2_HOME/.config" XDG_STATE_HOME="$PENCERE_NPM2_HOME/.local/state" \
+        "$TEST_HOME/guvenli-temizlik.sh" --sadece npm || true
+    PENCERE_NPM2_JOURNAL="$PENCERE_NPM2_HOME/.local/state/guvenli-temizlik/islem-gunlugu-adimlar.tsv"
+    grep -Eq $'^atlandi\tnpm\t[0-9]{4}-.*\tG8$' "$PENCERE_NPM2_JOURNAL" || { echo "FAIL: etkileşimli koşuda npm G8 yazmadı" >&2; cat "$PENCERE_NPM2_JOURNAL" >&2; exit 1; }
+    if [[ -e $PENCERE_NPM2_HOME/.npm ]]; then
+        echo "FAIL: etkileşimli koşu ~/.npm dizinini oluşturdu" >&2
+        exit 1
+    fi
+    rm -rf "$PENCERE_NPM2_HOME"
+    echo "PASS: npm yoklaması yan-etkisiz (dizin oluşmuyor, G8)" >&2
+else
+    echo "SKIP: npm yok; yan-etkisiz yoklama senaryosu atlandı" >&2
+fi
 # Asılı daemon yoklamayı sınırlı tutar: info 30 sn uyusa da koşu G9 ile
 # biter (sınırsız olsaydı iki yoklama 60 sn sürerdi).
 cat > "$PENCERE_DOCKER_BIN/docker" <<'STUBEOF'
