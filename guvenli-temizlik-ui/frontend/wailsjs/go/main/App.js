@@ -94,6 +94,10 @@ export function TrialHistory() {
   return window['go']['main']['App']['TrialHistory']();
 }
 
+export function DecisionArea() {
+  return window['go']['main']['App']['DecisionArea']();
+}
+
 export function LastInventory() {
   return window['go']['main']['App']['LastInventory']();
 }
