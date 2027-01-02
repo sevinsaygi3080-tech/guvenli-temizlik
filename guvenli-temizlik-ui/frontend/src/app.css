@@ -118,6 +118,30 @@ body {
   --text-purple: #6b21a8;
 }
 
+/* Plan basligi odak aldiginda (madde 9) gorunur halka. */
+.plan-heading:focus {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+/* Klavye kisayolu yardimi listesi (madde 9). */
+.shortcuts-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.8rem 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.shortcuts-list kbd {
+  font-family: inherit;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
 /* Ana landmark: sekmeli sayfalar burada; skip-link buraya odaklar. */
 #main-content {
   display: flex;

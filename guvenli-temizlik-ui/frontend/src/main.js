@@ -53,6 +53,7 @@ document.querySelector('#app').innerHTML = `
         <div class="fs-bar"><i id="fs-fill"></i></div>
       </div>
       <button id="btn-first-run-show" class="btn small" type="button">${t('firstRun.showAgain')}</button>
+      <button id="btn-shortcuts-show" class="btn small" type="button">${t('shortcuts.button')}</button>
       <label class="sr-only" for="locale-select">${t('app.language')}</label>
       <select id="locale-select" class="locale-select" aria-label="${t('app.language')}"><option value="tr">Türkçe</option><option value="en">English</option><option value="de">Deutsch</option></select>
       <div class="status-pill" id="statusPill" title="${t('app.readyTitle')}"><span class="dot"></span><span id="statusText">${t('app.ready')}</span><button id="btn-retry" class="btn-retry" type="button" hidden>${t('app.retry')}</button></div>
@@ -303,6 +304,21 @@ document.querySelector('#app').innerHTML = `
       <div class="modal-actions">
         <button id="btn-cancel-apply" class="btn secondary">${t('modal.cancel')}</button>
         <button id="btn-confirm-apply" class="btn danger ready">${t('modal.confirmApply')}</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="shortcuts-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+      <h2 id="shortcuts-title">${t('shortcuts.button')}</h2>
+      <ul class="shortcuts-list">
+        <li><kbd>1</kbd>–<kbd>4</kbd> ${t('shortcuts.tabs')}</li>
+        <li><kbd>←</kbd> <kbd>→</kbd> · <kbd>Home</kbd> <kbd>End</kbd> ${t('shortcuts.arrows')}</li>
+        <li><kbd>?</kbd> ${t('shortcuts.question')}</li>
+        <li><kbd>Esc</kbd> ${t('shortcuts.escape')}</li>
+      </ul>
+      <div class="modal-actions">
+        <button id="shortcuts-close" class="btn small primary" type="button">${t('shortcuts.close')}</button>
       </div>
     </div>
   </div>
@@ -1189,6 +1205,54 @@ document.getElementById('btn-first-run-show')?.addEventListener('click', () => {
   document.getElementById('first-run-dismiss')?.focus();
 });
 
+// Klavye kisayollari (madde 9): "?" yardimi acar, 1-4 ana sekmeleri
+// degistirir. Yazim alanlarindaki tuslar ve tarayici kisayollari (meta/
+// ctrl/alt) el degmeden kalir; onay penceresi acikken sekme degismez.
+let shortcutsReturnFocus = null;
+function openShortcuts() {
+  const modal = document.getElementById('shortcuts-modal');
+  if (!modal || !modal.hidden) return;
+  shortcutsReturnFocus = document.activeElement;
+  modal.hidden = false;
+  document.getElementById('shortcuts-close')?.focus();
+}
+function closeShortcuts() {
+  const modal = document.getElementById('shortcuts-modal');
+  if (!modal || modal.hidden) return;
+  modal.hidden = true;
+  shortcutsReturnFocus?.focus?.();
+}
+document.getElementById('btn-shortcuts-show')?.addEventListener('click', openShortcuts);
+document.getElementById('shortcuts-close')?.addEventListener('click', closeShortcuts);
+document.getElementById('shortcuts-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'shortcuts-modal') closeShortcuts();
+});
+function isTypingTarget(el) {
+  return typeof el?.closest === 'function'
+    && !!el.closest('input, textarea, select, [contenteditable]');
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeShortcuts();
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const shortcutsModal = document.getElementById('shortcuts-modal');
+  if (shortcutsModal && !shortcutsModal.hidden) return;
+  const confirmModalEl = document.getElementById('modal');
+  if (confirmModalEl && !confirmModalEl.hidden) return;
+  if (isTypingTarget(e.target)) return;
+  if (e.key === '?') {
+    e.preventDefault();
+    openShortcuts();
+    return;
+  }
+  if (/^[1-4]$/.test(e.key)) {
+    const name = TAB_NAMES[Number(e.key) - 1];
+    if (name) activateTab(name);
+  }
+});
+
 const planView = createPlanView({
   document,
   showCard,
@@ -1294,7 +1358,7 @@ btnPlan.onclick = async () => {
     if (plan.fileCount === 0) {
       showStatus(t('status.planEmpty'), "error");
     } else {
-      renderPlan(plan);
+      renderPlan(plan, {focusHeading: true});
       showStatus(t('status.pressApply'), 'success');
     }
   } catch (err) {
@@ -1773,7 +1837,7 @@ async function createPlanFromPathsUi(paths, { emptyMessage, emptyPlanMessage } =
     if (!planHasWork(plan)) {
       showStatus(emptyPlanMessage || t('status.planEmptyGeneric'), 'error');
     } else {
-      renderPlan(plan);
+      renderPlan(plan, {focusHeading: true});
       activateTab('temizlik');
       showStatus(t('status.pressApply'), 'success');
     }
