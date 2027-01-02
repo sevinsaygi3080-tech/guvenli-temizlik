@@ -527,7 +527,7 @@ function loadDecisionArea() {
     .catch((err) => {
       if (!isCurrent()) return;
       noteBootFailure('area.title', err);
-      areaCard.innerHTML = `<div class="result-empty">${escapeHTML(t('area.loadError'))}</div>`;
+      areaCard.innerHTML = `<div class="result-empty" >${escapeHTML(t('area.loadError'))}</div>`;
     });
 }
 
@@ -614,7 +614,8 @@ function renderSteps() {
     availableSteps.map((s) => s.id),
   );
   const storedSet = storedSteps ? new Set(storedSteps) : null;
-  stepsGrid.innerHTML = availableSteps.map((s) => `
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- tum interpolasyonlar escapeHTML'li
+  stepsGrid.innerHTML = availableSteps.map(s => `
     <label class="step-card${isPlanStepId(s.id) ? ' file-step' : ''}">
       <span class="row">
         <input type="checkbox" class="step-cb" value="${escapeHTML(s.id)}"${s.disabled ? ' disabled' : (storedSet && !storedSet.has(s.id) ? '' : ' checked')}>
