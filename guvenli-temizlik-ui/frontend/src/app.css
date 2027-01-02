@@ -34,7 +34,7 @@ body {
 }
 
 .path-filter{width:100%;margin:6px 0;padding:6px 8px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface-sunken);color:var(--text-primary);}
-.path-signals{color:var(--subtle,#9aa);font-size:.82em;white-space:nowrap;}
+.path-signals{color:var(--text-faint);font-size:.82em;white-space:nowrap;}
 .path-rec{color:var(--text-ok);font-size:.78em;white-space:nowrap;margin-left:.35em;opacity:.9;}
 
 :root {
@@ -559,11 +559,11 @@ textarea:focus-visible,
   display: block;
   margin-top: 4px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--text-secondary);
 }
-.step-last-run.last-hata { color: var(--danger, #c0392b); }
-.step-last-run.last-basladi { color: var(--warn, #b7791f); }
-.step-last-run.last-bilinmiyor { color: var(--warn, #b7791f); }
+.step-last-run.last-hata { color: var(--text-err); }
+.step-last-run.last-basladi { color: var(--text-warn); }
+.step-last-run.last-bilinmiyor { color: var(--text-warn); }
 
 .step-card .step-desc {
   font-size: 0.72rem;
@@ -637,7 +637,7 @@ textarea:focus-visible,
   display: block;
   margin-top: 0.25rem;
   font-size: 0.72rem;
-  color: var(--warn, #b7791f);
+  color: var(--text-warn);
 }
 
 .hint {
@@ -939,19 +939,19 @@ textarea:focus-visible,
 
 .mini-note {
   font-weight: 400;
-  color: var(--muted, #8a94a6);
+  color: var(--text-secondary);
   font-size: 0.72rem;
 }
 
 /* İkincil/ipucu metni (JS'te class="muted" ile kullanılır). */
 .muted {
-  color: var(--muted, #8a94a6);
+  color: var(--text-secondary);
 }
 
 .od-guide {
   font-size: 0.78rem;
   line-height: 1.45;
-  color: var(--muted, #8a94a6);
+  color: var(--text-secondary);
   margin-top: 6px;
 }
 
@@ -1596,7 +1596,7 @@ textarea:focus-visible,
 
 .folder-meta {
   font-size: 0.74rem;
-  color: var(--muted, #8a94a6);
+  color: var(--text-secondary);
 }
 
 .folder-meta .warn {

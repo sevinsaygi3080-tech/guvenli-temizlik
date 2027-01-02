@@ -376,5 +376,5 @@ export function createInventoryView({
     }
   }
 
-  return {renderInventory, renderRemembered, setFolderExclusions};
+  return {renderInventory, renderRemembered, setFolderExclusions, isExcludedPath};
 }

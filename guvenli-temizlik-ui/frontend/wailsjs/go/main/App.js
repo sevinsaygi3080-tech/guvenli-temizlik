@@ -46,9 +46,6 @@ export function DryRunCleanup(arg1) {
   return window['go']['main']['App']['DryRunCleanup'](arg1);
 }
 
-export function DryRunCleanupFiltered(arg1, arg2) {
-  return window['go']['main']['App']['DryRunCleanupFiltered'](arg1, arg2);
-}
 
 export function EmptyTrash() {
   return window['go']['main']['App']['EmptyTrash']();

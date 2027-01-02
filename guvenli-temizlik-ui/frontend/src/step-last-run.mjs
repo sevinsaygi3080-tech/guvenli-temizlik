@@ -78,7 +78,7 @@ const DETAIL_CODE_RE = /^G([1-9])(?::(\d{1,18}|-))?(?::(\d{1,18}|-))?$/;
 // yük taşımaz — kapalı pencerenin cinsi kodun kendisidir.
 const DETAIL_ARITY = {'1': 0, '2': 1, '3': 0, '4': 2, '5': 1, '6': 1, '7': 0, '8': 0, '9': 0};
 
-export function parseStepDetail(detail) {
+function parseStepDetail(detail) {
   const m = DETAIL_CODE_RE.exec((detail || '').trim());
   if (!m) {
     return null;
@@ -97,7 +97,7 @@ function bytesOrUnmeasured(field, t, formatBytes) {
   return formatBytes ? formatBytes(Number(field)) : `${field} B`;
 }
 
-export function stepDetailText(detail, t, formatBytes) {
+function stepDetailText(detail, t, formatBytes) {
   const parsed = parseStepDetail(detail);
   if (!parsed) {
     return detail;
