@@ -75,6 +75,8 @@ install -dm 0755 %{buildroot}%{_datadir}/man/man1
 install -dm 0755 %{buildroot}%{_datadir}/doc/%{name}/sudoers-profiles
 install -dm 0755 %{buildroot}%{_datadir}/pixmaps
 install -dm 0755 %{buildroot}%{_datadir}/icons/hicolor/1024x1024/apps
+install -dm 0755 %{buildroot}%{_datadir}/bash-completion/completions
+install -dm 0755 %{buildroot}%{_datadir}/zsh/vendor-completions
 
 install -m 0755 guvenli-temizlik.sh %{buildroot}%{_prefix}/lib/%{name}/guvenli-temizlik.sh
 install -m 0755 install.sh %{buildroot}%{_prefix}/lib/%{name}/install.sh
@@ -82,6 +84,10 @@ install -m 0644 guvenli-temizlik-safe-delete.py %{buildroot}%{_prefix}/lib/%{nam
 install -m 0644 guvenli-temizlik-envanter.py %{buildroot}%{_prefix}/lib/%{name}/
 install -m 0755 guvenli-temizlik-ui-bin %{buildroot}%{_prefix}/lib/%{name}/guvenli-temizlik-ui
 
+install -m 0644 completions/guvenli-temizlik.bash \
+    %{buildroot}%{_datadir}/bash-completion/completions/%{name}
+install -m 0644 completions/_guvenli-temizlik \
+    %{buildroot}%{_datadir}/zsh/vendor-completions/
 ln -s ../lib/%{name}/guvenli-temizlik.sh %{buildroot}%{_bindir}/%{name}
 ln -s ../lib/%{name}/guvenli-temizlik-ui %{buildroot}%{_bindir}/%{name}-ui
 
@@ -124,12 +130,14 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %{_datadir}/pixmaps/%{name}.png
 %{_datadir}/icons/hicolor/1024x1024/apps/%{name}.png
 %{_mandir}/man1/guvenli-temizlik.1*
+%{_datadir}/bash-completion/completions/%{name}
+%{_datadir}/zsh/vendor-completions/_%{name}
 %{_docdir}/%{name}/guvenli-temizlik.sudoers
 %{_docdir}/%{name}/sudoers-profiles/
 %{_docdir}/%{name}/sudoers-kur.sh
 %{_docdir}/%{name}/gercek-duman.sh
 %{_docdir}/%{name}/kaldir.sh
-%doc README.md
+%doc README.md README.en.md
 %doc SECURITY.md
 %doc THREAT_MODEL.md
 %doc LICENSE

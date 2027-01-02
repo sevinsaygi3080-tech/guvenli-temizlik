@@ -36,7 +36,9 @@ install -dm0755 "$lib" "$stage/DEBIAN" \
     "$stage/usr/bin" "$stage/usr/lib/systemd/user" \
     "$stage/usr/share/applications" "$stage/usr/share/doc/guvenli-temizlik" \
     "$stage/usr/share/doc/guvenli-temizlik/sudoers-profiles" \
-    "$stage/usr/share/man/man1"
+    "$stage/usr/share/man/man1" \
+    "$stage/usr/share/bash-completion/completions" \
+    "$stage/usr/share/zsh/vendor-completions"
 
 install -m0755 "$root/guvenli-temizlik.sh" "$lib/guvenli-temizlik.sh"
 install -m0755 "$root/install.sh" "$lib/install.sh"
@@ -57,6 +59,11 @@ install -m0644 "$root/release-signing.pub" "$stage/usr/share/doc/guvenli-temizli
 # Man sayfası Debian politikası gereği sıkıştırılmış kurulur; -n damga
 # (tarih/dosya adı) eklemez, böylece tekrarlanan derlemeler aynı içeriği verir.
 install -m0644 "$root/man/guvenli-temizlik.1" "$stage/usr/share/man/man1/"
+install -m0644 "$root/completions/guvenli-temizlik.bash" \
+    "$stage/usr/share/bash-completion/completions/guvenli-temizlik"
+install -m0644 "$root/completions/_guvenli-temizlik" \
+    "$stage/usr/share/zsh/vendor-completions/"
+install -m0644 "$root/README.en.md" "$stage/usr/share/doc/guvenli-temizlik/"
 gzip -9n "$stage/usr/share/man/man1/guvenli-temizlik.1"
 # Örnek yalnızca belge olarak gelir; /etc/sudoers.d altına kurulmaz.
 install -m0644 "$root/systemd/guvenli-temizlik.sudoers" \

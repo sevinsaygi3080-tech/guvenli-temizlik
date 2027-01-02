@@ -1030,6 +1030,41 @@ if grep -Fq "(bellek, çekirdek gibi)" "$MAN_PAGE"; then
     echo "FAIL: man --kategori açıklaması güncel olmayan bellek/çekirdek metnini içeriyor" >&2
     exit 1
 fi
+# --- Tamamlama + İngilizce özet senkronu (madde 12) ----------------------
+# Bash/zsh tamamlama bayrakları --help ile, adım listeleri STEP_TABLE ve
+# ATLA eylemleriyle aynı kalmalı; tamamlamanın kendisi de işlevsel sınanır.
+for _cf in "$SRC_DIR/completions/guvenli-temizlik.bash" "$SRC_DIR/completions/_guvenli-temizlik"; do
+    if [[ ! -f $_cf ]]; then
+        echo "FAIL: tamamlama dosyası bulunamadı: $_cf" >&2; exit 1
+    fi
+done
+for _opt in $(printf '%s' "$HELP_OUT" | grep -oE -- "$OPT_RE" | sort -u); do
+    grep -Fq -- "$_opt" "$SRC_DIR/completions/guvenli-temizlik.bash" || { echo "FAIL: bayrak bash tamamlamasında yok: $_opt" >&2; exit 1; }
+    grep -Fq -- "$_opt" "$SRC_DIR/completions/_guvenli-temizlik" || { echo "FAIL: bayrak zsh tamamlamasında yok: $_opt" >&2; exit 1; }
+done
+for _step in $(sed -n '/^STEP_TABLE=(/,/^)/p' "$SRC" | grep -oE '"[a-z]+:' | tr -d '":' | sort -u); do
+    grep -Fq -- "$_step" "$SRC_DIR/completions/guvenli-temizlik.bash" || { echo "FAIL: adım bash tamamlamasında yok: $_step" >&2; exit 1; }
+    grep -Fq -- "$_step" "$SRC_DIR/completions/_guvenli-temizlik" || { echo "FAIL: adım zsh tamamlamasında yok: $_step" >&2; exit 1; }
+done
+COMP_OUT="$(bash -c '
+    shopt -s progcomp
+    source "$1"
+    COMP_WORDS=(guvenli-temizlik --sadece "apt,j"); COMP_CWORD=2; _guvenli_temizlik
+    printf "%s\n" "${COMPREPLY[*]}"
+' _ "$SRC_DIR/completions/guvenli-temizlik.bash")"
+[[ $COMP_OUT == "apt,journal" ]] || { echo "FAIL: bash tamamlama virgül adımı: $COMP_OUT" >&2; exit 1; }
+COMP_OUT="$(bash -c '
+    shopt -s progcomp
+    source "$1"
+    COMP_WORDS=(guvenli-temizlik --ka); COMP_CWORD=1; _guvenli_temizlik
+    printf "%s\n" "${COMPREPLY[*]}"
+' _ "$SRC_DIR/completions/guvenli-temizlik.bash")"
+[[ $COMP_OUT == *"--kategori"* ]] || { echo "FAIL: bash tamamlama bayrak öneki: $COMP_OUT" >&2; exit 1; }
+echo "PASS: kabuk tamamlama bayrak/adım senkronu ve işlevsel sınama" >&2
+require_text "$SRC_DIR/README.en.md" "Safe Disk Cleanup" || exit 1
+require_text "$SRC_DIR/README.en.md" "--dry-run" || exit 1
+require_text "$SRC_DIR/README.md" "README.en.md" || exit 1
+echo "PASS: İngilizce özet (README.en.md) mevcut ve bağlı" >&2
 # --- Yapılandırma şeması senkronu (config-schema.tsv tek kaynak) ---------
 # Her anahtar için: man ENVIRONMENT + --dogrula çıktısı + conf yükleme
 # (işlevsel) + şemadaki yüzeyler (readme/ayarlar/go) denetlenir; sayısal

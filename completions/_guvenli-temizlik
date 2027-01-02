@@ -1,0 +1,45 @@
+#compdef guvenli-temizlik
+# guvenli-temizlik icin zsh tamamlamasi (madde 12).
+# Bayraklar --help ciktisindan, adimlar STEP_TABLE'dan; test kilitler.
+
+_guvenli_temizlik() {
+  _arguments \
+    '--adim-gunlugu[show the step journal decoded to plain language]' \
+    '--apply[apply a saved plan file]' \
+    '--atla=[skip these steps without asking]:steps:(apt journal tmpfiles npm docker pip pycache cache crash coredump oldlogs aptlists browsercache dup big conf env man dogrula ayarlar readme go)' \
+    '--ayarlar[settings screen]' \
+    '--cop-kutusu[quarantine deleted home files to a trash session]' \
+    '--cop-kutusu-bosalt[permanently empty all trash sessions (with confirmation)]' \
+    '--cop-kutusu-durum[show trash summary]' \
+    '--cop-kutusu-temizle[remove old trash sessions]' \
+    '--devam[resume from the interrupted step]' \
+    '--devam-sifirla[clear the resume checkpoint]' \
+    '--dogrula[run health checks]' \
+    '--dry-run[report estimated gains without deleting]' \
+    '--dup-kategori=[file category filter for dup/big]:categories:(belgeler gorseller arsivler video diger)' \
+    '--envanter[track large files in the home directory]' \
+    '--geri-al[restore files from a trash session]' \
+    '--guncelle[download and verify the newest release]' \
+    '--guncelle-kontrol[only check whether a new release exists]' \
+    '--help[show help]' \
+    '--imza-dogrula[verify a downloaded release signature]' \
+    '--islem-gunlugu[show the operation journal]' \
+    '--json[machine-readable JSON report (with --dry-run/--kesif/--envanter)]' \
+    '--kategori=[file category filter for dup/big]:categories:(belgeler gorseller arsivler video diger)' \
+    '--kesif[measure known locations and large directories]' \
+    '--kesif-zamanla[write a discovery measurement for timers]' \
+    '--kurulum[installation diagnostics]' \
+    '--min=[only ask about steps at or above this size]:size:' \
+    '--paket-kaldir[remove packages (with confirmation)]' \
+    '--paketler[list installed packages]' \
+    '--plan[build a cleanup plan (GUI)]' \
+    '--sadece=[only run these steps]:steps:(apt journal tmpfiles npm docker pip pycache cache crash coredump oldlogs aptlists browsercache dup big)' \
+    '--simulasyon[simulate a cleanup run]' \
+    '--surum[show version]' \
+    '--uygulama-kaldir[remove applications (with confirmation)]' \
+    '--validate[validate configuration]' \
+    '--version[show version]' \
+    '--yardim[show help]'
+}
+
+_guvenli_temizlik "$@"
