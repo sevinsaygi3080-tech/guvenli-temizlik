@@ -13,6 +13,7 @@ import {createArmGuard} from './arm-guard.mjs';
 import {decisionReasonHTML, lastRunChipHTML, skipRecheckHintHTML, lockVerdictHTML} from './step-last-run.mjs';
 import {UPDATE_CACHE_KEY, UPDATE_DISMISSED_KEY, LATEST_RELEASE_URL, shouldCheckNow, updateCardVisible} from './update-check.mjs';
 import {createLogDrawer} from './log-drawer.mjs';
+import {FIRST_RUN_KEY, shouldShowFirstRun} from './first-run.mjs';
 import {createPlanView} from './plan-view.mjs';
 import {createInventoryView, rememberedFromInfo} from './inventory-view.mjs';
 import {buildErrorReport} from './error-report.mjs';
@@ -62,6 +63,7 @@ document.querySelector('#app').innerHTML = `
 
     <main id="main-content" tabindex="-1">
     <div class="content-scroll" id="panel-temizlik" role="tabpanel" aria-labelledby="tab-temizlik">
+      <div id="first-run-card" hidden></div>
       <div id="restore-card" hidden></div>
       <section>
         <div class="step-title">
@@ -1010,6 +1012,36 @@ document.getElementById("btn-select-none").onclick = () => {
 // Karta bağlı alt sekmeler: ilgili bölümler (adım dosyaları, envanter
 // grupları) kart içinde sekmeli açılır; dosyalar panelin içinde görünür.
 initSubtabClicks(document);
+
+// İlk açılış rehberliği: işaret yoksa üç adımlık akışı özetleyen kart
+// gösterilir; "Anladım" işareti localStorage'a yazıp kartı gizler.
+function renderFirstRunCard() {
+  const el = document.getElementById('first-run-card');
+  if (!el) return;
+  let seen = null;
+  try { seen = localStorage.getItem(FIRST_RUN_KEY); } catch { /* ignore */ }
+  if (!shouldShowFirstRun(seen)) return;
+  el.hidden = false;
+  el.innerHTML = `
+    <div class="result-card first-run-card">
+      <div class="result-head"><h2>${t('firstRun.title')}</h2></div>
+      <ol class="first-run-steps">
+        <li>${t('firstRun.step1')}</li>
+        <li>${t('firstRun.step2')}</li>
+        <li>${t('firstRun.step3')}</li>
+      </ol>
+      <button id="first-run-dismiss" class="btn small primary">${t('firstRun.dismiss')}</button>
+    </div>`;
+  document.getElementById('first-run-dismiss')?.addEventListener('click', () => {
+    try { localStorage.setItem(FIRST_RUN_KEY, '1'); } catch { /* ignore */ }
+    el.hidden = true;
+  });
+  // Baska pencerede kapatilirsa bu pencere de gizler (storage olayi).
+  window.addEventListener('storage', (e) => {
+    if (e.key === FIRST_RUN_KEY && !shouldShowFirstRun(e.newValue)) el.hidden = true;
+  });
+}
+renderFirstRunCard();
 
 const planView = createPlanView({
   document,
