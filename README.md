@@ -728,7 +728,9 @@ gerçek açılış sonrası her etkileşimli öğenin erişilebilir adı, tek
 `main` landmarkı ve skip-link, sekme deseninin tabpanel bağlantısı ve
 roving tabindex'i, başlık sırası ve tema renk kontrastı (AA) doğrulanır.
 Koyu temada soluk metin rengi `#94a3b8` tabanlı değişkenlerden gelir;
-açık temada da aynı kontrast eşiği geçerlidir.
+açık temada da aynı kontrast eşiği geçerlidir. Yüzey renkleri (kartlar,
+sekme hapları, ikincil düğme, girdiler) de tema değişkenlerindedir: açık
+temada koyu "ada" bileşen kalmaz ve denetim bunu sabitler.
 
 ## Testler
 
