@@ -332,6 +332,15 @@ anlamı tablo verir:
   sessizce yitmez — M6 notu burada da sürer).
 - `# sonuc` özet hücresi (sayım anahtarları) kapsam dışıdır; zaten
   anahtar=değer disiplinindedir.
+- Plan ayrıştırıcıları fuzz ile sınanır (deterministik tohum):
+  kabuk tarafında rastgele bozuk plan satırları silme üretemez ve
+  betiği düşürmez (nöbetçi dosyalar sağ kalır; bozuk satır I13 ile
+  atlanır); Go `readPlan` üzerinde `FuzzReadPlan` aynı değişmezleri
+  korur. Bozuk satırın reddi, kod tablosunun (I13) uygulanışıdır —
+  kabul edilmiş sayılmaz. Fuzz bir bulgu çıkardı: gövdedeki sahte
+  `# ozet` başlığı yaşam döngüsü sayısını şişiriyordu — okuyucular
+  özeti artık yalnız başlık bölgesinden (ilk 10 satır, ilk örnek,
+  basamak sınırı) kabul eder.
 
 ### M10. Karar alanı daralması göstergesi: katman durumu + kanal dökümü (11)
 

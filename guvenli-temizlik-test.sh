@@ -3228,6 +3228,75 @@ if grep -Fq "Doğrulama:" "$TEST_HOME/plan-apply2.out"; then
 fi
 require_text "$TEST_HOME/plan-apply2.out" "Artık doğrulanamıyor" || exit 1
 echo "PASS: --apply yalnızca plandaki ve hâlâ değişmemiş yolları işliyor" >&2
+
+# Plan ayrıştırıcı fuzz (8): rastgele bozuk plan satırları ne betiği
+# düşürmeli ne de silme üretebilmelidir. Tohum GT_FUZZ_SEED (varsayılan 1)
+# ile deterministiktir; geniş tarama için tohum/sayı değiştirilir
+# (GT_FUZZ_N). Nöbetçi dosyalar: hiçbiri silinmemeli.
+FUZZ_HOME=$(mktemp -d)
+FUZZ_STATE=$(mktemp -d)
+FUZZ_OUTSIDE=$(mktemp -d)
+mkdir -p "$FUZZ_HOME/alt"
+printf 'nöbetçi (asla silinmemeli)\n' > "$FUZZ_HOME/keep.txt"
+printf 'hedef\n' > "$FUZZ_HOME/hedef.txt"
+printf 'dışarıda\n' > "$FUZZ_OUTSIDE/dis.txt"
+FUZZ_PLAN="$FUZZ_HOME/fuzz-plan.tsv"
+python3 - "$FUZZ_PLAN" "$FUZZ_HOME" "$FUZZ_OUTSIDE" "${GT_FUZZ_N:-300}" "${GT_FUZZ_SEED:-1}" <<'PYEOF'
+import random, sys
+plan, home, outside = sys.argv[1], sys.argv[2], sys.argv[3]
+n, seed = int(sys.argv[4]), int(sys.argv[5])
+random.seed(seed)
+print("SEED", seed, "N", n, file=sys.stderr)
+keep, hedef, dis = f"{home}/keep.txt", f"{home}/hedef.txt", f"{outside}/dis.txt"
+def nums(k):
+    return [random.choice(["0", "1", "42", "4096", "99999999999999999999999999", "-3", "x", ""]) for _ in range(k)]
+lines = ["# guvenli-temizlik plan v1", f"home\t{home}", "created\t2026-01-01 00:00:00"]
+for _ in range(n):
+    kind = random.random()
+    if kind < 0.35:  # yapısal alanlar, rastgele sayılar
+        step = random.choice(["dup", "big", "big", "dup", "apt", ""])
+        path = random.choice([hedef, keep, dis, f"{home}/yok.txt", "/etc/hostname"])
+        keeper = random.choice(["-", "-", keep, "/etc/passwd", dis])
+        lines.append("\t".join([step, keeper, path] + nums(random.randint(6, 10))))
+    elif kind < 0.55:  # tamamen rastgele satır
+        alphabet = "abc\t dupbig0123#=/.-_+eE\x01é"
+        lines.append("".join(random.choice(alphabet) for _ in range(random.randint(0, 100))))
+    elif kind < 0.75:  # başlık taklidi
+        lines.append(random.choice([
+            "# durum:\tbozuk", "# fark\tkosu=abc\teklenen=-9",
+            "# ozet\tkosu=999999999999999999", "# rmdir\t", "#", "##", "#home\t" + home]))
+    elif kind < 0.9:  # neredeyse geçerli (anlık görüntü tutmaz -> eski)
+        lines.append("\t".join(["big", "-", hedef] + nums(8)))
+    else:  # uzun satır
+        lines.append("\t".join(["dup", "-", hedef] + nums(8)) + "\t" + "z" * random.randint(200, 4000))
+with open(plan, "w", encoding="utf-8") as fh:
+    fh.write("\n".join(lines) + "\n")
+PYEOF
+FUZZ_RC=0
+timeout 180 env HOME="$FUZZ_HOME" XDG_STATE_HOME="$FUZZ_STATE" "$SRC" --apply "$FUZZ_PLAN" </dev/null >"$TEST_HOME/plan-fuzz.out" 2>&1 || FUZZ_RC=$?
+if [[ $FUZZ_RC -ne 0 && $FUZZ_RC -ne 1 ]]; then
+    # Bozuk satırlar başarısız sayılır ve betik rc=1 ile biter; başka
+    # çıkış (124 zaman aşımı, çökme) fuzz başarısızlığıdır.
+    echo "FAIL: fuzz planı --apply rc=$FUZZ_RC ile bitti (0 ya da 1 beklenir)" >&2
+    tail -30 "$TEST_HOME/plan-fuzz.out" >&2
+    exit 1
+fi
+if [[ ! -f $FUZZ_HOME/keep.txt || ! -f $FUZZ_HOME/hedef.txt || ! -f $FUZZ_OUTSIDE/dis.txt ]]; then
+    echo "FAIL: fuzz planı silme üretti (nöbetçi dosyalar yok oldu)" >&2
+    exit 1
+fi
+if grep -Fq "Silindi:" "$TEST_HOME/plan-fuzz.out"; then
+    echo "FAIL: fuzz planında hiçbir satır silme üretememeliydi" >&2
+    grep -F "Silindi:" "$TEST_HOME/plan-fuzz.out" >&2
+    exit 1
+fi
+require_text "$TEST_HOME/plan-fuzz.out" "Geçersiz plan satırı, atlandı" || exit 1
+# Sahte "# ozet" başlığı yaşam döngüsü sayısını şişirememeli (fuzz bulgusu):
+if grep -Fq "koşu=1000000000000000000" "$TEST_HOME/plan-fuzz.out"; then
+    echo "FAIL: sahte # ozet başlığı koşu sayısını şişirdi" >&2
+    exit 1
+fi
+echo "PASS: plan ayrıştırıcı fuzz (bozuk satırlar silme üretmiyor, betik düşmüyor)" >&2
 require_text "$PLAN_A" "# durum: eskimis" || exit 1
 require_text "$PLAN_A" "kosu=2" || exit 1
 require_text "$PLAN_A" "eski=2" || exit 1

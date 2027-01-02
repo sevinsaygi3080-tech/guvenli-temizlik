@@ -2161,7 +2161,10 @@ func readPlan(path string) (PlanInfo, error) {
 	var listedSignals [][]string
 	var listedRecs [][]string
 	scanner := bufio.NewScanner(f)
+	lineNo := 0
+	ozetSeen := false
 	for scanner.Scan() {
+		lineNo++
 		line := scanner.Text()
 		// Yaşam döngüsü üstbilgisi koşulsuz ayrıştırılır (ham satır sayısı
 		// 11 alanın altında kaldığı için aşağıdaki kapıya takılmaz).
@@ -2195,7 +2198,11 @@ func readPlan(path string) (PlanInfo, error) {
 			info.DiffPrevCreated = strings.TrimSpace(strings.TrimPrefix(line, "# fark_oncesi\t"))
 			continue
 		}
-		if line == "# ozet" || strings.HasPrefix(line, "# ozet\t") {
+		// # ozet yalnız başlık bölgesinde ve ilk örnekte okunur
+		// (kabuk plan_summary_read ile aynı kapı; gövdedeki sahte
+		// başlık yaşam döngüsü sayısını şişiremez).
+		if !ozetSeen && lineNo <= 10 && (line == "# ozet" || strings.HasPrefix(line, "# ozet\t")) {
+			ozetSeen = true
 			for _, kv := range strings.Split(line, "\t")[1:] {
 				k, v, ok := strings.Cut(kv, "=")
 				if !ok {
