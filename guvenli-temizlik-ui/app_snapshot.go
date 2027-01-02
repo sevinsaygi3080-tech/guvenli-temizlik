@@ -30,8 +30,61 @@ func (a *App) RestoreStateSnapshot() (bool, error) {
 	return restoreStateSnapshot(dir)
 }
 
+// resolvedDir, dizinin sembolik bağları çözülmüş mutlak hâlini döner;
+// çözülemezse temizlenmiş yolun kendisini (sözlüksel yedek).
+func resolvedDir(dir string) string {
+	if real, err := filepath.EvalSymlinks(filepath.Clean(dir)); err == nil {
+		return real
+	}
+	return filepath.Clean(dir)
+}
+
+// writeRestoredFile, içeriği hedefe geçici dosya + yeniden adlandırma ile
+// yazar; hedef son bir sembolik bağ ise dokunmaz (yazma bağı izlemez).
+// Hedef üst dizininin çözülmüş hâli izinli dizinlerden biriyse yazar.
+func writeRestoredFile(dest string, content []byte, allowedDirs []string) bool {
+	cleanDest := filepath.Clean(dest)
+	parent := filepath.Dir(cleanDest)
+	realParent := resolvedDir(parent)
+	parentOK := false
+	for _, dir := range allowedDirs {
+		if realParent == resolvedDir(dir) {
+			parentOK = true
+			break
+		}
+	}
+	if !parentOK {
+		return false
+	}
+	if fi, err := os.Lstat(cleanDest); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return false
+	}
+	tmp, err := os.CreateTemp(parent, ".guvenli-temizlik-restore-*")
+	if err != nil {
+		return false
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(content); err != nil {
+		tmp.Close()
+		return false
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return false
+	}
+	if err := tmp.Close(); err != nil {
+		return false
+	}
+	return os.Rename(tmpName, cleanDest) == nil
+}
+
 func restoreStateSnapshot(planStateDir string) (bool, error) {
 	snapDir := filepath.Join(planStateDir, stateSnapshotDirName)
+	// Görüntü dizini sembolik bağ ise izleme: manifest/icerik disari okunur.
+	if fi, err := os.Lstat(snapDir); err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+		return false, nil
+	}
 	data, err := os.ReadFile(filepath.Join(snapDir, stateSnapshotManifest))
 	if err != nil {
 		return false, nil
@@ -42,22 +95,26 @@ func restoreStateSnapshot(planStateDir string) (bool, error) {
 		stateSnapshotKesifName:    true,
 		stateSnapshotEnvanterName: true,
 	}
+	allowedDirs := []string{planStateDir, scriptDir}
 	restored := false
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 		name, dest, ok := strings.Cut(line, "\t")
 		if !ok || !allowed[name] || name != filepath.Base(name) {
 			continue
 		}
-		cleanDest := filepath.Clean(dest)
-		parent := filepath.Dir(cleanDest)
-		if parent != filepath.Clean(planStateDir) && parent != filepath.Clean(scriptDir) {
+		if filepath.Base(filepath.Clean(dest)) != name {
 			continue
 		}
-		content, err := os.ReadFile(filepath.Join(snapDir, name))
+		src := filepath.Join(snapDir, name)
+		// Görüntü dosyası sembolik bağ ya da duzenli dosya degilse atla.
+		if fi, err := os.Lstat(src); err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		content, err := os.ReadFile(src)
 		if err != nil {
 			continue
 		}
-		if err := os.WriteFile(cleanDest, content, 0o644); err == nil {
+		if writeRestoredFile(dest, content, allowedDirs) {
 			restored = true
 		}
 	}
