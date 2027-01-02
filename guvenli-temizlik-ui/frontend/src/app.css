@@ -661,6 +661,21 @@ textarea:focus-visible,
   margin-bottom: 8px;
 }
 
+.first-run-card .result-head h2 {
+  font-size: 0.95rem;
+  margin: 0;
+}
+
+.first-run-steps {
+  margin: 4px 0 10px;
+  padding-left: 20px;
+  color: var(--text-primary);
+}
+
+.first-run-steps li {
+  margin: 3px 0;
+}
+
 .result-head h3 {
   font-size: 0.9rem;
   margin: 0;
