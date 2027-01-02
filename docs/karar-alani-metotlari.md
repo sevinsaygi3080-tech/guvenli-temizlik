@@ -230,7 +230,7 @@ insan dili cinsi konsol/günlük metnindedir):
 |---|---|---|
 | G7 | araç yok | gerekli ikili PATH'te yok |
 | G8 | yol yok | hedef dizin yok (var ama boş dizin G1'dir) |
-| G9 | kaynak yok | docker daemon'ına ulaşılamıyor / sudo yok / HOME kökü geçersiz |
+| G9 | kaynak yok | docker daemon'ına ulaşılamıyor / sudo yok / HOME-XDG kökü yok ya da geçersiz |
 
 - Betik `pencere_teshisi` işlevi ölçümden önce sorulur; kapalı pencere
   boş yere ölçüm ve onay üretmez. Öncelik araç → yol → kaynak; XDG
@@ -242,6 +242,13 @@ insan dili cinsi konsol/günlük metnindedir):
   G9 ile atlanır (ön-denetime taşınmıştır; önceki davranışla aynı
   olgu, farklı kayıt yeri). npm/docker araç yokluğu eskiden yalnız
   konsol satırıydı; artık G7 kaydı vardır.
+- Teşhis bir gözlem anının kaydıdır: yoklamadan sonra ortaya çıkan
+  iş (sonradan kurulan araç, açılan daemon) bir sonraki koşuda
+  görünür; aynı koşuda pencere yeniden yoklanmaz. npm yol yoklaması
+  varsayılan dizinle yetinmez; `NPM_CONFIG_CACHE` ve npm'in etkin
+  çözümlemesi (`npm config get cache`) de yoklanır — yapılandırılmış
+  önbellek "yol yok" sayılmaz. Docker yoklaması sınırlıdır (5 sn):
+  asılı daemon koşuyu bekletmez, G9 yazar.
 - pycache'te yol penceresi sorgulanmaz: ev dizini taraması `--pahalı`
   sözü gereği onaydan önce yapılmaz; orada yalnız HOME kaynağı
   teşhis edilir. dup/big bu kapsama girmez (clean_step yolundan

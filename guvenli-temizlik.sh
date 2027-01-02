@@ -4496,6 +4496,27 @@ _pencere_dizin_var_mi() {
     return 1
 }
 
+# Docker daemon'ına sınırlı yoklama: asılı kalan bir daemon koşuyu
+# sonsuza dek bekletmesin diye 5 sn ile sınırlanır (timeout yoksa düz
+# çağrı — önceki davranış). Dağıtım önbilgisi de bu kapıdan geçer.
+# npm'in etkin önbellek dizini var mı? Yalnızca yol yoklamasında,
+# varsayılan dizin bulunamadığında sorulur (ölçüm yolu bunu çağırmaz;
+# ölçümün KB kayması gerekçesiyle npm_cache_dir bilinçli olarak kendi
+# çözümlemesini yapar).
+_npm_etkin_onbellek_var_mi() {
+    local etkin=""
+    etkin=$(npm config get cache 2>/dev/null) || return 1
+    [[ -n $etkin && -d $etkin ]]
+}
+
+docker_erisim_var_mi() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 5 docker info >/dev/null 2>&1
+    else
+        docker info >/dev/null 2>&1
+    fi
+}
+
 # Pencere koşulu teşhisi (10.1, M8): adımın uygulanabilirliği değerlendirme
 # aracının, hedef yolun ve dış koşulun (kaynağın) aynı anda açık olmasına
 # bağlıdır. Kapalı pencereyi adlandırır; tümü açıksa boş döner. Çıktı:
@@ -4516,32 +4537,52 @@ pencere_teshisi() {
     local step=$1
     case $step in
         apt)
-            if ! command -v apt >/dev/null 2>&1 && ! command -v apt-get >/dev/null 2>&1; then
-                printf 'arac\tapt/apt-get bulunamadı\n'; return 0
-            fi
+            # do_apt `apt clean`/`apt autoclean` çalıştırır; apt-get tek
+            # başına pencereyi açmaz (teşhis, temizlik adımının gerçekten
+            # çağırdığı ikiliyi yoklar).
+            command -v apt >/dev/null 2>&1 || { printf 'arac\tapt bulunamadı\n'; return 0; }
             [[ -d /var/cache/apt/archives ]] || { printf 'yol\t/var/cache/apt/archives yok\n'; return 0; }
             command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
         journal)
             command -v journalctl >/dev/null 2>&1 || { printf 'arac\tjournalctl bulunamadı\n'; return 0; }
+            [[ -d /var/log/journal || -d /run/log/journal ]] || { printf 'yol\tgünlük dizini yok (/var/log/journal, /run/log/journal)\n'; return 0; }
             command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
         tmpfiles)
             command -v systemd-tmpfiles >/dev/null 2>&1 || { printf 'arac\tsystemd-tmpfiles bulunamadı\n'; return 0; }
             command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
         npm)
             command -v npm >/dev/null 2>&1 || { printf 'arac\tnpm bulunamadı\n'; return 0; }
-            [[ -d "$(npm_cache_dir)" ]] || printf 'yol\tnpm önbellek dizini yok\n' ;;
+            # Yol yoklaması etkin önbelleği yoklar: varsayılan dizin yoksa
+            # NPM_CONFIG_CACHE ve npm'in kendi çözümlemesi de sorulur —
+            # yapılandırılmış önbellek, varsayılan yok diye atlanmaz
+            # (ölçüm yolu aynı npm_cache_dir'dir; temizlik npm'in etkin
+            # yapılandırmasına gider, teşhis de onu yoklar).
+            if [[ ! -d "$(npm_cache_dir)" ]] \
+                && { [[ -z ${NPM_CONFIG_CACHE:-} || ! -d $NPM_CONFIG_CACHE ]] \
+                    && ! _npm_etkin_onbellek_var_mi; }; then
+                printf 'yol\tnpm önbellek dizini yok\n'
+            fi ;;
         docker)
             command -v docker >/dev/null 2>&1 || { printf 'arac\tdocker bulunamadı\n'; return 0; }
-            docker info >/dev/null 2>&1 || printf 'kaynak\tdocker daemon\x27ına ulaşılamıyor\n' ;;
-        pip)
-            xdg_cache_base >/dev/null 2>&1 || { printf 'kaynak\tHOME/XDG önbellek kökü geçersiz\n'; return 0; }
-            _pencere_dizin_var_mi python_cache_dirs || printf 'yol\tpip/uv önbellek dizini yok\n' ;;
-        cache)
-            xdg_cache_base >/dev/null 2>&1 || { printf 'kaynak\tHOME/XDG önbellek kökü geçersiz\n'; return 0; }
-            _pencere_dizin_var_mi regenerable_cache_dirs || printf 'yol\tönbellek dizini yok\n' ;;
-        browsercache)
-            xdg_cache_base >/dev/null 2>&1 || { printf 'kaynak\tHOME/XDG önbellek kökü geçersiz\n'; return 0; }
-            _pencere_dizin_var_mi browser_cache_dirs || printf 'yol\ttarayıcı önbellek dizini yok\n' ;;
+            docker_erisim_var_mi || printf 'kaynak\tdocker daemon\x27ına ulaşılamıyor\n' ;;
+        pip|cache|browsercache)
+            # Kökün kendisi geçersizse kaynak sayılır (yanlış "yol yok"
+            # yerine): HOME yokluğu ya da açıkça tanımlı XDG_CACHE_HOME'un
+            # var olmaması. Geçerli HOME'da varsayılan .cache kökünün
+            # olmaması ise hedef dizinlerin yokluğudur (yol) — kök yokken
+            # soru zaten dizin listesine iner.
+            local kok=""
+            kok=$(xdg_cache_base 2>/dev/null) || { printf 'kaynak\tHOME/XDG önbellek kökü geçersiz\n'; return 0; }
+            if [[ -n ${XDG_CACHE_HOME:-} ]]; then
+                [[ -d $kok ]] || { printf 'kaynak\tHOME/XDG önbellek kökü geçersiz\n'; return 0; }
+            else
+                [[ -d ${HOME:-} ]] || { printf 'kaynak\tHOME bulunamadı\n'; return 0; }
+            fi
+            case $step in
+                pip) _pencere_dizin_var_mi python_cache_dirs || printf 'yol\tpip/uv önbellek dizini yok\n' ;;
+                cache) _pencere_dizin_var_mi regenerable_cache_dirs || printf 'yol\tönbellek dizini yok\n' ;;
+                browsercache) _pencere_dizin_var_mi browser_cache_dirs || printf 'yol\ttarayıcı önbellek dizini yok\n' ;;
+            esac ;;
         pycache)
             [[ -n ${HOME:-} && -d $HOME ]] || printf 'kaynak\tHOME bulunamadı\n' ;;
         crash)
@@ -4551,9 +4592,12 @@ pencere_teshisi() {
             [[ -d /var/lib/systemd/coredump ]] || { printf 'yol\t/var/lib/systemd/coredump yok\n'; return 0; }
             command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
         oldlogs)
+            command -v find >/dev/null 2>&1 || { printf 'arac\tfind bulunamadı\n'; return 0; }
+            command -v du >/dev/null 2>&1 || { printf 'arac\tdu bulunamadı\n'; return 0; }
             [[ -d /var/log ]] || { printf 'yol\t/var/log yok\n'; return 0; }
             command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
         aptlists)
+            command -v find >/dev/null 2>&1 || { printf 'arac\tfind bulunamadı\n'; return 0; }
             [[ -d /var/lib/apt/lists ]] || { printf 'yol\t/var/lib/apt/lists yok\n'; return 0; }
             command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
     esac
@@ -7389,10 +7433,12 @@ fi
 
 if step_wanted docker; then
     section "5. DOCKER"
-    # Önbilgi yalnız docker varken basılır; pencere teşhisi (araç yok /
-    # daemon yok) clean_step içindedir ve G7/G9 kaydını o yazar. Eskiden
-    # araç yok kolu yalnız konsol satırı bırakır, adım günlüğüne iz yazmazdı.
-    if command -v docker >/dev/null 2>&1; then
+    # Önbilgi yalnız docker var VE daemon erişilebilirken basılır; kapalı
+    # pencere (araç yok / daemon yok) clean_step teşhisine bırakılır ve
+    # G7/G9 kaydını o yazar. Eskiden araç yok kolu yalnız konsol satırı
+    # bırakır, adım günlüğüne iz yazmazdı. Yoklama sınırlıdır: asılı
+    # daemon önbilgide bekletmez.
+    if command -v docker >/dev/null 2>&1 && docker_erisim_var_mi; then
         docker system df || echo "Docker alan kullanımı okunamadı."
 
         echo
