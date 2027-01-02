@@ -694,6 +694,52 @@ fi
 echo "PASS: asılı daemon sınırlı yoklamayla G9 veriyor" >&2
 rm -rf "$PENCERE_HOME" "$PENCERE_YOL_HOME" "$PENCERE_FARM" "$PENCERE_DOCKER_BIN"
 
+# Kontrol: işlem günlüğü ayrıntı kodları (M9) — etkileşimli big koşusu
+# secildi/basladi/bitti satırlarına I15/I14/I9 yazar (bayt yükü sayı);
+# --islem-gunlugu gösterimi kodu insan diline çevirir. Eski serbest
+# metin ve alan sayısı bozuk kod aynen gösterilir.
+M9_HOME="$TEST_HOME/m9-home"
+mkdir -p "$M9_HOME/proj" "$M9_HOME/.config" "$M9_HOME/.local/state"
+head -c 8192 /dev/zero > "$M9_HOME/proj/buyuk.bin"
+run_real "$TEST_HOME/m9.out" "1" \
+    env HOME="$M9_HOME" XDG_CONFIG_HOME="$M9_HOME/.config" \
+    XDG_STATE_HOME="$M9_HOME/.local/state" MIN_FILE_BYTES=4096 \
+    "$SRC" --sadece big || true
+M9_JOURNAL="$M9_HOME/.local/state/guvenli-temizlik/islem-gunlugu-big.tsv"
+[[ -r $M9_JOURNAL ]] || { echo "FAIL: big işlem günlüğü yok" >&2; exit 1; }
+grep -Eq $'^secildi\tbig\t.*\tI15:[0-9]+$' "$M9_JOURNAL" || { echo "FAIL: secildi I15:<bayt> yazmadı" >&2; cat "$M9_JOURNAL" >&2; exit 1; }
+grep -Eq $'^basladi\tbig\t.*\tI14$' "$M9_JOURNAL" || { echo "FAIL: basladi I14 yazmadı" >&2; cat "$M9_JOURNAL" >&2; exit 1; }
+grep -Eq $'^bitti\tbig\t.*\tI9:[0-9]+$' "$M9_JOURNAL" || { echo "FAIL: bitti I9:<bayt> yazmadı" >&2; cat "$M9_JOURNAL" >&2; exit 1; }
+echo "PASS: işlem günlüğü ayrıntıları kodlu yazılıyor (I15/I14/I9)" >&2
+rm -rf "$M9_HOME"
+
+# Göster çevirisi: kod -> etiket; eski metin ve bozuk kod ham.
+M9_FIX="$TEST_HOME/m9-fixture.tsv"
+cat > "$M9_FIX" <<'FIXEOF'
+# islem-gunlugu	2
+# kaynak	plan
+# baglam	plan-uygula
+# baslangic	2026-01-01 10:00:00
+# durum	suruyor
+secildi	big	/ev/a	I15:6000
+basladi	big	/ev/a	I14
+hata	big	/ev/b	I12
+secildi	dup	/ev/c	I15:-
+hata	dup	/ev/d	izin yok
+hata	plan	/ev/e	I9
+FIXEOF
+env HOME="$TEST_HOME" XDG_STATE_HOME="$TEST_STATE" \
+    "$SRC" --islem-gunlugu "$M9_FIX" >"$TEST_HOME/m9-goster.out" 2>&1 || true
+require_text "$TEST_HOME/m9-goster.out" "[KALDI] dup  /ev/c  (seçildi (ölçülemedi))" || exit 1
+require_text "$TEST_HOME/m9-goster.out" "[HATA]  big  /ev/b  (silinemedi)" || exit 1
+require_text "$TEST_HOME/m9-goster.out" "[HATA]  dup  /ev/d  (izin yok)" || exit 1
+require_text "$TEST_HOME/m9-goster.out" "[HATA]  plan  /ev/e  (I9)" || exit 1
+if grep -Fq "I12" "$TEST_HOME/m9-goster.out"; then
+    echo "FAIL: ham I12 kodu gösterime sızdı" >&2
+    exit 1
+fi
+echo "PASS: gösterim kodları çeviriyor, eski/bozuk ayrıntı ham kalıyor" >&2
+
 # Kontrol: etkileşimli büyük dosya adımı da makbuz üretir; silinen yol
 # ikinci kez denetlenir ve log satırı doğrulanan sayısını taşır.
 BIG_RC_HOME="$TEST_HOME/big-receipt-home"

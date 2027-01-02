@@ -825,3 +825,57 @@ func TestReadStepRuns(t *testing.T) {
 		t.Errorf("kayıp günlük boş dönmeliydi: %v", got)
 	}
 }
+
+func TestIslemAyrintiMetni(t *testing.T) {
+	cases := map[string]string{
+		"I1":          "kök dışında",
+		"I7":          "plandan sonra değişmiş",
+		"I12":         "silinemedi",
+		"I14":         "silme",
+		"I9:6000":     "silindi (6000 bayt)",
+		"I10:42":      "çöp kutusuna taşındı (42 bayt)",
+		"I15:-":       "seçildi (ölçülemedi)",
+		// Eski serbest metin aynen geçer (geriye dönüklük).
+		"plandan_sonra_degismis": "plandan_sonra_degismis",
+		"silindi 1,2 MB":         "silindi 1,2 MB",
+		"izin yok":               "izin yok",
+		// Katı alan sayısı: bozuk kod ham gösterilir.
+		"I9":        "I9",
+		"I1:5":      "I1:5",
+		"I99":       "I99",
+		"I9:abc":    "I9:abc",
+		"I9:1:2":    "I9:1:2",
+		"":          "",
+	}
+	for in, want := range cases {
+		if got := islemAyrintiMetni(in); got != want {
+			t.Errorf("islemAyrintiMetni(%q) = %q, beklenen %q", in, got, want)
+		}
+	}
+}
+
+func TestReadIslemGunluguCodedDetails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "islem.tsv")
+	body := "# durum\tsuruyor\n" +
+		"# kaynak\tplan\n" +
+		"secildi\tbig\t/ev/a\tI15:6000\n" +
+		"hata\tbig\t/ev/b\tI12\n" +
+		"atlandi\tdup\t/ev/c\tplandan_sonra_degismis\n" +
+		"basladi\tdup\t/ev/d\tI14\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, text := readIslemGunlugu(path)
+	for _, want := range []string{
+		"[KALDI] big  /ev/a  seçildi (6000 bayt)",
+		"[HATA] big  /ev/b  silinemedi",
+		"[KALDI] dup  /ev/d  silme",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("kodlu ayrıntı metinde bulunamadı: %q\n--- metin ---\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "I12") || strings.Contains(text, "I15:") {
+		t.Errorf("ham kod metne sızmamalıydı:\n%s", text)
+	}
+}

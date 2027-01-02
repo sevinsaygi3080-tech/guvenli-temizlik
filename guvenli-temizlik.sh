@@ -2760,7 +2760,7 @@ trash_empty_all() {
     local islem_gunlugu="$root/islem-gunlugu.tsv"
     islem_gunlugu_baslat "$islem_gunlugu" "$root" "cop-kutusu-bosalt"
     for idx in "${!paths[@]}"; do
-        islem_gunlugu_secildi "$islem_gunlugu" "cop" "${paths[idx]}" "$(basename -- "${paths[idx]}") $(human_bytes "${sizes[idx]}")"
+        islem_gunlugu_secildi "$islem_gunlugu" "cop" "${paths[idx]}" "I15:$(_guvenli_bayt_yuk "${sizes[idx]}")"
     done
     printf '  İşlem günlüğü: %s\n' "$islem_gunlugu"
     log_line "İşlem günlüğü: $islem_gunlugu"
@@ -2768,20 +2768,20 @@ trash_empty_all() {
         dir=${paths[idx]}
         if [[ $dir != "$root"/* ]]; then
             printf '  Güvenlik: kök dışında, atlandı: %s\n' "$dir" >&2
-            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "cop" "$dir" "kok_disinda"
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "cop" "$dir" "I1"
             continue
         fi
-        islem_gunlugu_olay "$islem_gunlugu" "basladi" "cop" "$dir" "kalici_silme"
+        islem_gunlugu_olay "$islem_gunlugu" "basladi" "cop" "$dir" "I14"
         _iz_origins=$(iz_cop_ozgun_yollar "$dir")
         if rm -rf -- "$dir"; then
             deleted=$((deleted + 1))
             while IFS= read -r _iz_o; do
                 [[ -n $_iz_o ]] && iz_kaydi_yaz silindi "$_iz_o" cop-bosaltma
             done <<<"$_iz_origins"
-            islem_gunlugu_olay "$islem_gunlugu" "bitti" "cop" "$dir" "silindi $(human_bytes "${sizes[idx]}")"
+            islem_gunlugu_olay "$islem_gunlugu" "bitti" "cop" "$dir" "I9:$(_guvenli_bayt_yuk "${sizes[idx]}")"
         else
             printf '  Silinemedi: %s\n' "$dir" >&2
-            islem_gunlugu_olay "$islem_gunlugu" "hata" "cop" "$dir" "silinemedi"
+            islem_gunlugu_olay "$islem_gunlugu" "hata" "cop" "$dir" "I12"
         fi
     done
     IFS=$'\t' read -r verified unverified <<<"$(receipt_verify_paths "${paths[@]}")"
@@ -3350,14 +3350,14 @@ dup_prune() {
             _ig_dup_ready=1
         fi
         for i in "${!targets[@]}"; do
-            islem_gunlugu_secildi "$_ig_dup" "dup" "${targets[i]}" "$(human_bytes "$size")"
+            islem_gunlugu_secildi "$_ig_dup" "dup" "${targets[i]}" "I15:$(_guvenli_bayt_yuk "$size")"
         done
         printf '    İşlem günlüğü: %s\n' "$_ig_dup" 
         for i in "${!targets[@]}"; do
             path=${targets[i]}
             IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode \
                 snap_mtime snap_ctime snap_links <<<"${target_snapshots[i]}"
-            islem_gunlugu_olay "$_ig_dup" "basladi" "dup" "$path" "silme"
+            islem_gunlugu_olay "$_ig_dup" "basladi" "dup" "$path" "I14"
             if remove_selected_home_file "$path" "$snap_home_device" "$snap_home_inode" \
                 "$snap_size" "$snap_device" "$snap_inode" "$snap_mtime" "$snap_ctime" \
                 "$snap_links" "$keeper_path"; then
@@ -3365,11 +3365,11 @@ dup_prune() {
                 deleted_here=$((deleted_here + 1))
                 files_deleted=$((files_deleted + 1))
                 TOTAL_GAIN=$((${TOTAL_GAIN:-0} + size))
-                islem_gunlugu_olay "$_ig_dup" "bitti" "dup" "$path" "silindi $(human_bytes "$size")"
+                islem_gunlugu_olay "$_ig_dup" "bitti" "dup" "$path" "I9:$(_guvenli_bayt_yuk "$size")"
             else
                 delete_failed=$((delete_failed + 1))
                 echo "    Dosya silinmedi: $path" >&2
-                islem_gunlugu_olay "$_ig_dup" "hata" "dup" "$path" "silinemedi"
+                islem_gunlugu_olay "$_ig_dup" "hata" "dup" "$path" "I12"
             fi
         done
 
@@ -3627,14 +3627,14 @@ report_big_files() {
     local _ig="${XDG_STATE_HOME:-$HOME/.local/state}/guvenli-temizlik/islem-gunlugu-big.tsv"
     islem_gunlugu_baslat "$_ig" "buyuk-dosyalar" "big"
     for idx in "${selected[@]}"; do
-        islem_gunlugu_secildi "$_ig" "big" "${paths[idx]}" "$(human_bytes "${sizes[idx]}")"
+        islem_gunlugu_secildi "$_ig" "big" "${paths[idx]}" "I15:$(_guvenli_bayt_yuk "${sizes[idx]}")"
     done
     printf '  İşlem günlüğü: %s\n' "$_ig"
     for idx in "${selected[@]}"; do
         path=${paths[idx]}
         IFS=$'\t' read -r snap_home_device snap_home_inode snap_size snap_device snap_inode snap_mtime snap_ctime snap_links \
             <<<"${snapshots[idx]}"
-        islem_gunlugu_olay "$_ig" "basladi" "big" "$path" "silme"
+        islem_gunlugu_olay "$_ig" "basladi" "big" "$path" "I14"
         if remove_selected_home_file "$path" "$snap_home_device" "$snap_home_inode" \
             "${sizes[idx]}" "$snap_device" "$snap_inode" "$snap_mtime" "$snap_ctime" "$snap_links"; then
             deleted=$((deleted + 1))
@@ -3642,15 +3642,15 @@ report_big_files() {
             deleted_paths+=("$path")
             if (( TRASH_MODE == 1 )); then
                 printf '  Çöp kutusuna taşındı: %s\n' "$path"
-                islem_gunlugu_olay "$_ig" "bitti" "big" "$path" "cop_kutusuna_tasindi $(human_bytes "${sizes[idx]}")"
+                islem_gunlugu_olay "$_ig" "bitti" "big" "$path" "I10:$(_guvenli_bayt_yuk "${sizes[idx]}")"
             else
                 printf '  Silindi: %s\n' "$path"
-                islem_gunlugu_olay "$_ig" "bitti" "big" "$path" "silindi $(human_bytes "${sizes[idx]}")"
+                islem_gunlugu_olay "$_ig" "bitti" "big" "$path" "I9:$(_guvenli_bayt_yuk "${sizes[idx]}")"
             fi
         else
             failed=$((failed + 1))
             printf '  Dosya silinmedi: %s\n' "$path" >&2
-            islem_gunlugu_olay "$_ig" "hata" "big" "$path" "silinemedi"
+            islem_gunlugu_olay "$_ig" "hata" "big" "$path" "I12"
         fi
     done
 
@@ -5263,6 +5263,30 @@ islem_gunlugu_baslat() {
     islem_gunlugu_yaz "$dosya" "# durum" "suruyor"
 }
 
+# İşlem günlüğü ayrıntı kodları (10.1 sonrası M9, kapalı liste): ayrıntı
+# hücresi I<kod>[:<bayt|->] taşır; '-' ölçülemeyen bayt yüküdür. Kodlar
+# mekanizma adı taşımaz (24.5); anlamı yalnız aşağıdaki tablo ve
+# docs/karar-alani-metotlari.md (M9) verir. Okuyucular (CLI göster /
+# arayüz metni) kodu insan dili etikete çevirir; eski serbest metin
+# ayrıntı (örn. "plandan_sonra_degismis") aynen gösterilir.
+#   I1 atlandı, kök dışında              I9 bitti, silindi (bayt)
+#   I2 atlandı, ev dizini dışında        I10 bitti, çöp kutusuna taşındı (bayt)
+#   I3 atlandı, tutulan ev dışında       I11 bitti, dizin kaldırıldı
+#   I4 atlandı, tutulan yok              I12 hata, silinemedi
+#   I5 atlandı, tutulan olarak işaretli  I13 hata, geçersiz plan satırı
+#   I6 atlandı, doğrulanamadı            I14 başladı, silme
+#   I7 atlandı, plandan sonra değişmiş   I15 seçildi (bayt)
+#   I8 atlandı, dizin boş değil
+# Bayt yükü sayı değilse '-' yazılır: bozuk yük "ölçülemedi"dir, uydurma
+# sayı değildir.
+_guvenli_bayt_yuk() {
+    if [[ ${1:-} =~ ^[0-9]+$ ]]; then
+        printf '%s' "$1"
+    else
+        printf '%s' '-'
+    fi
+}
+
 islem_gunlugu_secildi() {
     # $1: günlük dosyası  $2: adım  $3: yol  $4: ayrıntı (isteğe bağlı)
     islem_gunlugu_yaz "$1" "secildi" "$2" "$3" "${4:-}"
@@ -5320,6 +5344,58 @@ islem_gunlugu_ozet() {
     ' "$dosya"
 }
 
+# İşlem günlüğü ayrıntı kodunu (M9) insan diline çevirir. Katı alan
+# sayısı: bayt taşımayan kodda yük ya da bayt kodunda eksik/fazla yük
+# ham bırakan ayrıntıyı olduğu gibi döndürür (bozuk kayıt geçerli
+# sonuç gibi görünmez). Eski serbest metin de aynen geçer.
+islem_ayrinti_metin() {
+    local d=$1 etiket="" yuk=""
+    if [[ $d =~ ^I([0-9]+)(:([0-9]+|-))?$ ]]; then
+        local kod=${BASH_REMATCH[1]} alanlar=0
+        [[ -n ${BASH_REMATCH[3]:-} ]] && alanlar=1
+        yuk=${BASH_REMATCH[3]:-}
+        case $kod in
+            1) etiket="kök dışında" ;;
+            2) etiket="ev dizini dışında" ;;
+            3) etiket="tutulan ev dizini dışında" ;;
+            4) etiket="tutulan yok" ;;
+            5) etiket="tutulan olarak işaretli" ;;
+            6) etiket="doğrulanamadı" ;;
+            7) etiket="plandan sonra değişmiş" ;;
+            8) etiket="dizin boş değil" ;;
+            9) etiket="silindi" ;;
+            10) etiket="çöp kutusuna taşındı" ;;
+            11) etiket="dizin kaldırıldı" ;;
+            12) etiket="silinemedi" ;;
+            13) etiket="geçersiz plan satırı" ;;
+            14) etiket="silme" ;;
+            15) etiket="seçildi" ;;
+            *) etiket="" ;;
+        esac
+        if [[ -n $etiket ]]; then
+            case $kod in
+                9|10|15)
+                    if (( alanlar == 1 )); then
+                        if [[ $yuk == "-" ]]; then
+                            printf '%s (ölçülemedi)' "$etiket"
+                        else
+                            printf '%s %s' "$etiket" "$(human_bytes "$yuk")"
+                        fi
+                        return 0
+                    fi
+                    ;;
+                *)
+                    if (( alanlar == 0 )); then
+                        printf '%s' "$etiket"
+                        return 0
+                    fi
+                    ;;
+            esac
+        fi
+    fi
+    printf '%s' "$d"
+}
+
 # Günlüğü CLI için okunur biçimde basar.
 islem_gunlugu_goster() {
     local dosya=$1
@@ -5371,7 +5447,7 @@ islem_gunlugu_goster() {
         IFS=$'\t' read -r st step yol ayr <<<"$line"
         case $st in
             basladi|bekliyor)
-                printf '  [KALDI] %s  %s  %s\n' "$step" "$yol" "${ayr:+($ayr)}"
+                printf '  [KALDI] %s  %s  %s\n' "$step" "$yol" "${ayr:+($(islem_ayrinti_metin "$ayr"))}"
                 shown=$((shown+1))
                 ;;
         esac
@@ -5381,7 +5457,7 @@ islem_gunlugu_goster() {
     for line in "${rows[@]}"; do
         IFS=$'\t' read -r st step yol ayr <<<"$line"
         if [[ $st == "hata" ]]; then
-            printf '  [HATA]  %s  %s  %s\n' "$step" "$yol" "${ayr:+($ayr)}"
+            printf '  [HATA]  %s  %s  %s\n' "$step" "$yol" "${ayr:+($(islem_ayrinti_metin "$ayr"))}"
             shown=$((shown+1))
         fi
         (( shown >= 20 )) && { echo "  ... (hatalar günlükte: $dosya)"; break; }
@@ -5492,7 +5568,8 @@ apply_plan() {
         case $_jl in ""|"#"*|"home"$'\t'*|"created"$'\t'*) continue ;; esac
         IFS=$'\t' read -r _js _jk _jp _jsnap <<<"$_jl"
         [[ $_js =~ ^(dup|big)$ && -n $_jp ]] || continue
-        islem_gunlugu_secildi "$islem_gunlugu" "$_js" "$_jp" "plan-satiri"
+        IFS=$'\t' read -r _sf1 _sf2 _sf3 _sfrest <<<"$_jsnap"
+        islem_gunlugu_secildi "$islem_gunlugu" "$_js" "$_jp" "I15:$(_guvenli_bayt_yuk "${_sf3:-}")"
     done < "$file" 
     log_line "=== Plan uygulanıyor: $file ==="
     log_line "İşlem günlüğü: $islem_gunlugu"
@@ -5553,14 +5630,14 @@ apply_plan() {
         if [[ ! $step =~ ^(dup|big)$ || -z $path ]] || (( invalid )); then
             printf '  Geçersiz plan satırı, atlandı: %s\n' "$line" >&2
             failed=$((failed + 1))
-            islem_gunlugu_olay "$islem_gunlugu" "hata" "${step:-plan}" "${path:-$line}" "gecersiz_plan_satiri"
+            islem_gunlugu_olay "$islem_gunlugu" "hata" "${step:-plan}" "${path:-$line}" "I13"
             continue
         fi
         planned=$((planned + 1))
         if [[ $path != "$HOME"/* ]]; then
             printf '  Ev dizini dışında, silinmedi: %s\n' "$path"
             skipped=$((skipped + 1))
-            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "ev_dizini_disinda"
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "I2"
             continue
         fi
         keeper_arg=""
@@ -5568,43 +5645,43 @@ apply_plan() {
             if [[ $keeper != "$HOME"/* ]]; then
                 printf '  Tutulacak dosya ev dizini dışında, silinmedi: %s\n' "$path"
                 skipped=$((skipped + 1))
-                islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "tutulan_ev_dizini_disinda"
+                islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "I3"
                 continue
             fi
             keeper_arg=$keeper
         elif [[ $step == "dup" ]]; then
             printf '  Plan satırında tutulacak dosya yok, silinmedi: %s\n' "$path"
             skipped=$((skipped + 1))
-            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "tutulan_yok"
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "I4"
             continue
         fi
         if [[ $step == "big" && -n ${keepers["$path"]:-} ]]; then
             printf '  Aynı planda tutulacak dosya olarak geçiyor, silinmedi: %s\n' "$path"
             skipped=$((skipped + 1))
-            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "tutulan_olarak_isaretli"
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "I5"
             continue
         fi
         if ! current=$(snapshot_home_file "$path"); then
             printf '  Artık doğrulanamıyor (silinmiş ya da erişilemiyor), silinmedi: %s\n' "$path"
             stale=$((stale + 1))
-            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "dogrulanamadi"
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "I6"
             continue
         fi
         if [[ $current != "$snapshot" ]]; then
             printf '  Plandan sonra değişmiş, silinmedi: %s\n' "$path"
             stale=$((stale + 1))
             log_line "plan: plandan sonra değişmiş, silinmedi: $path"
-            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "plandan_sonra_degismis"
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "$step" "$path" "I7"
             continue
         fi
-        islem_gunlugu_olay "$islem_gunlugu" "basladi" "$step" "$path" "silme"
+        islem_gunlugu_olay "$islem_gunlugu" "basladi" "$step" "$path" "I14"
         if remove_selected_home_file "$path" "${fields[@]}" "$keeper_arg"; then
             if (( TRASH_MODE == 1 )); then
                 printf '  Çöp kutusuna taşındı: %s\n' "$path"
-                islem_gunlugu_olay "$islem_gunlugu" "bitti" "$step" "$path" "cop_kutusuna_tasindi $(human_bytes "${fields[2]}")"
+                islem_gunlugu_olay "$islem_gunlugu" "bitti" "$step" "$path" "I10:$(_guvenli_bayt_yuk "${fields[2]}")"
             else
                 printf '  Silindi: %s\n' "$path"
-                islem_gunlugu_olay "$islem_gunlugu" "bitti" "$step" "$path" "silindi $(human_bytes "${fields[2]}")"
+                islem_gunlugu_olay "$islem_gunlugu" "bitti" "$step" "$path" "I9:$(_guvenli_bayt_yuk "${fields[2]}")"
             fi
             deleted=$((deleted + 1))
             deleted_bytes=$((deleted_bytes + 10#${fields[2]}))
@@ -5615,7 +5692,7 @@ apply_plan() {
             printf '  Silinemedi: %s\n' "$path" >&2
             failed=$((failed + 1))
             log_line "plan: silinemedi: $path"
-            islem_gunlugu_olay "$islem_gunlugu" "hata" "$step" "$path" "silinemedi"
+            islem_gunlugu_olay "$islem_gunlugu" "hata" "$step" "$path" "I12"
         fi
     done < "$file"
 
@@ -5641,14 +5718,14 @@ apply_plan() {
             rmdir_removed=$((rmdir_removed + 1))
             printf '  Boş dizin kaldırıldı: %s\n' "$rdir"
             log_line "plan: boş dizin kaldırıldı: $rdir"
-            islem_gunlugu_olay "$islem_gunlugu" "bitti" "rmdir" "$rdir" "dizin_kaldirildi"
+            islem_gunlugu_olay "$islem_gunlugu" "bitti" "rmdir" "$rdir" "I11"
             # Olayın anahtarı dizinin kendisidir: haric-kaldir yalnızca bu
             # dizinin hariç durumunu temizler, işaretli ebeveyni düşürmez.
             iz_kaydi_yaz haric-kaldir "$rdir" bos-dizin-kaldirma
         else
             rmdir_kept=$((rmdir_kept + 1))
             printf '  Dizin boş değil, kaldırılmadı: %s\n' "$rdir"
-            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "rmdir" "$rdir" "dizin_bos_degil"
+            islem_gunlugu_olay "$islem_gunlugu" "atlandi" "rmdir" "$rdir" "I8"
         fi
     done < <(LC_ALL=C awk -F'\t' '$1 == "# rmdir" && $2 != "" { print length($0) "\t" $2 }' "$file" | LC_ALL=C sort -rn | cut -f2-)
 
