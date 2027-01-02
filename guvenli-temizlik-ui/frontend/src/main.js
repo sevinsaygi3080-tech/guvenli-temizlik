@@ -1036,6 +1036,10 @@ function renderFirstRunCard() {
     try { localStorage.setItem(FIRST_RUN_KEY, '1'); } catch { /* ignore */ }
     el.hidden = true;
   });
+  // Baska pencerede kapatilirsa bu pencere de gizler (storage olayi).
+  window.addEventListener('storage', (e) => {
+    if (e.key === FIRST_RUN_KEY && !shouldShowFirstRun(e.newValue)) el.hidden = true;
+  });
 }
 renderFirstRunCard();
 

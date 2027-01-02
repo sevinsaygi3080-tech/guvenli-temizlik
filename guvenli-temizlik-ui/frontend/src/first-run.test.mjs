@@ -31,6 +31,8 @@ try {
 const skipDom = JSDOM ? false : "jsdom yok (CI kurar)";
 
 test("shouldShowFirstRun: yalnız '1' işareti gizler", () => {
+  // Anahtar kalıcı sözleşmedir: değişirse mevcut kullanıcılar kartı yeniden görür.
+  assert.equal(FIRST_RUN_KEY, "gt-first-run-seen");
   assert.equal(shouldShowFirstRun("1"), false);
   assert.equal(shouldShowFirstRun(null), true);
   assert.equal(shouldShowFirstRun(""), true);
@@ -84,10 +86,17 @@ test("ilk açılış kartı: görünür, kapatılır, ikinci açılışta çıkm
   const dismiss = doc.getElementById("first-run-dismiss");
   assert.ok(dismiss?.textContent.trim(), "kapatma düğmesi adsız");
 
+  // Baska pencerede kapatma isareti yazilirsa storage olayi bu pencereyi de gizler.
+  const storageEvent = typeof window.StorageEvent === "function"
+    ? new window.StorageEvent("storage", {key: "gt-first-run-seen", newValue: "1"})
+    : Object.assign(new window.Event("storage"), {key: "gt-first-run-seen", newValue: "1"});
+  window.dispatchEvent(storageEvent);
+  assert.equal(card.hidden, true, "storage olayıyla kart gizlenmeli");
+
   // Kapatma: işareti yazar, kartı gizler.
   dismiss.click();
   assert.equal(card.hidden, true, "kapatınca kart gizlenmeli");
-  assert.equal(window.localStorage.getItem(FIRST_RUN_KEY), "1", "görüldü işareti yazılmalı");
+  assert.equal(window.localStorage.getItem("gt-first-run-seen"), "1", "görüldü işareti yazılmalı");
 
   // İkinci açılış (aynı pencere/depolama, modül yeniden koşulur): kart çıkmaz.
   await import("./main.js?boot=2");

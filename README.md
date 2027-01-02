@@ -684,9 +684,11 @@ görünümü değiştirir.
 
 İlk açılışta Temizlik sekmesinin üstünde üç adımlık akışı özetleyen
 bir **Başlarken** kartı belirir (Plan Oluştur → planı gözden geçirme →
-Uygula; bu aşamada hiçbir şey silinmez, öğeler çöp kutusuna gider).
-**Anladım** ile kapatılınca localStorage'daki işaret sayesinde bir daha
-gösterilmez.
+Uygula; bu aşamada hiçbir şey silinmez. Uygula'da her yol yeniden
+doğrulanır; yeniden indirilebilir öğeler kalıcı silinir, kullanıcı
+dosyaları (dup/big) yalnızca çöp kutusu açıkken karantinaya alınır ve
+geri yüklenebilir). **Anladım** ile kapatılınca localStorage'a
+yazılabildiği sürece işareti sayesinde bir daha gösterilmez.
 
 Temizlik sekmesinde iki kalıcı kayıt kartı durur: **deneme geçmişi**
 (`denemeler.tsv` kayıtlarından son 10 hüküm; beklenen/gerçekleşen yan yana,
