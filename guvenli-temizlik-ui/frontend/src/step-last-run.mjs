@@ -40,6 +40,31 @@ export function skipRecheckHintHTML(step, t, escapeHTML, formatBytes) {
   return '';
 }
 
+// Kilitlenme hükmü (14.4): yalnız kapalı adımda basılır. Go
+// (app_kilitlenme.go) üç koşulu kayıtlardan türetir; hüküm ancak
+// üçü birlikte gösterilirse "kilitlenme"dir, eksikse hüküm
+// "belirlenemiyor" kalır ve eksik koşullar tek tek adlandırılır —
+// eksik hücre olumsuza çevrilmez (üç değer ilkesi).
+const LOCK_MISSING_KEYS = {
+  reason: 'steps.lockMissingReason',
+  function: 'steps.lockMissingFunction',
+  newInfo: 'steps.lockMissingNewInfo',
+};
+
+export function lockVerdictHTML(step, t, escapeHTML) {
+  if (!step?.disabled || !step.lockVerdict) {
+    return '';
+  }
+  if (step.lockVerdict === 'kilitlenme') {
+    return `<span class="step-lock-verdict lock-established">${escapeHTML(t('steps.lockVerdictLock'))}</span>`;
+  }
+  const labels = (step.lockMissing || [])
+    .filter((code) => LOCK_MISSING_KEYS[code])
+    .map((code) => escapeHTML(t(LOCK_MISSING_KEYS[code])));
+  const suffix = labels.length ? ` — ${escapeHTML(t('steps.lockMissingLabel'))}: ${labels.join(' · ')}` : '';
+  return `<span class="step-lock-verdict">${escapeHTML(t('steps.lockVerdictUnknown'))}${suffix}</span>`;
+}
+
 // Adım günlüğü ayrıntı kodları (5.5): G<kod>[:<sayı|->[:<sayı|->]].
 // '-' ölçülemeyen yük demektir. Kodlar mekanizma adı taşımaz; anlam
 // i18n etiketlerindedir (steps.detailG*). Tanınmayan ayrıntı eski

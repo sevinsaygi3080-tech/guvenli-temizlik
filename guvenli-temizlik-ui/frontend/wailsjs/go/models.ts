@@ -803,6 +803,8 @@ export namespace main {
 	    potentialBytes: number;
 	    potentialPartial: boolean;
 	    conditionChanged: boolean;
+	    lockVerdict: string;
+	    lockMissing: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new StepInfo(source);
@@ -822,6 +824,8 @@ export namespace main {
         this.potentialBytes = source["potentialBytes"];
         this.potentialPartial = source["potentialPartial"];
         this.conditionChanged = source["conditionChanged"];
+        this.lockVerdict = source["lockVerdict"];
+        this.lockMissing = source["lockMissing"];
 	    }
 	}
 	export class SystemProfile {

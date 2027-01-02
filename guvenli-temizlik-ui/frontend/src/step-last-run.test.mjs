@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import {decisionReasonHTML, lastRunChipHTML, skipRecheckHintHTML, SKIP_RECHECK_DAYS} from "./step-last-run.mjs";
+import {decisionReasonHTML, lastRunChipHTML, skipRecheckHintHTML, lockVerdictHTML, SKIP_RECHECK_DAYS} from "./step-last-run.mjs";
 
 function escapeHTML(s) {
   return String(s ?? "")
@@ -18,6 +18,12 @@ const STR = {
   'steps.skipStale': 'Kapatma kararı {days} gün önce alındı',
   'steps.skipNoRecord': 'gerekçe kayıtta yok',
   'steps.skipPotential': 'karardan sonra ölçülen potansiyel {bytes}',
+  'steps.lockVerdictLock': 'Kilitlenme hükmü: kilitlenme (üç koşul birlikte kayıtta)',
+  'steps.lockVerdictUnknown': 'Kilitlenme hükmü: belirlenemiyor',
+  'steps.lockMissingLabel': 'eksik koşullar',
+  'steps.lockMissingReason': 'kabul içeriğinde tutarsızlık',
+  'steps.lockMissingFunction': 'karşılaştırmayı kapatan işlevin karar kaydı',
+  'steps.lockMissingNewInfo': 'yeni bilgi karşısında gerekçesiz süreklilik',
   'steps.detailG1': 'ölçülen 0 B',
   'steps.detailG2': 'eşik altı: {bytes}',
   'steps.detailG3': 'kullanıcı atladı',
@@ -190,4 +196,34 @@ test("kazancı ölçülemeyen bitmiş koşum olumlu sayılmaz", () => {
   assert.ok(!html.includes("last-bitti"));
   // Ayrıntı aynı bilgiyi tekrarlamaz.
   assert.equal(html.split("ölçülemedi").length - 1, 1);
+});
+
+test("kilitlenme hükmü üç koşul birlikteyse kurulur", () => {
+  const html = lockVerdictHTML(
+    {disabled: true, lockVerdict: "kilitlenme", lockMissing: []}, t, escapeHTML);
+  assert.match(html, /Kilitlenme hükmü: kilitlenme/);
+  assert.match(html, /lock-established/);
+});
+
+test("hüküm kurulamıyorsa eksik koşullar tek tek adlandırılır", () => {
+  const html = lockVerdictHTML(
+    {disabled: true, lockVerdict: "belirlenemiyor", lockMissing: ["reason", "newInfo"]}, t, escapeHTML);
+  assert.match(html, /belirlenemiyor/);
+  assert.match(html, /kabul içeriğinde tutarsızlık/);
+  assert.match(html, /yeni bilgi karşısında gerekçesiz süreklilik/);
+  assert.ok(!html.includes("kapatan işlevin karar kaydı"));
+});
+
+test("bilinmeyen eksik kod hükme sızmaz", () => {
+  const html = lockVerdictHTML(
+    {disabled: true, lockVerdict: "belirlenemiyor", lockMissing: ["bozuk"]}, t, escapeHTML);
+  assert.match(html, /belirlenemiyor/);
+  assert.ok(!html.includes("bozuk"));
+  assert.ok(!html.includes("eksik koşullar"));
+});
+
+test("açık adımda ve hüküm yokken kilitlenme satırı basılmaz", () => {
+  assert.equal(lockVerdictHTML({disabled: false, lockVerdict: "kilitlenme"}, t, escapeHTML), "");
+  assert.equal(lockVerdictHTML({disabled: true}, t, escapeHTML), "");
+  assert.equal(lockVerdictHTML({}, t, escapeHTML), "");
 });

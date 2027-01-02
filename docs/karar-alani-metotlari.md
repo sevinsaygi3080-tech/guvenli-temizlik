@@ -48,9 +48,32 @@ eklenmişse, veya durum budaması kaydı silmişse).
     kayıt budanmış olur ve ipucu yerine "kayıt yok" durumu görünür.)
   - Adım kapalı ve karar kaydı yoksa: "Kapatma gerekçesi kayıtta yok".
   - İkisi de uyarı değil, *yeniden bakma önerisidir*; "gerekçesiz
-    kapatıldı" hükmü kurulmaz (kaynak gerekçenin içeriğini aktarmıyor —
-    22.4'ün ilk cümlesi). Kilitlenme iddiası için gereken içerik denetimi
-    bu kayıtlardan kurulamaz ve kurulmuyor.
+    kapatıldı" hükmü bu ipuçlarından kurulmaz (kaynak gerekçenin
+    içeriğini aktarmıyor — 22.4'ün ilk cümlesi).
+- **Hüküm katmanı (14.4):** `lockVerdictForStep` (app_kilitlenme.go)
+  üç koşulu kayıtlardan türetir; hüküm ancak üçü birlikte
+  gösterilirse "kilitlenme"dir, eksik koşul varsa hüküm
+  "belirlenemiyor" kalır ve eksik koşullar adım kartında tek tek
+  adlandırılır (eksik hücre olumsuza çevrilmez).
+  - İçerik tutarsızlığı: gerekçe kodu 2 ("sonra bakarım" — geçici
+    erteleme, M7) kayıttayken adım hâlâ ATLA'da ve karar ≥30 gün
+    eski. Kod 1/3 kalıcı kapanışla uyumludur; kod yoksa içerik
+    bilinmiyor — iki durumda da koşul gösterilemez.
+  - Kapatan işlev: adım ATLA'da ve son "hayır" kararının kaydı
+    duruyor (kapanışın kökeni kayıtta; elle eklenmişse işlev var
+    ama kayıt yok — koşul gösterilemez).
+  - Yeni bilgi karşısında süreklilik: M5 tetikleyicisinin güçlü
+    hâli — karar sonrası en yeni taramada ölçülen potansiyel > 0
+    VE karar öncesi en yeni taramada adım ölçüldü ve potansiyel
+    ölçülmüş 0 (kısmi ölçüm yokluğu kanıtlamaz) + karar ≥30 gün
+    eski + adım hâlâ kapalı. Öncesi tarama ölçülmemişse tetikleyici
+    kurulur ama hüküm koşulu kurulamaz: yokluk kanıt değildir.
+    Taze kararda tetikleyici ipucudur, hüküm değildir.
+  - Son "hayır" kaydı güncel kapanışın kayıtlı kökeni sayılır;
+    ATLA config'den elle çıkarılıp yeniden eklendiyse köken
+    kayıttan doğrulanamaz (hüküm bu varsayımda kurulur).
+  Arayüz satırı yalnız kapalı adımda basılır (`steps.lock*`); açık
+  adımda hüküm yüzeyi yoktur.
 
 ### M2. Büyüme tahmininde kuşak + geri-test (kısmi sıralama)
 
@@ -348,17 +371,18 @@ terminal olay dökümü. Katman durumu önceliği:
 | Kayıt | Kurulabilecek sonuç | Kurulamayacak sonuç |
 |---|---|---|
 | Adım günlüğünde `bitti` + "kazanç ölçülemedi" | Koşum tamamlandı; kazanç bilinmiyor | "Adım sorunsuz çalışıyor" |
-| `kararlar.tsv`'de ≥30 günlük "hayır" + `ATLA` | Kapatma kararı eski; yeniden inceleme önerilir | "Kapatma gerekçesiz / kilitlenme var" |
+| `kararlar.tsv`'de ≥30 günlük "hayır" + `ATLA` | Kapatma kararı eski; yeniden inceleme önerilir | "Kilitlenme var" — yaş tek başına koşul değildir; hüküm üç koşulun birlikte gösterilmesini ister (aşağıdaki satır) |
 | `kararlar.tsv`'de adım kaydı yok + `ATLA` | Gerekçe bu kayıtlardan belirlenemiyor | "Kullanıcı gerekçesiz kapattı" |
 | Büyüme kuşağı nokta tahmini içeriyor | +30g tahmini bu aralıkta (model beklentisi katmanı) | "30 gün sonra kesin olarak X bayt" |
 | Kuşak yok (n=2) | Eğim tahmini var; belirsizlik ölçülemiyor | Nokta değerin kesinliği |
 | Spot durumu `partial`/`eski` | Ölçüm eksik / değer taşınmış | Spot baytının güncel kesin değeri |
 | Son koşum çipi (eski tarihli) | O tarihteki koşumun sonucu | Adımın *bugünkü* durumu |
 | `denemeler.tsv` kaydı (beklenen/gerçekleşen) | Beklentinin bu koşuda tuttuğu/tutmadı (düz karşılaştırma) | "Model doğrulandı" — tek deneme katsayıları doğrulamaz |
-| Koşul değişti tetikleyicisi (M5) | Karardan sonra ölçülen potansiyel var; gözden geçirme önerilir | "Kilitlenme var" / "kullanıcı yanıldı" |
+| Koşul değişti tetikleyicisi (M5) | Karardan sonra ölçülen potansiyel var; gözden geçirme önerilir | "Kilitlenme var" — tetikleyici ipucudur (15); hüküm M1'deki üç koşul birlikteyse kurulur / "kullanıcı yanıldı" |
 | Kodlu ayrıntı (G1–G9) | Ayrıntı denetlenebilir kayıt sınıfı olarak okunur | "Kod mekanizmayı kanıtlar" — kod yalnız sınıftır |
 | Kodlu ayrıntı (I1–I15) | Yol-başına olayın kayıt sınıfı + bayt yükü okunur | "Kod silmenin nedenini kanıtlar" — sınıf yalnız kayıttır; eski serbest metin aynen kalır |
 | Karar alanı dökümü (M10) | Adımın katman durumu + kanal sınıfı kayıtlardan okunur | "Daralma şu kanaldan oldu / adım kilitlendi" — döküm olayı söyler, neden hükmü kurmaz; geçmiş ATLA durumu kayıtta yok |
+| Kilitlenme hükmü (14.4) | Üç koşul kayıtlardan birlikte okunursa (içerik tutarsızlığı + kapatan işlevin karar kaydı + yeni bilgi karşısında ≥30g süreklilik) "kilitlenme"; eksikse "belirlenemiyor" ve eksik listesi | "Kullanıcı gerekçesiz kapattı" — gerekçe içeriği kodun taşıdığıyla sınırlıdır; bir koşul eksikken hüküm kurulmaz |
 | Karar gerekçe kodu (1–3) | Kullanıcının kapanışta belirttiği neden kartta görünür | "Gerekçe ipucunu bastırır/yükseltir" — kural değişmez |
 | Pencere kodu (G7/G8/G9) | Kapalı pencerenin cinsi (araç/yol/kaynak) kayıtta adlandırılır | "Adım o pencereden kilitlendi/içerik denetimi yapıldı" — teşhis yalnız yoklamayı söyler |
 
