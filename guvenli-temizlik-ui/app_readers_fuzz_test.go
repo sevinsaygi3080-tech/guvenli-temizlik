@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -110,10 +111,17 @@ func FuzzReadTrialHistory(f *testing.F) {
 			default:
 				t.Errorf("geçersiz hüküm: %q", rec.Verdict)
 			}
-			if rec.ExpectedBytes < -1 || rec.ActualBytes < -1 {
-				t.Errorf("bayt değeri -1 altına indi: %d/%d", rec.ExpectedBytes, rec.ActualBytes)
+			// Baytlar JSON sözleşmesinde dizge: değişmezler sayısal karsilikla sinanir.
+			exp, errE := strconv.ParseInt(rec.ExpectedBytes, 10, 64)
+			act, errA := strconv.ParseInt(rec.ActualBytes, 10, 64)
+			if errE != nil || errA != nil {
+				t.Errorf("bayt dizeleri çözülemiyor: %q/%q", rec.ExpectedBytes, rec.ActualBytes)
+				continue
 			}
-			if (rec.ExpectedBytes < 0 || rec.ActualBytes < 0) && rec.Verdict != "belirlenemiyor" {
+			if exp < -1 || act < -1 {
+				t.Errorf("bayt değeri -1 altına indi: %d/%d", exp, act)
+			}
+			if (exp < 0 || act < 0) && rec.Verdict != "belirlenemiyor" {
 				t.Errorf("ölçülemeyen hücre hüküm taşıyor: %q", rec.Verdict)
 			}
 		}

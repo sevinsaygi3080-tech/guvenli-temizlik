@@ -17,11 +17,13 @@ import (
 const trialFileName = "denemeler.tsv"
 
 // TrialRecord, son deneme kaydının yapılandırılmış hâlidir.
-// ExpectedBytes/ActualBytes -1 ise o hücre ölçülememiştir.
+// Baytlar JSON'da ondalık DİZGE taşınır ("-1" ölçülemedi): JS Number
+// 2^53 üstünde yuvarlar; dizge sözleşmesi kesinliği korur (madde 6,
+// PR #88 artığı). Ayrıştırma içeride int64 ile yapılır.
 type TrialRecord struct {
 	When          string `json:"when"`
-	ExpectedBytes int64  `json:"expectedBytes"`
-	ActualBytes   int64  `json:"actualBytes"`
+	ExpectedBytes string `json:"expectedBytes"`
+	ActualBytes   string `json:"actualBytes"`
 	Verdict       string `json:"verdict"`
 }
 
@@ -73,8 +75,8 @@ func parseTrialLine(line string) (TrialRecord, bool) {
 	}
 	return TrialRecord{
 		When:          strings.TrimSpace(parts[0]),
-		ExpectedBytes: beklenen,
-		ActualBytes:   gerceklesen,
+		ExpectedBytes: strconv.FormatInt(beklenen, 10),
+		ActualBytes:   strconv.FormatInt(gerceklesen, 10),
 		Verdict:       verdict,
 	}, true
 }

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -49,8 +51,8 @@ func TestLastTrialLatestWins(t *testing.T) {
 	if err != nil || rec == nil {
 		t.Fatalf("kayıt okunamadı: %+v err=%v", rec, err)
 	}
-	if rec.When != "2026-01-02 10:00:00" || rec.ExpectedBytes != 6000 ||
-		rec.ActualBytes != 3000 || rec.Verdict != "tutmadı" {
+	if rec.When != "2026-01-02 10:00:00" || rec.ExpectedBytes != "6000" ||
+		rec.ActualBytes != "3000" || rec.Verdict != "tutmadı" {
 		t.Fatalf("son geçerli kayıt yanlış: %+v", rec)
 	}
 }
@@ -62,7 +64,7 @@ func TestLastTrialUnmeasuredCells(t *testing.T) {
 	if err != nil || rec == nil {
 		t.Fatalf("kayıt okunamadı: %+v err=%v", rec, err)
 	}
-	if rec.ExpectedBytes != -1 || rec.ActualBytes != -1 {
+	if rec.ExpectedBytes != "-1" || rec.ActualBytes != "-1" {
 		t.Fatalf("boş bayt -1 (ölçülemedi) olmalı: %+v", rec)
 	}
 	if rec.Verdict != "belirlenemiyor" {
@@ -77,8 +79,16 @@ func TestLastTrialLargeNumbers(t *testing.T) {
 	if err != nil || rec == nil {
 		t.Fatalf("büyük sayı okunamadı: %+v err=%v", rec, err)
 	}
-	if rec.ExpectedBytes != 9007199254740993 || rec.ActualBytes != 9007199254740993 {
+	if rec.ExpectedBytes != "9007199254740993" || rec.ActualBytes != "9007199254740993" {
 		t.Fatalf("tam sayı korunmadı: %+v", rec)
+	}
+	// JSON sözleşmesi: baytlar dizge taşınır (JS güvenli-tamsayı sınırı).
+	data, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"expectedBytes":"9007199254740993"`) {
+		t.Fatalf("baytlar JSON'da dizge olmalı: %s", data)
 	}
 }
 
@@ -165,7 +175,7 @@ func TestTrialHistorySkipsMalformedKeepsVerdicts(t *testing.T) {
 	if len(recs) != 3 {
 		t.Fatalf("bozuk satır atlanmalıydı: %+v", recs)
 	}
-	if recs[0].Verdict != "belirlenemiyor" || recs[0].ExpectedBytes != -1 {
+	if recs[0].Verdict != "belirlenemiyor" || recs[0].ExpectedBytes != "-1" {
 		t.Fatalf("ölçülemeyen hücre en güncelde durmalı: %+v", recs[0])
 	}
 	if recs[2].Verdict != "tuttu" {

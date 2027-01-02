@@ -2,6 +2,45 @@
 // DOM'suz birim testi (scan-format.test.mjs) aynı fonksiyonları sınar.
 import {t} from './i18n.mjs';
 
+// Bayt degerini BigInt'e cevirir (madde 6): Go sozlesmesi baytlari dizge
+// tasir; JS sayisi 2^53 ustunde yuvarlanir. Dizge tam sayi ya da guvenli
+// tamsayi sayisi kabul edilir; guvensiz sayi / bozuk dizge null doner
+// (cagiran "olculemedi" sayar — yuvarlanmis sayiyi kesin sanmaz).
+export function bytesToBigInt(value) {
+  if (typeof value === "bigint") return value;
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) ? BigInt(value) : null;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return /^-?\d+$/.test(trimmed) ? BigInt(trimmed) : null;
+  }
+  return null;
+}
+
+// BigInt bayti insan-okur bicime cevirir. Guvenli aralikta formatBytes ile
+// birebir ayni cikti; buyuk degerlerde onda bir basamagi tam tamsayi
+// bolmesiyle uretilir (kesinlik ondalik basamakta degil, karsilastirmada).
+export function formatBytesBigInt(bytes) {
+  if (typeof bytes !== "bigint" || bytes <= 0n) {
+    return "0 B";
+  }
+  if (bytes <= BigInt(Number.MAX_SAFE_INTEGER)) {
+    return formatBytes(Number(bytes));
+  }
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let scaled = bytes * 10n;
+  let unit = 0;
+  while (scaled >= 10240n && unit < units.length - 1) {
+    scaled /= 1024n;
+    unit += 1;
+  }
+  if (unit === 0) {
+    return `${scaled / 10n} B`;
+  }
+  return `${scaled / 10n}.${scaled % 10n} ${units[unit]}`;
+}
+
 export function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return "0 B";

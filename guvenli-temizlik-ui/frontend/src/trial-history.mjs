@@ -1,3 +1,5 @@
+import {bytesToBigInt, formatBytesBigInt} from './scan-format.mjs';
+
 // Deneme geçmişi kartı (21.3 kalıcı yüzeyi): denemeler.tsv kayıtları
 // yenisi üstte listelenir. Hüküm kayda yazıldığı hâliyle gösterilir —
 // katsayı sonradan ayarlanmaz, tutmadı kaydı da durur. Ölçülemeyen
@@ -23,10 +25,18 @@ function verdictClass(verdict) {
 }
 
 function bytesCell(value, t, formatBytes) {
-  if (value === undefined || value === null || value < 0) {
+  // Baytlar Go'dan dizge gelir (madde 6); BigInt kesin karsilastirmayi korur.
+  // Guvenli aralikta gecen bicimleyici (testler/formatBytes) aynen kullanilir.
+  const big = bytesToBigInt(value);
+  if (big === null || big < 0n) {
     return t('steps.gainUnmeasured');
   }
-  return formatBytes ? formatBytes(Number(value)) : `${value} B`;
+  if (!formatBytes) {
+    return `${big} B`;
+  }
+  return big <= BigInt(Number.MAX_SAFE_INTEGER)
+    ? formatBytes(Number(big))
+    : formatBytesBigInt(big);
 }
 
 export function trialHistoryHTML(records, t, escapeHTML, formatBytes) {
