@@ -8,13 +8,13 @@ import (
 
 func TestParseScriptVersion(t *testing.T) {
 	cases := map[string]string{
-		"SCRIPT_VERSION=\"1.0.80\"\n":        "1.0.80",
+		"SCRIPT_VERSION=\"1.0.80\"\n":            "1.0.80",
 		"# üstbilgi\nSCRIPT_VERSION=\"0.2.5\"\n": "0.2.5",
-		"  SCRIPT_VERSION=\"9.9.9\"  \n":       "9.9.9",
-		"SCRIPT_VERSION=\"1.0.80\"\r\n":       "1.0.80",
-		"yok\n":                                "",
-		"":                                     "",
-		"SCRIPT_VERSION=\"kırık\n":            "",
+		"  SCRIPT_VERSION=\"9.9.9\"  \n":         "9.9.9",
+		"SCRIPT_VERSION=\"1.0.80\"\r\n":          "1.0.80",
+		"yok\n":                                  "",
+		"":                                       "",
+		"SCRIPT_VERSION=\"kırık\n":               "",
 	}
 	for content, want := range cases {
 		if got := parseScriptVersion(content); got != want {

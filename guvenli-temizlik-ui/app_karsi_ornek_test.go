@@ -89,8 +89,8 @@ func TestFillSpotSteps(t *testing.T) {
 	history := []kesifCacheEntry{
 		{AtUnix: 100, Spots: []BloatSpot{{Path: "/var/cache/apt", Step: "apt", Status: "ok", Bytes: 10}}},
 		{AtUnix: 200, Spots: []BloatSpot{
-			{Path: "/var/cache/apt", Status: "ok", Bytes: 20},     // zamanlayıcı: adım boş
-			{Path: "/bilinmeyen", Status: "ok", Bytes: 30},        // geçmişte yok
+			{Path: "/var/cache/apt", Status: "ok", Bytes: 20}, // zamanlayıcı: adım boş
+			{Path: "/bilinmeyen", Status: "ok", Bytes: 30},    // geçmişte yok
 			{Path: "/var/cache/apt", Step: "apt", Status: "ok", Bytes: 40},
 		}},
 	}

@@ -507,7 +507,7 @@ func (a *App) GetAvailableSteps() []StepInfo {
 	// güçlü hâlidir (karar öncesi ölçülmüş yokluk — newInfoProvenForStep);
 	// hasRecord karar haritasının varlığıdır, yaşın işareti değil.
 	type lockInput struct {
-		when  time.Time
+		when   time.Time
 		reason int
 		ok     bool
 	}

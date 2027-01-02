@@ -440,7 +440,7 @@ func TestWriteKesifTSVSkipsNonMeasuredAndExtra(t *testing.T) {
 	}
 	writeKesifTSV(kesifCacheEntry{AtUnix: 200, Spots: []BloatSpot{
 		{Path: "/var/log", Label: "Sistem günlüğü", Bytes: 1200, Status: "ok"},
-		{Path: "/var/lib/docker", Label: "Docker", Bytes: 0, Status: "denied"}, // ölçülemedi -> eski taşınmalı
+		{Path: "/var/lib/docker", Label: "Docker", Bytes: 0, Status: "denied"},                        // ölçülemedi -> eski taşınmalı
 		{Path: "/run/user/1000/big", Label: "Listede olmayan büyük dizin", Bytes: 9999, Status: "ok"}, // extra -> TSV'ye girmez
 	}})
 	data, err := os.ReadFile(filepath.Join(tsvDir, "kesif-son.tsv"))
