@@ -261,8 +261,12 @@ func (a *App) SetStepSkipped(stepID string, skipped bool, reason int) error {
 	// Açma/kapama kararı kararlar.tsv'ye de düşer: M1 yaşı ve karşı
 	// örnek tetikleyicisi (15) son "hayır" zamanına dayanır; GUI'den
 	// yapılan kapatma da kayda geçmezse tetikleyici eski kanıtla
-	// yanlış kurulur.
-	recordDecision(stepID, skipped, reason)
+	// yanlış kurulur. Kayda yazılamazsa yapılandırma geri alınır:
+	// gerekçesiz kapatma başarı sayılmaz, hata arayüze gösterilir.
+	if err := recordDecision(stepID, skipped, reason); err != nil {
+		_, _ = writeConfigSettings(path, [2]string{"ATLA", strings.Join(ids, " ")})
+		return fmt.Errorf("karar kaydı yazılamadı, değişiklik geri alındı: %w", err)
+	}
 	return nil
 }
 

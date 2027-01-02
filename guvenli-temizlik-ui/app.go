@@ -211,7 +211,7 @@ type StepInfo struct {
 	// 0 = gerekçe belirtilmedi ya da karar kaydı yok. Kod anlamı ön
 	// yüzde i18n etiketleriyle verilir (steps.reason*); kod mekanizma
 	// adı taşımaz (M7).
-	DecisionReason int `json:"decisionReason,omitempty"`
+	DecisionReason int `json:"decisionReason"`
 	// PotentialBytes: en son keşif taramasında bu adıma bağlı noktalarda
 	// ölçülen toplam bayt; -1 = ölçüm yok. Kısmi ölçüm eksik sayar
 	// (PotentialPartial). Karşı örnek tetikleyicisi (bölüm 15) bunu
@@ -338,15 +338,33 @@ func readDecisionTimes(path string) map[string]time.Time {
 // record_decision biçimiyle aynı: zaman<TAB>adım<TAB>evet|hayır;
 // gerekçe kodu yalnız "hayır"da 4. alan olarak eklenir, M7).
 // GUI adım açma/kapama da bir karardır: M1 yaşı ve karşı örnek
-// tetikleyicisi (15) bu kayda dayanır; kayıt yazılamasa bile çağıran
-// (yapılandırma yazımı) durdurulmaz — betik sözleşmesiyle aynı.
-func recordDecision(stepID string, refusal bool, reason int) {
+// tetikleyicisi (15) bu kayda dayanır. Yazma, betikle ortak kilit
+// dosyası (flock) altında serileştirilir: kabuk budaması ile çakışırsa
+// kayıt yitmez. Hata çağırana döner (SetStepSkipped geri alır);
+// betiğin etkileşimli yolu kendi en-iyi-çaba sözleşmesini korur.
+func recordDecision(stepID string, refusal bool, reason int) error {
 	dir, err := scriptStateDir()
 	if err != nil {
-		return
+		return err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return
+		return err
+	}
+	path := filepath.Join(dir, "kararlar.tsv")
+	lockF, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		unlockErr := syscall.Flock(int(lockF.Fd()), syscall.LOCK_UN)
+		closeErr := lockF.Close()
+		if unlockErr != nil || closeErr != nil {
+			// Kilit dosyası: bırakma/kapanış hatası kaydı etkilemez;
+			// tanıtıcı kapanışı kilidi OS katmanında da bırakır.
+		}
+	}()
+	if err := syscall.Flock(int(lockF.Fd()), syscall.LOCK_EX); err != nil {
+		return err
 	}
 	decision := "evet"
 	if refusal {
@@ -357,17 +375,15 @@ func recordDecision(stepID string, refusal bool, reason int) {
 		line += fmt.Sprintf("\t%d", reason)
 	}
 	line += "\n"
-	f, err := os.OpenFile(filepath.Join(dir, "kararlar.tsv"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return
+		return err
 	}
 	_, werr := f.WriteString(line)
 	if cerr := f.Close(); cerr != nil && werr == nil {
 		werr = cerr
 	}
-	if werr != nil {
-		return // best-effort: kayıt yazılamadı, çağıran yine de durdurulmaz
-	}
+	return werr
 }
 
 func readStepRuns(path string) map[string]stepRunInfo {

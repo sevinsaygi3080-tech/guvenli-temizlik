@@ -242,7 +242,8 @@ Ekrandan yapılabilecekler:
 
 Kararlar `$XDG_STATE_HOME/guvenli-temizlik/kararlar.tsv` (varsayılan
 `~/.local/state/...`) altında `zaman<TAB>adım<TAB>karar` satırları olarak
-tutulur; dosya 64 KiB'ı geçince son 200 satıra indirilir.
+tutulur; arayüzden adım kapatılırken istenirse gerekçe kodu (1–3) 4. alan
+olarak eklenir. Dosya 64 KiB'ı geçince son 200 satıra indirilir.
 
 ## Plan / uygula
 

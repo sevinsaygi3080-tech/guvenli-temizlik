@@ -847,17 +847,17 @@ stepsGrid.addEventListener("click", async (event) => {
   if (!btn) return;
   event.preventDefault();
   const stepId = btn.dataset.step;
-  const checkedBefore = new Set(
-    Array.from(document.querySelectorAll(".step-cb:checked")).map((cb) => cb.value)
-  );
   try {
     await SetStepSkipped(stepId, false, 0);
     availableSteps = await GetAvailableSteps();
+    // Seçim fotoğrafı render'dan hemen önce alınır (beklerken yapılan
+    // değişiklikler korunur); yeni etkinleşen adım işaretli gelir.
+    const checkedNow = new Set(
+      Array.from(document.querySelectorAll(".step-cb:checked")).map((cb) => cb.value)
+    );
     renderSteps();
-    // renderSteps kutulari varsayilanla (etkin adimlar isaretli) cizer;
-    // kullanicinin secimi korunur, yeni etkinlesen adim isaretli gelir.
     document.querySelectorAll(".step-cb").forEach((cb) => {
-      cb.checked = cb.value === stepId || checkedBefore.has(cb.value);
+      cb.checked = cb.value === stepId || checkedNow.has(cb.value);
     });
     syncStepCards();
     syncCats();
@@ -885,19 +885,24 @@ stepsGrid.addEventListener("click", async (event) => {
     ],
   });
   if (reason === null) return;
-  const checkedBefore = new Set(
-    Array.from(document.querySelectorAll(".step-cb:checked")).map((cb) => cb.value)
-  );
+  // Eski plan kapatılan adımın satırlarını içerebilir: doğrulamayı
+  // işlemden ÖNCE geçersiz kıl (tazeleme başarısız olsa bile eski
+  // plan uygulanamaz).
+  invalidatePlan();
   try {
     await SetStepSkipped(stepId, true, reason);
     availableSteps = await GetAvailableSteps();
+    // Seçim fotoğrafı render'dan hemen önce alınır; beklerken yapılan
+    // seçim değişiklikleri geri alınmaz.
+    const checkedNow = new Set(
+      Array.from(document.querySelectorAll(".step-cb:checked")).map((cb) => cb.value)
+    );
     renderSteps();
     document.querySelectorAll(".step-cb").forEach((cb) => {
-      cb.checked = checkedBefore.has(cb.value);
+      cb.checked = cb.value !== stepId && checkedNow.has(cb.value);
     });
     syncStepCards();
     syncCats();
-    invalidatePlan();
     showStatus(t('steps.disabledNow', {step: stepId}), "success");
   } catch (err) {
     showStatus(t('steps.disableFailed', {error: String(err?.message || err)}), "error");

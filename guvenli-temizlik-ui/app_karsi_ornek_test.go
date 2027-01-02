@@ -178,6 +178,33 @@ func TestSetStepSkippedRecordsDecision(t *testing.T) {
 	}
 }
 
+func TestSetStepSkippedRollbackOnDecisionFailure(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root yazılamaz dizini ayırt edemez")
+	}
+	path := atlaConfPath(t)
+	writeAtlaConf(t, path, "")
+	stateDir, err := scriptStateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stateDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(stateDir, 0o755)
+	if err := (&App{}).SetStepSkipped("apt", true, 1); err == nil {
+		t.Fatal("karar yazılamayınca hata dönmeliydi")
+	}
+	// Geri alma: ATLA apt içermemeli (gerekçesiz kapatma başarı sayılmaz).
+	skipped, _ := skippedStepIDs()
+	if skipped["apt"] {
+		t.Fatal("karar yazılamayınca ATLA değişikliği geri alınmalıydı")
+	}
+}
+
 func TestConditionChangedPartialAfter(t *testing.T) {
 	changed, after := conditionChangedForStep([]kesifCacheEntry{
 		scan(500, spot("apt", "eski", 9000)),
