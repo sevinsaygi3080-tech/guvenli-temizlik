@@ -14,7 +14,7 @@ const CHANNEL_KEYS = {
   bilgisel: 'area.channelInfo',
 };
 
-export function channelKey(channel) {
+function channelKey(channel) {
   return CHANNEL_KEYS[channel] || '';
 }
 

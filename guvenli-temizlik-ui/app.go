@@ -651,11 +651,13 @@ func (a *App) runScriptContextStream(ctx context.Context, onLine func(string), a
 // DryRunCleanup runs the safe cleanup script in dry-run mode.
 // If steps is non-empty, only those steps are run via --sadece.
 func (a *App) DryRunCleanup(steps []string) (string, error) {
-	return a.DryRunCleanupFiltered(steps, nil)
+	return a.dryRunCleanupFiltered(steps, nil)
 }
 
-// DryRunCleanupFiltered runs dry-run with optional dup/big category filter.
-func (a *App) DryRunCleanupFiltered(steps []string, categories []string) (string, error) {
+// dryRunCleanupFiltered runs dry-run with optional dup/big category filter.
+// Unexported: the frontend dry-run never passes categories (yalnizca
+// DryRunCleanup yuzeyi Wails'e aciktir); mantik testte dogrudan sinanir.
+func (a *App) dryRunCleanupFiltered(steps []string, categories []string) (string, error) {
 	if a.scriptPath == "" {
 		return "", errScriptMissing
 	}

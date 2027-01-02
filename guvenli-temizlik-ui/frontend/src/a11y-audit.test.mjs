@@ -145,6 +145,22 @@ test("yüzey değişkenleri: metin çiftleri AA; koyu yüzey sabitleri yasak", (
   }
 });
 
+// Taze-göz: başvurulan her token iki temada da tanımlı olmalı. Tanımsız
+// var(--x) yedek renge (ya da yedeksizse bozuk bildirime) düşer; eski
+// --muted/--warn/--danger/--subtle hayaletleri bu kilidin nedeniydi.
+test("token başvuruları: tanımsız değişken yok (hayalet token kilidi)", () => {
+  const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const defined = new Set([
+    ...Object.keys(themeVars(css, ":root {")),
+    ...Object.keys(themeVars(css, '[data-theme="light"] {')),
+  ]);
+  const referenced = new Set([...clean.matchAll(/var\(--([\w-]+)/g)].map((m) => m[1]));
+  const phantom = [...referenced].filter((name) => !defined.has(name));
+  assert.deepEqual(phantom, [], "tanımsız CSS değişkeni başvurusu:\n" + phantom.join("\n"));
+  assert.ok(referenced.size >= 20, "token başvurusu bulunamadı (tarama bozuk?)");
+});
+
 // --- Açılış (bir kez) ------------------------------------------------------
 
 let bootPromise = null;

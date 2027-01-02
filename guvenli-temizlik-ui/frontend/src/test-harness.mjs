@@ -39,7 +39,7 @@ export async function loadJsdom() {
 
 const GLOBAL_KEYS = ["HTMLElement", "Element", "Node", "CustomEvent", "Event", "MouseEvent", "KeyboardEvent", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "MutationObserver"];
 
-export function installWindowGlobals(window) {
+function installWindowGlobals(window) {
   for (const key of GLOBAL_KEYS) {
     if (window[key] !== undefined) globalThis[key] = window[key];
   }

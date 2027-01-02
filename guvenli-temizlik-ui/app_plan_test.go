@@ -206,7 +206,7 @@ func writeArgsStub(t *testing.T) string {
 
 func TestDryRunCleanupFilteredArgs(t *testing.T) {
 	app := &App{scriptPath: writeArgsStub(t)}
-	out, err := app.DryRunCleanupFiltered([]string{"apt", " dup "}, []string{"video", ""})
+	out, err := app.dryRunCleanupFiltered([]string{"apt", " dup "}, []string{"video", ""})
 	if err != nil {
 		t.Fatalf("DryRunCleanupFiltered hata verdi: %v", err)
 	}
@@ -217,7 +217,7 @@ func TestDryRunCleanupFilteredArgs(t *testing.T) {
 		}
 	}
 
-	out, err = app.DryRunCleanupFiltered(nil, nil)
+	out, err = app.dryRunCleanupFiltered(nil, nil)
 	if err != nil {
 		t.Fatalf("DryRunCleanupFiltered hata verdi: %v", err)
 	}

@@ -402,6 +402,7 @@ const inventoryView = createInventoryView({
 const renderInventory = inventoryView.renderInventory;
 const renderRemembered = inventoryView.renderRemembered;
 const setFolderExclusions = inventoryView.setFolderExclusions;
+const isExcludedPath = inventoryView.isExcludedPath;
 
 let availableSteps = [];
 let decisionAreaByID = {};
@@ -410,7 +411,6 @@ let currentPlan = null;
 // Tamamlanan son uygulamanin rapor verisi (madde 8); yeni plan gelince temizlenir.
 let lastCleanupReportData = null;
 let excludedPaths = new Set();
-let folderExclusionList = [];
 let busy = false;
 
 // Açılış hataları: yükleyiciler bölüm yer tutucularını çizmeyi sürdürür;
@@ -566,15 +566,9 @@ function loadLastInventory() {
 function loadFolderExclusions() {
   return FolderExclusions()
     .then((list) => {
-      folderExclusionList = Array.isArray(list) ? list : [];
-      setFolderExclusions(folderExclusionList);
+      setFolderExclusions(list);
     })
     .catch((err) => { noteBootFailure('inv.title', err); });
-}
-
-function isPathExcluded(p) {
-  const s = String(p || '');
-  return folderExclusionList.some((e) => s === e.path || s.startsWith(`${e.path}/`));
 }
 
 // Açılış yüklemeleri tek akışta: adımlar bu sırayla başlar (deterministik
@@ -1763,7 +1757,7 @@ function renderPackages(groups) {
   packagesEl.querySelectorAll('.pkg-old-plan').forEach((btn) => {
     btn.onclick = () => {
       const group = pkgImageGroups[Number(btn.dataset.group)] || [];
-      const allowed = group.filter((p) => !isPathExcluded(p));
+      const allowed = group.filter((p) => !isExcludedPath(p));
       const skipped = group.length - allowed.length;
       rememberRetry(() => addAppImagesToPlan(allowed));
       addAppImagesToPlan(allowed);
