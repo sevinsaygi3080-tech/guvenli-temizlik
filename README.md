@@ -77,6 +77,7 @@ eden test betikleri.
 - `--devam` — kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası).
 - `--devam-sifirla` — devam noktasını siler.
 - `--islem-gunlugu [DOSYA]` — plan/apply işlem günlüğünü gösterir (seçilen yollar, başladı/bitti/atlandı/hata, kesintide kalan).
+- `--adim-gunlugu [DOSYA]` — adım günlüğünü gösterir; adım başına son koşum, G-kodu ayrıntıları insan diline çevrilerek.
 - `--cop-kutusu [DİZİN]` — silinen ev dizini dosyalarını DİZİN'e (varsayılan:
   `$XDG_STATE_HOME/guvenli-temizlik/cop-kutusu`) taşır, manifest yazar; kalıcı
   silme yerine. Yalnızca `dup`/`big` dosya silmelerini kapsar; sistem

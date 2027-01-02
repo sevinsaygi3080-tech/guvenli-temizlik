@@ -199,7 +199,10 @@ hangi mekanizmanın çalıştığı kodun adından okunamaz.
 - Betik yazıcıdır (`adim_gunlugu_olay` çağrıları); konsol ve sonuç
   metinleri insan dilinde kalır — kod yalnız kayıt hücresindedir.
 - Arayüz kodu i18n etiketiyle gösterir (`parseStepDetail` /
-  `stepDetailText`); tanınmayan ayrıntı eski serbest metindir,
+  `stepDetailText`); kabuk görüntüleyicisi de aynı tabloyu çözer
+  (`adim_ayrinti_metin` — `--adim-gunlugu`, M9 disiplini: katı alan
+  sayısı + kod↔durum eşleşmesi, uymayan ham kalır). Tanınmayan
+  ayrıntı eski serbest metindir,
   olduğu gibi gösterilir ve yorumlanmaz (geriye dönüklük).
 - M3 tespiti çift yolludur: yeni kayıtta `G6:-`, eski kayıtta
   "kazanç ölçülemedi" alt metni. İkisi de bilinmiyorluğu gösterir.
@@ -388,7 +391,7 @@ terminal olay dökümü. Katman durumu önceliği:
 | Son koşum çipi (eski tarihli) | O tarihteki koşumun sonucu | Adımın *bugünkü* durumu |
 | `denemeler.tsv` kaydı (beklenen/gerçekleşen) | Beklentinin bu koşuda tuttuğu/tutmadı (düz karşılaştırma) | "Model doğrulandı" — tek deneme katsayıları doğrulamaz |
 | Koşul değişti tetikleyicisi (M5) | Karardan sonra ölçülen potansiyel var; gözden geçirme önerilir | "Kilitlenme var" — tetikleyici ipucudur (15); hüküm M1'deki üç koşul birlikteyse kurulur / "kullanıcı yanıldı" |
-| Kodlu ayrıntı (G1–G9) | Ayrıntı denetlenebilir kayıt sınıfı olarak okunur | "Kod mekanizmayı kanıtlar" — kod yalnız sınıftır |
+| Kodlu ayrıntı (G1–G9) | Ayrıntı denetlenebilir kayıt sınıfı olarak okunur; kabuk `--adim-gunlugu` ve arayüz aynı tabloyu insan diline döker | "Kod mekanizmayı kanıtlar" — kod yalnız sınıftır |
 | Kodlu ayrıntı (I1–I15) | Yol-başına olayın kayıt sınıfı + bayt yükü okunur | "Kod silmenin nedenini kanıtlar" — sınıf yalnız kayıttır; eski serbest metin aynen kalır |
 | Karar alanı dökümü (M10) | Adımın katman durumu + kanal sınıfı kayıtlardan okunur | "Daralma şu kanaldan oldu / adım kilitlendi" — döküm olayı söyler, neden hükmü kurmaz; geçmiş ATLA durumu kayıtta yok |
 | Kilitlenme hükmü (14.4) | Üç koşul kayıtlardan birlikte okunursa (içerik tutarsızlığı + kapatan işlevin karar kaydı + yeni bilgi karşısında ≥30g süreklilik) "kilitlenme"; eksikse "belirlenemiyor" ve eksik listesi | "Kullanıcı gerekçesiz kapattı" — gerekçe içeriği kodun taşıdığıyla sınırlıdır; bir koşul eksikken hüküm kurulmaz |
