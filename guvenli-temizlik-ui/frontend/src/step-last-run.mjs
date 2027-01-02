@@ -45,11 +45,13 @@ export function skipRecheckHintHTML(step, t, escapeHTML, formatBytes) {
 // i18n etiketlerindedir (steps.detailG*). Tanınmayan ayrıntı eski
 // serbest metindir: olduğu gibi gösterilir, yorumlanmaz (geriye
 // dönüklük — uyduurma yerine kayıt aynen durur).
-const DETAIL_CODE_RE = /^G([1-6])(?::(\d+|-))?(?::(\d+|-))?$/;
+const DETAIL_CODE_RE = /^G([1-9])(?::(\d+|-))?(?::(\d+|-))?$/;
 
 // Katı alan sayısı: eksik/fazla yük taşıyan ayrıntı yorumlanmaz,
 // ham gösterilir (bozuk kayıt geçerli sonuç gibi görünmez).
-const DETAIL_ARITY = {'1': 0, '2': 1, '3': 0, '4': 2, '5': 1, '6': 1};
+// G7/G8/G9 pencere teşhisidir (10.1, M8): araç yok / yol yok / kaynak yok;
+// yük taşımaz — kapalı pencerenin cinsi kodun kendisidir.
+const DETAIL_ARITY = {'1': 0, '2': 1, '3': 0, '4': 2, '5': 1, '6': 1, '7': 0, '8': 0, '9': 0};
 
 export function parseStepDetail(detail) {
   const m = DETAIL_CODE_RE.exec((detail || '').trim());
@@ -83,6 +85,9 @@ export function stepDetailText(detail, t, formatBytes) {
     case '4': return t('steps.detailG4', {code: f1 ?? '', gain: bytesOrUnmeasured(f2, t, formatBytes)});
     case '5': return t('steps.detailG5', {gain: bytesOrUnmeasured(f1, t, formatBytes)});
     case '6': return t('steps.detailG6', {gain: bytesOrUnmeasured(f1, t, formatBytes)});
+    case '7': return t('steps.detailG7');
+    case '8': return t('steps.detailG8');
+    case '9': return t('steps.detailG9');
     default: return detail;
   }
 }

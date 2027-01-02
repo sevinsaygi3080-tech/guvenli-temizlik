@@ -3855,6 +3855,8 @@ adim_gunlugu_dosyasi() {
 #   G1 atlandı, ölçülen 0          G4 hata, çıkış kodu + kazanç
 #   G2 atlandı, eşik altı (bayt)   G5 hata, ölçüm arttı (kazanç)
 #   G3 atlandı, kullanıcı hayır    G6 bitti (kazanç)
+#   G7 atlandı, pencere kapalı: araç yok    G8 atlandı, pencere kapalı: yol yok
+#   G9 atlandı, pencere kapalı: kaynak yok (10.1 pencere teşhisi, M8)
 adim_gunlugu_olay() {
     islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "$1" "$2" "$(date '+%Y-%m-%d %H:%M:%S')" "$3"
 }
@@ -4483,6 +4485,92 @@ skip_step() {
     fi
 }
 
+# Listeleme işlevinin ürettiği dizinlerden biri var mı? (varsa 0 döner;
+# işlev çıktısı yoksa/başarısızsa 1 — yol penceresi kapalı sayılır ve
+# kökün geçersizliği ayrıca kaynak olarak sorulur.)
+_pencere_dizin_var_mi() {
+    local d
+    while IFS= read -r d; do
+        [[ -d $d ]] && return 0
+    done < <("$1" 2>/dev/null)
+    return 1
+}
+
+# Pencere koşulu teşhisi (10.1, M8): adımın uygulanabilirliği değerlendirme
+# aracının, hedef yolun ve dış koşulun (kaynağın) aynı anda açık olmasına
+# bağlıdır. Kapalı pencereyi adlandırır; tümü açıksa boş döner. Çıktı:
+# "<kod>\t<insan ayrıntısı>" — kod yalnız kayıt sınıfıdır (G7/G8/G9),
+# ayrıntı konsol ve günlüğe insan dilinde gider.
+#   arac    gerekli araç PATH'te yok
+#   yol     hedef yol (dizin) yok — var olan ama boş dizinin ölçülen 0'ından
+#           (G1) ayrıdır; yokluk kanıtı dizin yoklamasıdır
+#   kaynak  dış koşul kapalı: docker daemon'ına ulaşılamıyor, sudo yok ya da
+#           HOME/XDG önbellek kökü geçersiz
+# Öncelik: araç → yol → kaynak. XDG adımlarında kök geçersizse dizin listesi
+# zaten üretilemez; yanlış "yol yok" yerine kaynak sorulur.
+# Teşhis yalnız o anda yoklanabilen olgulara dayanır; davranıştan mekanizma
+# çıkarılmaz. pycache'te yol penceresi ev dizini taraması gerektirdiğinden
+# (--pahalı sözü: onaydan önce taranmaz) sorgulanmaz; yalnız HOME kaynağı
+# teşhis edilir.
+pencere_teshisi() {
+    local step=$1
+    case $step in
+        apt)
+            if ! command -v apt >/dev/null 2>&1 && ! command -v apt-get >/dev/null 2>&1; then
+                printf 'arac\tapt/apt-get bulunamadı\n'; return 0
+            fi
+            [[ -d /var/cache/apt/archives ]] || { printf 'yol\t/var/cache/apt/archives yok\n'; return 0; }
+            command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
+        journal)
+            command -v journalctl >/dev/null 2>&1 || { printf 'arac\tjournalctl bulunamadı\n'; return 0; }
+            command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
+        tmpfiles)
+            command -v systemd-tmpfiles >/dev/null 2>&1 || { printf 'arac\tsystemd-tmpfiles bulunamadı\n'; return 0; }
+            command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
+        npm)
+            command -v npm >/dev/null 2>&1 || { printf 'arac\tnpm bulunamadı\n'; return 0; }
+            [[ -d "$(npm_cache_dir)" ]] || printf 'yol\tnpm önbellek dizini yok\n' ;;
+        docker)
+            command -v docker >/dev/null 2>&1 || { printf 'arac\tdocker bulunamadı\n'; return 0; }
+            docker info >/dev/null 2>&1 || printf 'kaynak\tdocker daemon\x27ına ulaşılamıyor\n' ;;
+        pip)
+            xdg_cache_base >/dev/null 2>&1 || { printf 'kaynak\tHOME/XDG önbellek kökü geçersiz\n'; return 0; }
+            _pencere_dizin_var_mi python_cache_dirs || printf 'yol\tpip/uv önbellek dizini yok\n' ;;
+        cache)
+            xdg_cache_base >/dev/null 2>&1 || { printf 'kaynak\tHOME/XDG önbellek kökü geçersiz\n'; return 0; }
+            _pencere_dizin_var_mi regenerable_cache_dirs || printf 'yol\tönbellek dizini yok\n' ;;
+        browsercache)
+            xdg_cache_base >/dev/null 2>&1 || { printf 'kaynak\tHOME/XDG önbellek kökü geçersiz\n'; return 0; }
+            _pencere_dizin_var_mi browser_cache_dirs || printf 'yol\ttarayıcı önbellek dizini yok\n' ;;
+        pycache)
+            [[ -n ${HOME:-} && -d $HOME ]] || printf 'kaynak\tHOME bulunamadı\n' ;;
+        crash)
+            [[ -d /var/crash ]] || { printf 'yol\t/var/crash yok\n'; return 0; }
+            command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
+        coredump)
+            [[ -d /var/lib/systemd/coredump ]] || { printf 'yol\t/var/lib/systemd/coredump yok\n'; return 0; }
+            command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
+        oldlogs)
+            [[ -d /var/log ]] || { printf 'yol\t/var/log yok\n'; return 0; }
+            command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
+        aptlists)
+            [[ -d /var/lib/apt/lists ]] || { printf 'yol\t/var/lib/apt/lists yok\n'; return 0; }
+            command -v sudo >/dev/null 2>&1 || printf 'kaynak\tsudo bulunamadı\n' ;;
+    esac
+    return 0
+}
+
+# Pencere kodunun insan dili etiketi (konsol/günlük cümleleri; kayıt kodu
+# G7/G8/G9'dur ve anlamını yalnız tablo verir — M6/M8 disiplini).
+pencere_etiketi() {
+    case $1 in
+        arac) printf 'araç yok' ;;
+        yol) printf 'yol yok' ;;
+        kaynak) printf 'kaynak yok' ;;
+        *) printf 'pencere kapalı' ;;
+    esac
+}
+
 # clean_step <ad> <ölçüm fn> <onay metni> <not> <ölçüm dayanağı> <temizlik fn> [--pahalı]
 # Ölçüm onaydan ÖNCE yapılır: boyut 0 B ise boş yere sorulmaz. Ölçüm pahalıysa
 # (ör. ev dizinini tarayan find) "--pahalı" verilir: ölçüm yalnızca onaydan sonra
@@ -4494,12 +4582,22 @@ clean_step() {
     local step_id=""
     step_id=$(step_id_for_label "$name" 2>/dev/null || true)
     [[ -n $step_id ]] || step_id=$name
+    # Pencere teşhisi (10.1) ölçümden önce sorulur: kapalı pencere boş yere
+    # ölçüm/onay üretmez; atlama nedeni kayıtlı kodla (G7/G8/G9) yazılır ve
+    # ölçülen 0 (G1) ile karışmaz. Ayrıntı insan dilindedir.
+    local pencere="" pencere_kod="" pencere_ayrinti=""
+    pencere=$(pencere_teshisi "$step_id" 2>/dev/null || true)
+    if [[ -n $pencere ]]; then
+        pencere_kod=${pencere%%$'\t'*}
+        pencere_ayrinti=${pencere#*$'\t'}
+        [[ $pencere_ayrinti == "$pencere" ]] && pencere_ayrinti=""
+    fi
     local defer=0
     if [[ ${7:-} == "--pahalı" ]]; then
         defer=1
     fi
     local measure_out="" bytes="" dynamic_note=""
-    if (( defer == 0 || DRY_RUN == 1 )); then
+    if [[ -z $pencere ]] && (( defer == 0 || DRY_RUN == 1 )); then
         measure_out=$("$measure") || measure_out=""
         bytes=${measure_out%%$'\t'*}
         if [[ $measure_out == *$'\t'* ]]; then
@@ -4507,6 +4605,19 @@ clean_step() {
         fi
     fi
     if [[ $DRY_RUN -eq 1 ]]; then
+        if [[ -n $pencere ]]; then
+            # Pencere kapalı: tahmin "0 B" değildir — adımın
+            # uygulanabilirliği yoktur. Konsol satırı pencereyi açıkça
+            # söyler; özet satırı ölçülemedi kalır (tahmin yok), kayıt
+            # günlüğe yazılmaz.
+            printf '  Kuru çalıştırma: %s atlanırdı (pencere kapalı: %s%s).\n' \
+                "$name" "$(pencere_etiketi "$pencere_kod")" \
+                "${pencere_ayrinti:+ — $pencere_ayrinti}"
+            SUMMARY+=("$name|ölçülemedi")
+            SUMMARY_BYTES+=("")
+            JSON_ENTRIES+=("{\"name\":\"$name\",\"estimate_bytes\":null,\"estimate\":\"ölçülemedi\"}")
+            return 0
+        fi
         echo "  Kuru çalıştırma: $name temizlenirdi (işlem yapılmadı)."
         if [[ -z $bytes ]]; then
             echo "  Tahmini kazanç: ölçülemedi"
@@ -4539,6 +4650,27 @@ clean_step() {
     if [[ -n $_sem ]]; then
         printf '  Semantik: %s
 ' "$_sem"
+    fi
+
+    # Pencere kapalıysa adım sorulmadan atlanır; hangi pencerenin kapalı
+    # olduğu kayıtlı kodla (G7 araç / G8 yol / G9 kaynak) yazılır. Kod
+    # mekanizma adı taşımaz; ayrıntı insan dilinde yalnız olguyu söyler
+    # (örn. "sudo bulunamadı"), kayıt sınıfını büyütmez.
+    if [[ -n $pencere ]]; then
+        local pencere_detay_kod=""
+        case $pencere_kod in
+            arac) pencere_detay_kod=G7 ;;
+            yol) pencere_detay_kod=G8 ;;
+            kaynak) pencere_detay_kod=G9 ;;
+        esac
+        printf '  Atlandı: pencere kapalı (%s%s).\n' \
+            "$(pencere_etiketi "$pencere_kod")" \
+            "${pencere_ayrinti:+ — $pencere_ayrinti}"
+        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+        RESULTS+=("$name|atlandı (pencere kapalı: $(pencere_etiketi "$pencere_kod")${pencere_ayrinti:+ — $pencere_ayrinti})")
+        log_line "$name: atlandı (pencere kapalı: $(pencere_etiketi "$pencere_kod")${pencere_ayrinti:+ — $pencere_ayrinti})"
+        adim_gunlugu_olay "atlandi" "$step_id" "$pencere_detay_kod"
+        return 0
     fi
 
     # Boyut biliniyorsa karar ondan verilir: temizlenecek bir şey yoksa boş yere
@@ -7243,24 +7375,23 @@ fi
 
 if step_wanted npm; then
     section "4. NPM ÖNBELLEĞİ"
-    if command -v npm >/dev/null 2>&1; then
-        clean_step "NPM indirme önbelleği" measure_npm \
-            "NPM indirme önbelleğini temizleyelim mi?" \
-            "İndirme önbelleği (_cacache) kalıcı silinir; gerekirse yeniden indirilir." \
-            "npm önbelleğindeki _cacache boyutu" \
-            do_npm
-    else
-        echo "NPM bulunamadı."
-        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
-        RESULTS+=("NPM indirme önbelleği|atlandı (npm bulunamadı)")
-        log_line "NPM indirme önbelleği: atlandı (npm bulunamadı)"
-    fi
+    # Araç/yol penceresi teşhisi clean_step içindedir (10.1): npm yoksa ya da
+    # önbellek dizini yoksa adım G7/G8 ile atlanır; eskiden bu kolda yalnız
+    # konsol satırı vardı ve adım günlüğünde iz kalmıyordu.
+    clean_step "NPM indirme önbelleği" measure_npm \
+        "NPM indirme önbelleğini temizleyelim mi?" \
+        "İndirme önbelleği (_cacache) kalıcı silinir; gerekirse yeniden indirilir." \
+        "npm önbelleğindeki _cacache boyutu" \
+        do_npm
 else
     skip_step npm
 fi
 
 if step_wanted docker; then
     section "5. DOCKER"
+    # Önbilgi yalnız docker varken basılır; pencere teşhisi (araç yok /
+    # daemon yok) clean_step içindedir ve G7/G9 kaydını o yazar. Eskiden
+    # araç yok kolu yalnız konsol satırı bırakır, adım günlüğüne iz yazmazdı.
     if command -v docker >/dev/null 2>&1; then
         docker system df || echo "Docker alan kullanımı okunamadı."
 
@@ -7271,18 +7402,13 @@ if step_wanted docker; then
         echo
         echo "Sayfa önbelleği nedeniyle ölçüm sonuçları run-to-run değişebilir;"
         echo "aynı çalıştırma içinde adımların görelilik korunur."
-
-        clean_step "Docker kullanılmayan imajlar ve build cache" measure_docker \
-            "Kullanılmayan Docker imajları ve build cache'in tamamı temizlensin mi?" \
-            "Kullanılmayan imajların geri kazanılabilir boyutu ve build cache'in tamamı; konteyner, volume ve DOCKER_KORU_IMAJLAR silinmez." \
-            "kullanılmayan imajların geri kazanılabilir boyutu + build cache'in tamamı" \
-            do_docker
-    else
-        echo "Docker bulunamadı."
-        SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
-        RESULTS+=("Docker kullanılmayan imajlar ve build cache|atlandı (docker bulunamadı)")
-        log_line "Docker kullanılmayan imajlar ve build cache: atlandı (docker bulunamadı)"
+        echo
     fi
+    clean_step "Docker kullanılmayan imajlar ve build cache" measure_docker \
+        "Kullanılmayan Docker imajları ve build cache'in tamamı temizlensin mi?" \
+        "Kullanılmayan imajların geri kazanılabilir boyutu ve build cache'in tamamı; konteyner, volume ve DOCKER_KORU_IMAJLAR silinmez." \
+        "kullanılmayan imajların geri kazanılabilir boyutu + build cache'in tamamı" \
+        do_docker
 else
     skip_step docker
 fi
