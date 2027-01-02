@@ -93,11 +93,11 @@ func TestDecisionAreaCountsAndStates(t *testing.T) {
 	if info.Total != 15 || info.Selectable != 14 || info.ClosedAcceptance != 1 {
 		t.Fatalf("toplam/seçilebilir yanlış: %+v", info)
 	}
-	// npm+pip maddi; crash (basladi) + oldlogs (eski metin) + geri kalan 9 kayıtsız = bilinmiyor.
+	// npm+pip maddi; crash (basladi) + oldlogs (eski metin) + geri kalan 8 kayıtsız = 10 bilinmiyor.
 	if info.UnavailableMaterial != 2 {
 		t.Fatalf("maddi sayısı yanlış: %+v", info)
 	}
-	if info.Unknown != 11 {
+	if info.Unknown != 10 {
 		t.Fatalf("bilgisiel sayısı yanlış: %+v", info)
 	}
 	byID := map[string]StepArea{}
