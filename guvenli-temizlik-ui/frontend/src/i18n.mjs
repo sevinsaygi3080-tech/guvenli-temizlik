@@ -757,7 +757,7 @@ export const MESSAGES = {
     'firstRun.title': 'Başlarken: 3 adımda güvenli temizlik',
     'firstRun.step1': 'Temizlik adımlarını işaretleyip Plan Oluştur\'a basın. Bu aşamada hiçbir dosya silinmez; silinecek öğelerin listesi (plan) hazırlanır.',
     'firstRun.step2': 'Planı gözden geçirin: her yolun neden listede olduğunu ve ne kadar alan kazanılacağını görün.',
-    'firstRun.step3': 'Uygula\'ya basıp onaylayın. Silinen her yol yeniden doğrulanır; öğeler çöp kutusuna gider ve geri yüklenebilir.',
+    'firstRun.step3': 'Uygula\'ya basıp onaylayın. Silinecek her yol silinmeden önce yeniden doğrulanır; uygun dosyalar kalıcı olarak silinir ve geri alınamaz.',
     'firstRun.dismiss': 'Anladım',
 
     'drawer.title': 'Çıktı günlüğü',
@@ -1347,7 +1347,7 @@ export const MESSAGES = {
     'firstRun.title': 'Getting started: safe cleaning in 3 steps',
     'firstRun.step1': 'Select cleanup steps and press Create Plan. Nothing is deleted at this stage; a list (plan) of what would be removed is prepared.',
     'firstRun.step2': 'Review the plan: see why each path is listed and how much space will be freed.',
-    'firstRun.step3': 'Press Apply and confirm. Every path is re-verified before deletion; items go to the trash and can be restored.',
+    'firstRun.step3': 'Press Apply and confirm. Every path is re-verified before deletion; eligible files are permanently deleted and cannot be undone.',
     'firstRun.dismiss': 'Got it',
 
     'drawer.title': 'Output log',
@@ -1907,7 +1907,7 @@ export const MESSAGES = {
     'firstRun.title': 'Erste Schritte: sichere Bereinigung in 3 Schritten',
     'firstRun.step1': 'Markieren Sie die Schritte und klicken Sie auf Plan erstellen. In dieser Phase wird nichts gelöscht; eine Liste (Plan) der zu entfernenden Elemente wird erstellt.',
     'firstRun.step2': 'Prüfen Sie den Plan: sehen Sie, warum jeder Pfad aufgeführt ist und wie viel Platz gewonnen wird.',
-    'firstRun.step3': 'Klicken Sie auf Anwenden und bestätigen Sie. Jeder Pfad wird vor dem Löschen erneut geprüft; Elemente wandern in den Papierkorb und können wiederhergestellt werden.',
+    'firstRun.step3': 'Klicken Sie auf Anwenden und bestätigen Sie. Jeder Pfad wird vor dem Löschen erneut geprüft; geeignete Dateien werden dauerhaft gelöscht und können nicht rückgängig gemacht werden.',
     'firstRun.dismiss': 'Verstanden',
 
     'drawer.title': 'Ausgabeprotokoll',
@@ -2294,3 +2294,4 @@ export const MESSAGES = {
     'report.failed': 'Technischer Bericht konnte nicht erstellt werden',
   },
 };
+
