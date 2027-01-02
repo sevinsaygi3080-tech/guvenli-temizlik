@@ -17,19 +17,23 @@ const STR = {
   'steps.lastRunInterrupted': "Son koşum {when}: kesildi",
   'steps.skipStale': 'Kapatma kararı {days} gün önce alındı',
   'steps.skipNoRecord': 'gerekçe kayıtta yok',
-  'steps.skipPotential': 'karardan sonra ölçülen potansiyel {bytes}', 
+  'steps.skipPotential': 'karardan sonra ölçülen potansiyel {bytes}',
+  'steps.detailG1': 'ölçülen 0 B',
+  'steps.detailG2': 'eşik altı: {bytes}',
+  'steps.detailG3': 'kullanıcı atladı',
+  'steps.detailG4': 'çıkış kodu {code}; kazanç {gain}',
+  'steps.detailG5': 'ölçüm arttı; kazanç {gain}',
+  'steps.detailG6': 'kazanç {gain}',
+  'steps.gainUnmeasured': 'ölçülemedi', 
   'steps.lastRunUnmeasured': 'Son koşum {when}: kazanç ölçülemedi',
 };
 function t(key, params = {}) {
-  return (STR[key] || key)
-    .replace("{when}", params.when || "")
-    .replace("{bytes}", params.bytes || "")
-    .replace("{days}", String(params.days ?? ""));
+  return (STR[key] || key).replace(/\{(\w+)\}/g, (_, k) => params[k] ?? "");
 }
 const fmtBytes = (n) => `${n} B`;
 
 function chip(step) {
-  return lastRunChipHTML(step, t, escapeHTML);
+  return lastRunChipHTML(step, t, escapeHTML, fmtBytes);
 }
 
 test("bitti adımı çipli görünür (zaman + kazanç)", () => {
@@ -115,6 +119,36 @@ test("potansiyel sıfırken tetikleyici dalına girilmez", () => {
   assert.equal(skipRecheckHintHTML(
     {disabled: true, decisionAgeDays: 3, conditionChanged: true, potentialBytes: 0},
     t, escapeHTML, fmtBytes), "");
+});
+
+test("kodlu G6 ayrıntısı etiketle gösterilir, ham kod görünmez", () => {
+  const html = chip({id: "apt", lastStatus: "bitti", lastWhen: "2026-12-24 10:00:00", lastDetail: "G6:5000"});
+  assert.match(html, /kazanç 5000 B/);
+  assert.ok(!html.includes("G6:5000"));
+});
+
+test("G6:- ölçülemeyen sayılır (M3), ayrıntı tekrarlanmaz", () => {
+  const html = chip({id: "apt", lastStatus: "bitti", lastWhen: "2026-12-24 10:00:00", lastDetail: "G6:-"});
+  assert.match(html, /kazanç ölçülemedi/);
+  assert.match(html, /last-bilinmiyor/);
+  assert.ok(!html.includes("G6"));
+});
+
+test("G2 eşik-altı baytı biçimler, G1/G3 etiketlenir", () => {
+  assert.match(chip({id: "apt", lastStatus: "atlandi", lastWhen: "w", lastDetail: "G2:300"}), /eşik altı: 300 B/);
+  assert.match(chip({id: "apt", lastStatus: "atlandi", lastWhen: "w", lastDetail: "G1"}), /ölçülen 0 B/);
+  assert.match(chip({id: "apt", lastStatus: "atlandi", lastWhen: "w", lastDetail: "G3"}), /kullanıcı atladı/);
+});
+
+test("G4 hata kodu+kazancı, G5 büyüme kazancını gösterir", () => {
+  assert.match(chip({id: "docker", lastStatus: "hata", lastWhen: "w", lastDetail: "G4:1:-"}), /çıkış kodu 1; kazanç ölçülemedi/);
+  assert.match(chip({id: "docker", lastStatus: "hata", lastWhen: "w", lastDetail: "G5:0"}), /ölçüm arttı; kazanç 0 B/);
+});
+
+test("tanınmayan kod ham gösterilir, ölçülemeyen sayılmaz", () => {
+  const html = chip({id: "apt", lastStatus: "bitti", lastWhen: "w", lastDetail: "G9:5"});
+  assert.match(html, /G9:5/);
+  assert.ok(!html.includes("last-bilinmiyor"));
 });
 
 test("kazancı ölçülemeyen bitmiş koşum olumlu sayılmaz", () => {

@@ -793,7 +793,9 @@ func TestReadStepRuns(t *testing.T) {
 		"basladi\tpip\t2026-12-23 07:00:00\t\n" +
 		"garip-satir\tbogus\tx\ty\n" +
 		"kopuk\n" +
-		"bitti\tnpm\t2026-12-23 08:00:00\tkazanç 3 MB\n"
+		"bitti\tnpm\t2026-12-23 08:00:00\tkazanç 3 MB\n" +
+		"hata\tjournal\t2026-12-24 09:00:00\tG4:1:-\n" +
+		"bitti\tcache\t2026-12-24 09:05:00\tG6:2500\n"
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -803,6 +805,12 @@ func TestReadStepRuns(t *testing.T) {
 	}
 	if got := runs["docker"]; got.Status != "hata" || got.Detail == "" {
 		t.Errorf("docker yanlış: %+v", got)
+	}
+	if got := runs["journal"]; got.Status != "hata" || got.Detail != "G4:1:-" {
+		t.Errorf("journal kodlu ayrıntı aynen geçmeli: %+v", got)
+	}
+	if got := runs["cache"]; got.Status != "bitti" || got.Detail != "G6:2500" {
+		t.Errorf("cache kodlu ayrıntı aynen geçmeli: %+v", got)
 	}
 	if got := runs["pip"]; got.Status != "basladi" {
 		t.Errorf("pip basladi kalmalı (kesinti): %+v", got)

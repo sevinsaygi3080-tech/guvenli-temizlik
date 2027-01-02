@@ -40,20 +40,64 @@ export function skipRecheckHintHTML(step, t, escapeHTML, formatBytes) {
   return '';
 }
 
-export function lastRunChipHTML(step, t, escapeHTML) {
+// Adım günlüğü ayrıntı kodları (5.5): G<kod>[:<sayı|->[:<sayı|->]].
+// '-' ölçülemeyen yük demektir. Kodlar mekanizma adı taşımaz; anlam
+// i18n etiketlerindedir (steps.detailG*). Tanınmayan ayrıntı eski
+// serbest metindir: olduğu gibi gösterilir, yorumlanmaz (geriye
+// dönüklük — uyduurma yerine kayıt aynen durur).
+const DETAIL_CODE_RE = /^G([1-6])(?::(\d+|-))?(?::(\d+|-))?$/;
+
+export function parseStepDetail(detail) {
+  const m = DETAIL_CODE_RE.exec((detail || '').trim());
+  if (!m) {
+    return null;
+  }
+  return {code: m[1], fields: [m[2], m[3]].filter((f) => f !== undefined)};
+}
+
+function bytesOrUnmeasured(field, t, formatBytes) {
+  if (field === undefined || field === '-') {
+    return t('steps.gainUnmeasured');
+  }
+  return formatBytes ? formatBytes(Number(field)) : `${field} B`;
+}
+
+export function stepDetailText(detail, t, formatBytes) {
+  const parsed = parseStepDetail(detail);
+  if (!parsed) {
+    return detail;
+  }
+  const [f1, f2] = parsed.fields;
+  switch (parsed.code) {
+    case '1': return t('steps.detailG1');
+    case '2': return t('steps.detailG2', {bytes: bytesOrUnmeasured(f1, t, formatBytes)});
+    case '3': return t('steps.detailG3');
+    case '4': return t('steps.detailG4', {code: f1 ?? '', gain: bytesOrUnmeasured(f2, t, formatBytes)});
+    case '5': return t('steps.detailG5', {gain: bytesOrUnmeasured(f1, t, formatBytes)});
+    case '6': return t('steps.detailG6', {gain: bytesOrUnmeasured(f1, t, formatBytes)});
+    default: return detail;
+  }
+}
+
+export function lastRunChipHTML(step, t, escapeHTML, formatBytes) {
   // Betik, kazancı ölçülemeyen bitmiş koşumu da "bitti" yazar; ayrıntı
-  // bunu söyler ("kazanç ölçülemedi"). Tamamlanma hükmü, ölçülemeyen
-  // sonucu olumlu bir değere çevirmez: çip bilinmiyorluğu açıkça gösterir.
+  // bunu söyler (kodlu kayıtta G6:-, eskide "kazanç ölçülemedi").
+  // Tamamlanma hükmü, ölçülemeyen sonucu olumlu bir değere çevirmez:
+  // çip bilinmiyorluğu açıkça gösterir.
   const detail = (step.lastDetail || '').trim();
-  const unmeasured = step.lastStatus === 'bitti' && detail.includes('ölçülemedi');
+  const parsed = parseStepDetail(detail);
+  const unmeasured = step.lastStatus === 'bitti' && (parsed
+    ? parsed.code === '6' && (parsed.fields[0] === undefined || parsed.fields[0] === '-')
+    : detail.includes('ölçülemedi'));
   const key = unmeasured ? 'steps.lastRunUnmeasured' : LAST_RUN_KEYS[step.lastStatus];
   if (!key) {
     return '';
   }
   const when = (step.lastWhen || '').trim();
   const parts = [t(key, {when})];
-  if (detail && !unmeasured) {
-    parts.push(detail);
+  const detailText = stepDetailText(detail, t, formatBytes);
+  if (detailText && !unmeasured) {
+    parts.push(detailText);
   }
   const cls = unmeasured ? 'bilinmiyor' : step.lastStatus;
   return `<span class="step-last-run last-${escapeHTML(cls)}">${escapeHTML(parts.join(' · '))}</span>`;
