@@ -55,10 +55,47 @@
   --surface-card: #ffffff;
   --surface-elevated: #f1f5f9;
 
-  /* Text colors */
+  /* Text colors (kontrast >= 4.5:1, a11y denetimi kilitler) */
   --text-primary: #1e293b;
-  --text-secondary: #64748b;
-  --text-muted: #94a3b8;
+  --text-secondary: #475569;
+  --text-muted: #5b6b82;
+}
+
+/* Ana landmark: sekmeli sayfalar burada; skip-link buraya odaklar. */
+#main-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+#main-content:focus {
+  outline: none;
+}
+
+/* Skip-link: odaklanana dek görsel olarak gizli. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.skip-link:focus {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  padding: 6px 12px;
+  background: var(--brand-primary);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
 }
 
 .container {
@@ -283,7 +320,7 @@ textarea:focus-visible,
 
 .step-title .note {
   font-size: 0.72rem;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 /* Deneme geçmişi satırları (trial-history.mjs): her satır bir --apply
@@ -308,7 +345,7 @@ textarea:focus-visible,
 }
 
 .trial-when {
-  color: #64748b;
+  color: var(--text-secondary);
   font-size: 0.76rem;
   white-space: nowrap;
 }
@@ -524,7 +561,7 @@ textarea:focus-visible,
 .hint {
   margin: 0.6rem 0 0 0;
   font-size: 0.72rem;
-  color: #64748b;
+  color: var(--text-secondary);
   line-height: 1.4;
 }
 
@@ -576,7 +613,7 @@ textarea:focus-visible,
   padding: 18px 15px;
   text-align: center;
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .result-card {
@@ -615,7 +652,7 @@ textarea:focus-visible,
 
 .result-head .when {
   font-size: 0.72rem;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .stat-chips {
@@ -719,18 +756,18 @@ textarea:focus-visible,
 
 .d.up { color: #fca5a5; }
 .d.down { color: #86efac; }
-.d.flat { color: #64748b; }
+.d.flat { color: var(--text-secondary); }
 .bar-row .d { text-align: right; font-size: 0.68rem; white-space: nowrap; }
 
 .more-note {
   font-size: 0.68rem;
-  color: #64748b;
+  color: var(--text-secondary);
   margin-top: 5px;
 }
 
 .card-note {
   font-size: 0.72rem;
-  color: #64748b;
+  color: var(--text-secondary);
   margin: 9px 0 0 0;
 }
 
@@ -964,7 +1001,7 @@ textarea:focus-visible,
 
 .scan-desc {
   font-size: 0.68rem;
-  color: #64748b;
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1016,7 +1053,7 @@ textarea:focus-visible,
 
 .apply-note {
   font-size: 0.72rem;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 /* Çıktı günlüğü çekmecesi */
@@ -1049,7 +1086,7 @@ textarea:focus-visible,
 
 .drawer-head .chev {
   transition: transform 0.15s;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .drawer.open .chev {
@@ -1058,7 +1095,7 @@ textarea:focus-visible,
 
 .drawer-head .meta {
   font-size: 0.68rem;
-  color: #64748b;
+  color: var(--text-secondary);
   font-weight: 400;
 }
 
@@ -1094,7 +1131,7 @@ textarea:focus-visible,
 .log-search { flex: 1 1 auto; max-width: 320px; background: #0d1524; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 4px 9px; font-size: 0.72rem; font-family: inherit; }
 .log-search:focus-visible { outline: 2px solid #3b82f6; outline-offset: 0; }
 .log-errors-btn.active { color: #fca5a5; font-weight: 700; }
-.drawer-count { font-size: 0.68rem; color: #64748b; margin-left: auto; }
+.drawer-count { font-size: 0.68rem; color: var(--text-secondary); margin-left: auto; }
 .drawer pre mark { background: #854d0e; color: #fef3c7; border-radius: 2px; padding: 0 1px; }
 
 .drawer pre {

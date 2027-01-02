@@ -36,6 +36,7 @@ const PLAN_STEPS = ['dup', 'big'];
 
 document.querySelector('#app').innerHTML = `
   <div class="container">
+    <a class="skip-link" href="#main-content">${t('a11y.skipToMain')}</a>
     <header class="topbar">
       <div class="logo" aria-hidden="true">🧹</div>
       <div class="topbar-text">
@@ -53,13 +54,14 @@ document.querySelector('#app').innerHTML = `
     </header>
 
     <nav class="tabbar" role="tablist" aria-label="${t('tabs.aria')}">
-      <button class="tab active" data-tab="temizlik" role="tab" aria-selected="true">${t('tab.cleanup')}</button>
-      <button class="tab" data-tab="envanter" role="tab" aria-selected="false">${t('tab.inventory')}</button>
-      <button class="tab" data-tab="tarama" role="tab" aria-selected="false">${t('tab.scan')}</button>
-      <button class="tab" data-tab="sistem" role="tab" aria-selected="false">${t('tab.system')}</button>
+      <button class="tab active" data-tab="temizlik" role="tab" aria-selected="true" id="tab-temizlik" aria-controls="panel-temizlik">${t('tab.cleanup')}</button>
+      <button class="tab" data-tab="envanter" role="tab" aria-selected="false" id="tab-envanter" aria-controls="panel-envanter">${t('tab.inventory')}</button>
+      <button class="tab" data-tab="tarama" role="tab" aria-selected="false" id="tab-tarama" aria-controls="panel-tarama">${t('tab.scan')}</button>
+      <button class="tab" data-tab="sistem" role="tab" aria-selected="false" id="tab-sistem" aria-controls="panel-sistem">${t('tab.system')}</button>
     </nav>
 
-    <div class="content-scroll" id="panel-temizlik">
+    <main id="main-content" tabindex="-1">
+    <div class="content-scroll" id="panel-temizlik" role="tabpanel" aria-labelledby="tab-temizlik">
       <div id="restore-card" hidden></div>
       <section>
         <div class="step-title">
@@ -108,15 +110,15 @@ document.querySelector('#app').innerHTML = `
       </section>
     </div>
 
-    <div class="content-scroll" id="panel-envanter" hidden>
+    <div class="content-scroll" id="panel-envanter" role="tabpanel" aria-labelledby="tab-envanter" hidden>
       <nav class="subtabbar" id="inv-subtabs" role="tablist" aria-label="${t('inv.subtabsAria')}">
-        <button class="inv-subtab active" data-subtab="ozet" type="button" role="tab" aria-selected="true">${t('invTab.summary')}</button>
-        <button class="inv-subtab" data-subtab="buyuyen" type="button" role="tab" aria-selected="false">${t('invTab.growing')}</button>
-        <button class="inv-subtab" data-subtab="dosyalar" type="button" role="tab" aria-selected="false">${t('invTab.files')}</button>
-        <button class="inv-subtab" data-subtab="klasorler" type="button" role="tab" aria-selected="false">${t('invTab.folders')}</button>
+        <button class="inv-subtab active" data-subtab="ozet" type="button" role="tab" id="inv-tab-ozet" aria-controls="inv-subpanel-ozet" aria-selected="true">${t('invTab.summary')}</button>
+        <button class="inv-subtab" data-subtab="buyuyen" type="button" role="tab" id="inv-tab-buyuyen" aria-controls="inv-subpanel-buyuyen" aria-selected="false">${t('invTab.growing')}</button>
+        <button class="inv-subtab" data-subtab="dosyalar" type="button" role="tab" id="inv-tab-dosyalar" aria-controls="inv-subpanel-dosyalar" aria-selected="false">${t('invTab.files')}</button>
+        <button class="inv-subtab" data-subtab="klasorler" type="button" role="tab" id="inv-tab-klasorler" aria-controls="inv-subpanel-klasorler" aria-selected="false">${t('invTab.folders')}</button>
       </nav>
 
-      <div class="subpanel" id="inv-subpanel-ozet">
+      <div class="subpanel" id="inv-subpanel-ozet" role="tabpanel" aria-labelledby="inv-tab-ozet">
         <section>
           <div class="step-title">
             <h2>${t('inv.title')}</h2>
@@ -136,7 +138,7 @@ document.querySelector('#app').innerHTML = `
         </section>
       </div>
 
-      <div class="subpanel" id="inv-subpanel-buyuyen" hidden>
+      <div class="subpanel" id="inv-subpanel-buyuyen" role="tabpanel" aria-labelledby="inv-tab-buyuyen" hidden>
         <section class="section-compact">
           <div class="step-title">
             <h2>${t('inv.growingTitle')}</h2>
@@ -148,7 +150,7 @@ document.querySelector('#app').innerHTML = `
         </section>
       </div>
 
-      <div class="subpanel" id="inv-subpanel-dosyalar" hidden>
+      <div class="subpanel" id="inv-subpanel-dosyalar" role="tabpanel" aria-labelledby="inv-tab-dosyalar" hidden>
         <section class="section-compact">
           <div class="step-title">
             <h2>${t('inv.filesTitle')}</h2>
@@ -160,7 +162,7 @@ document.querySelector('#app').innerHTML = `
         </section>
       </div>
 
-      <div class="subpanel" id="inv-subpanel-klasorler" hidden>
+      <div class="subpanel" id="inv-subpanel-klasorler" role="tabpanel" aria-labelledby="inv-tab-klasorler" hidden>
         <section class="section-compact">
           <div class="step-title">
             <h2>${t('inv.folderTitle')}</h2>
@@ -192,13 +194,13 @@ document.querySelector('#app').innerHTML = `
       </div>
     </div>
 
-    <div class="content-scroll" id="panel-tarama" hidden>
-      <nav class="subtabbar" id="tarama-subtabs" aria-label="${t('scan.subtabsAria')}">
-        <button class="tarama-subtab active" data-subtab="kesif" type="button">${t('scanTab.explore')}</button>
-        <button class="tarama-subtab" data-subtab="uygulamalar" type="button">${t('scanTab.apps')}</button>
+    <div class="content-scroll" id="panel-tarama" role="tabpanel" aria-labelledby="tab-tarama" hidden>
+      <nav class="subtabbar" id="tarama-subtabs" role="tablist" aria-label="${t('scan.subtabsAria')}">
+        <button class="tarama-subtab active" data-subtab="kesif" type="button" role="tab" id="tarama-tab-kesif" aria-controls="subpanel-kesif" aria-selected="true">${t('scanTab.explore')}</button>
+        <button class="tarama-subtab" data-subtab="uygulamalar" type="button" role="tab" id="tarama-tab-uygulamalar" aria-controls="subpanel-uygulamalar" aria-selected="false">${t('scanTab.apps')}</button>
       </nav>
 
-      <div class="subpanel" id="subpanel-kesif">
+      <div class="subpanel" id="subpanel-kesif" role="tabpanel" aria-labelledby="tarama-tab-kesif">
         <section class="section-compact">
           <div class="step-title">
             <h2>${t('scanPanel.title')}</h2>
@@ -210,7 +212,7 @@ document.querySelector('#app').innerHTML = `
         </section>
       </div>
 
-      <div class="subpanel" id="subpanel-uygulamalar" hidden>
+      <div class="subpanel" id="subpanel-uygulamalar" role="tabpanel" aria-labelledby="tarama-tab-uygulamalar" hidden>
         <section class="section-compact">
           <div class="step-title">
             <h2>${t('scanPanel.appsTitle')}</h2>
@@ -222,7 +224,7 @@ document.querySelector('#app').innerHTML = `
 
     </div>
 
-    <div class="content-scroll" id="panel-sistem" hidden>
+    <div class="content-scroll" id="panel-sistem" role="tabpanel" aria-labelledby="tab-sistem" hidden>
       <section class="section-compact">
         <div class="step-title">
           <h2>${t('scanPanel.systemTitle')}</h2>
@@ -248,6 +250,7 @@ document.querySelector('#app').innerHTML = `
         <div id="trash-card"><div class="result-empty">${t('scanPanel.trashLoading')}</div></div>
       </section>
     </div>
+    </main>
 
     <div class="actionbar" id="actionbar">
       <div class="group" data-tab-actions="tarama" hidden>
@@ -268,7 +271,7 @@ document.querySelector('#app').innerHTML = `
     </div>
 
     <div class="drawer" id="drawer">
-      <div class="drawer-head" id="drawer-head" role="button" tabindex="0" aria-expanded="false">
+      <div class="drawer-head" id="drawer-head" role="button" tabindex="0" aria-expanded="false" aria-controls="log-drawer-body">
         <span class="chev">▸</span><span>${t('drawer.title')}</span>
         <span class="meta" id="drawer-meta">${t('drawer.noOutputYet')}</span>
         <span class="spacer"></span>
@@ -280,7 +283,7 @@ document.querySelector('#app').innerHTML = `
         <button id="log-errors-only" type="button" class="btn-link log-errors-btn" aria-pressed="false">${t('drawer.errorsOnly')}</button>
         <span id="log-count" class="drawer-count" hidden></span>
       </div>
-      <div class="drawer-body"><pre class="output" id="output">${t('drawer.empty')}</pre></div>
+      <div class="drawer-body" id="log-drawer-body"><pre class="output" id="output">${t('drawer.empty')}</pre></div>
     </div>
   </div>
 
@@ -312,6 +315,10 @@ const logErrorsBtn = document.getElementById("log-errors-only");
 const logCountEl = document.getElementById("log-count");
 const drawerEl = document.getElementById("drawer");
 const drawerHeadEl = document.getElementById("drawer-head");
+document.querySelector('.skip-link')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  document.getElementById('main-content')?.focus();
+});
 const drawerMetaEl = document.getElementById("drawer-meta");
 const resultsEl = document.getElementById("results");
 const resultsEmptyEl = document.getElementById("results-empty");
@@ -789,6 +796,7 @@ function activateTab(name) {
     const on = t.dataset.tab === name;
     t.classList.toggle('active', on);
     t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
   });
   for (const n of TAB_NAMES) {
     document.getElementById('panel-' + n).hidden = n !== name;

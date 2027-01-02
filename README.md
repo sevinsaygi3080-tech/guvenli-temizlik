@@ -711,6 +711,13 @@ otomatik denetime bağlar: her odaklanabilir öğe isimli olmalı
 önce gelmeli. Grafik oturum yoksa SKIP sayılır (CI emülasyonu AT-SPI
 sağlamaz).
 
+Buna ek olarak CI'da DOM denetimi koşar (`src/a11y-audit.test.mjs`):
+gerçek açılış sonrası her etkileşimli öğenin erişilebilir adı, tek
+`main` landmarkı ve skip-link, sekme deseninin tabpanel bağlantısı ve
+roving tabindex'i, başlık sırası ve tema renk kontrastı (AA) doğrulanır.
+Koyu temada soluk metin rengi `#94a3b8` tabanlı değişkenlerden gelir;
+açık temada da aynı kontrast eşiği geçerlidir.
+
 ## Testler
 
 CI'daki adımların tamamını yerelde tek komutla koşmak için:
