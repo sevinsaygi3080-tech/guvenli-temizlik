@@ -1,4 +1,3 @@
-import './style.css';
 import './app.css';
 
 import {ApplyPlan, CleanStep, CreatePlanFiltered, CreatePlanFromPaths, CancelScanBloat, CancelScanInventory, DiscardPlan, DoctorHealth, DryRunCleanup, EmptyTrash,
@@ -14,6 +13,7 @@ import {decisionReasonHTML, lastRunChipHTML, skipRecheckHintHTML, lockVerdictHTM
 import {UPDATE_CACHE_KEY, UPDATE_DISMISSED_KEY, LATEST_RELEASE_URL, shouldCheckNow, updateCardVisible} from './update-check.mjs';
 import {createLogDrawer} from './log-drawer.mjs';
 import {FIRST_RUN_KEY, shouldShowFirstRun} from './first-run.mjs';
+import {storageGet, storageSet} from './storage.mjs';
 import {createPlanView} from './plan-view.mjs';
 import {createInventoryView, rememberedFromInfo} from './inventory-view.mjs';
 import {buildErrorReport} from './error-report.mjs';
@@ -1019,7 +1019,7 @@ function renderFirstRunCard() {
   const el = document.getElementById('first-run-card');
   if (!el) return;
   let seen = null;
-  try { seen = localStorage.getItem(FIRST_RUN_KEY); } catch { /* ignore */ }
+  seen = storageGet(FIRST_RUN_KEY);
   if (!shouldShowFirstRun(seen)) return;
   el.hidden = false;
   el.innerHTML = `
@@ -1033,7 +1033,7 @@ function renderFirstRunCard() {
       <button id="first-run-dismiss" class="btn small primary">${t('firstRun.dismiss')}</button>
     </div>`;
   document.getElementById('first-run-dismiss')?.addEventListener('click', () => {
-    try { localStorage.setItem(FIRST_RUN_KEY, '1'); } catch { /* ignore */ }
+    storageSet(FIRST_RUN_KEY, '1');
     el.hidden = true;
   });
   // Baska pencerede kapatilirsa bu pencere de gizler (storage olayi).
@@ -1924,7 +1924,7 @@ function renderUpdateCard(current, latest) {
     BrowserOpenURL('https://github.com/sevinsaygi3080-tech/guvenli-temizlik/releases/tag/v' + latest);
   });
   document.getElementById('update-dismiss')?.addEventListener('click', () => {
-    try { localStorage.setItem(UPDATE_DISMISSED_KEY, latest); } catch { /* ignore */ }
+    storageSet(UPDATE_DISMISSED_KEY, latest);
     el.hidden = true;
   });
 }
@@ -1934,9 +1934,9 @@ async function checkForUpdates() {
     const current = await GetScriptVersion();
     if (!current) return;
     let cache = null;
-    try { cache = JSON.parse(localStorage.getItem(UPDATE_CACHE_KEY) || 'null'); } catch { cache = null; }
+    try { cache = JSON.parse(storageGet(UPDATE_CACHE_KEY) || 'null'); } catch { cache = null; }
     let dismissed = null;
-    try { dismissed = localStorage.getItem(UPDATE_DISMISSED_KEY); } catch { /* ignore */ }
+    dismissed = storageGet(UPDATE_DISMISSED_KEY);
     if (updateCardVisible({current, latest: cache?.latest, dismissed})) {
       renderUpdateCard(current, cache.latest);
     }
@@ -1946,7 +1946,7 @@ async function checkForUpdates() {
     const data = await res.json();
     const latest = String(data.tag_name || '').replace(/^v/, '');
     if (!latest) return;
-    try { localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({at: Date.now(), latest})); } catch { /* ignore */ }
+    storageSet(UPDATE_CACHE_KEY, JSON.stringify({at: Date.now(), latest}));
     if (updateCardVisible({current, latest, dismissed})) renderUpdateCard(current, latest);
   } catch { /* güncelleme denetimi sessizdir; açılış akışını asla bozma */ }
 }

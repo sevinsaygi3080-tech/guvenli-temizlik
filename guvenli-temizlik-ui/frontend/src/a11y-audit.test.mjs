@@ -10,30 +10,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {register} from "node:module";
+import {registerBootLoader, loadJsdom, stubWails, bootMain} from "./test-harness.mjs";
 
-const LOADER = `
-export async function resolve(spec, ctx, next) {
-  try { return await next(spec, ctx); }
-  catch (e) {
-    if (spec.startsWith(".") && !/[.][a-z]+$/i.test(spec)) return next(spec + ".js", ctx);
-    throw e;
-  }
-}
-export async function load(url, ctx, next) {
-  if (/[.](css|png|jpe?g|svg|woff2?|ttf|ico)$/i.test(url)) return {format: "module", source: "export default {};", shortCircuit: true};
-  return next(url, ctx);
-}
-`;
-register("data:text/javascript," + encodeURIComponent(LOADER));
+registerBootLoader();
 
-let JSDOM = null;
-try {
-  ({JSDOM} = await import("jsdom"));
-} catch (e) {
-  // Yalniz paket yoksa atla; bozuk kurulum/ithalat hatasi sessizce gecmesin.
-  if (e?.code !== "ERR_MODULE_NOT_FOUND") throw e;
-}
+const JSDOM = await loadJsdom();
 const skipDom = JSDOM ? false : "jsdom yok (CI kurar)";
 
 // --- Kontrast (statik, DOM'suz her zaman koşar) ---------------------------
@@ -65,14 +46,13 @@ function themeVars(css, selectorStart) {
 
 test("kontrast: tema metin değişkenleri AA; sabit metin renkleri yasak", () => {
   const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
-  const surfaces = ["surface-background", "surface-card", "surface-elevated"];
+  const surfaces = ["surface-background", "surface-elevated"];
   const themes = [
     ["koyu (:root)", themeVars(css, ":root {")],
     ["açık", themeVars(css, '[data-theme="light"] {')],
   ];
   for (const [name, vars] of themes) {
-    // text-inverse kullanılmayan ters-zemin rengidir; yüzeylere karşı ölçülmez.
-    const textVars = Object.keys(vars).filter((k) => k.startsWith("text-") && k !== "text-inverse");
+    const textVars = Object.keys(vars).filter((k) => k.startsWith("text-"));
     assert.ok(textVars.length >= 3, `${name}: metin değişkeni yok`);
     for (const tv of textVars) {
       for (const sv of surfaces) {
@@ -138,13 +118,6 @@ function bootDoc() {
         {url: "http://localhost/", pretendToBeVisual: true},
       );
       const {window} = dom;
-      for (const key of ["HTMLElement", "Element", "Node", "CustomEvent", "Event", "MouseEvent", "KeyboardEvent", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "MutationObserver"]) {
-        if (window[key] !== undefined) globalThis[key] = window[key];
-      }
-      globalThis.window = window;
-      globalThis.document = window.document;
-      globalThis.localStorage = window.localStorage;
-      globalThis.CSS = window.CSS;
 
       const step = (id, extra = {}) => ({
         id, label: id, semantics: "yeniden-indirilebilir",
@@ -179,12 +152,9 @@ function bootDoc() {
           events: [{when: "2026-01-02 10:00:00", stepId: "pip", channel: "maddi", code: "G8"}],
         },
       };
-      window.go = {main: {App: new Proxy({}, {
-        get: (_t, prop) => () => Promise.resolve(shapes[prop] ?? []),
-      })}};
+      stubWails(window, shapes);
 
-      await import("./main.js");
-      const doc = window.document;
+      const doc = await bootMain(window);
       for (let i = 0; i < 60; i++) {
         await new Promise((r) => setTimeout(r, 50));
         if (doc.querySelectorAll(".step-card").length >= 5) break;

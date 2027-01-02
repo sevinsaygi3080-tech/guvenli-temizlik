@@ -4,30 +4,12 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import {register} from "node:module";
+import {registerBootLoader, loadJsdom, stubWails, bootMain} from "./test-harness.mjs";
 import {FIRST_RUN_KEY, shouldShowFirstRun} from "./first-run.mjs";
 
-const LOADER = `
-export async function resolve(spec, ctx, next) {
-  try { return await next(spec, ctx); }
-  catch (e) {
-    if (spec.startsWith(".") && !/[.][a-z]+$/i.test(spec)) return next(spec + ".js", ctx);
-    throw e;
-  }
-}
-export async function load(url, ctx, next) {
-  if (/[.](css|png|jpe?g|svg|woff2?|ttf|ico)$/i.test(url)) return {format: "module", source: "export default {};", shortCircuit: true};
-  return next(url, ctx);
-}
-`;
-register("data:text/javascript," + encodeURIComponent(LOADER));
+registerBootLoader();
 
-let JSDOM = null;
-try {
-  ({JSDOM} = await import("jsdom"));
-} catch (e) {
-  if (e?.code !== "ERR_MODULE_NOT_FOUND") throw e;
-}
+const JSDOM = await loadJsdom();
 const skipDom = JSDOM ? false : "jsdom yok (CI kurar)";
 
 test("shouldShowFirstRun: yalnız '1' işareti gizler", () => {
@@ -46,13 +28,6 @@ test("ilk açılış kartı: görünür, kapatılır, ikinci açılışta çıkm
     {url: "http://localhost/", pretendToBeVisual: true},
   );
   const {window} = dom;
-  for (const key of ["HTMLElement", "Element", "Node", "CustomEvent", "Event", "MouseEvent", "KeyboardEvent", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "MutationObserver"]) {
-    if (window[key] !== undefined) globalThis[key] = window[key];
-  }
-  globalThis.window = window;
-  globalThis.document = window.document;
-  globalThis.localStorage = window.localStorage;
-  globalThis.CSS = window.CSS;
 
   const shapes = {
     GetScriptVersion: "0.0.0-test",
@@ -69,12 +44,9 @@ test("ilk açılış kartı: görünür, kapatılır, ikinci açılışta çıkm
     TrialHistory: [],
     DecisionArea: {total: 1, selectable: 1, closedAcceptance: 0, unavailableMaterial: 0, unknown: 1, steps: [], events: []},
   };
-  window.go = {main: {App: new Proxy({}, {
-    get: (_t, prop) => () => Promise.resolve(shapes[prop] ?? []),
-  })}};
+  stubWails(window, shapes);
 
-  const doc = window.document;
-  await import("./main.js");
+  const doc = await bootMain(window);
 
   // İlk açılış: temizlik panelinin ilk öğesi olarak görünür kart.
   const card = doc.getElementById("first-run-card");
@@ -99,7 +71,7 @@ test("ilk açılış kartı: görünür, kapatılır, ikinci açılışta çıkm
   assert.equal(window.localStorage.getItem("gt-first-run-seen"), "1", "görüldü işareti yazılmalı");
 
   // İkinci açılış (aynı pencere/depolama, modül yeniden koşulur): kart çıkmaz.
-  await import("./main.js?boot=2");
+  await bootMain(window, "?boot=2");
   const card2 = doc.getElementById("first-run-card");
   assert.ok(card2, "ikinci açılışta kart yer tutucusu yok");
   assert.equal(card2.hidden, true, "işaretliyken kart gösterilmemeli");

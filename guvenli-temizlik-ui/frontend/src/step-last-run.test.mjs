@@ -2,14 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {decisionReasonHTML, lastRunChipHTML, skipRecheckHintHTML, lockVerdictHTML, SKIP_RECHECK_DAYS} from "./step-last-run.mjs";
+import {escapeHTML} from "./scan-format.mjs";
 
-function escapeHTML(s) {
-  return String(s ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
 const STR = {
   'steps.lastRunOk': "Son koşum {when}: başarılı",
   'steps.lastRunError': "Son koşum {when}: hata",
