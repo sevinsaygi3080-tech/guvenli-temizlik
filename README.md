@@ -3,6 +3,9 @@
 Türkçe, güvenli ve öngörülebilir bir Linux disk temizlik betiği ve ona eşlik
 eden test betikleri.
 
+Kısa İngilizce özet: [`README.en.md`](README.en.md). Bash/zsh tamamlama
+betikleri `completions/` altındadır (paketler `.deb`/`.rpm` ile kurar).
+
 ## Gereksinimler
 
 - GNU/Linux, Bash 4 veya üzeri, GNU findutils/coreutils, `awk`, `sed` ve
