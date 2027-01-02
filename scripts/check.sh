@@ -79,6 +79,7 @@ step "Frontend derlemesi (Go embed için)" bash -c '
     [[ -d node_modules ]] || npm install
     npm run build
 '
+step "gofmt (UI)" bash -c 'bad=$(gofmt -l guvenli-temizlik-ui/*.go); if [[ -n "$bad" ]]; then echo "$bad"; exit 1; fi'
 step "Go birim testleri" bash -c 'cd guvenli-temizlik-ui && go test .'
 
 if [[ ${1:-} == --ui ]]; then

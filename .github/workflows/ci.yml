@@ -67,6 +67,14 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: gofmt (UI)
+        run: |
+          bad=$(gofmt -l guvenli-temizlik-ui/*.go)
+          if [[ -n "$bad" ]]; then
+            echo "Şu Go dosyaları gofmt biciminde değil (gofmt -w ile düzeltin):"
+            echo "$bad"
+            exit 1
+          fi
       - name: Go tests (UI)
         run: cd guvenli-temizlik-ui && go test .
       - name: Frontend unit tests
