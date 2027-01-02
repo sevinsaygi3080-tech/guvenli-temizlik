@@ -47,12 +47,20 @@ export function skipRecheckHintHTML(step, t, escapeHTML, formatBytes) {
 // dönüklük — uyduurma yerine kayıt aynen durur).
 const DETAIL_CODE_RE = /^G([1-6])(?::(\d+|-))?(?::(\d+|-))?$/;
 
+// Katı alan sayısı: eksik/fazla yük taşıyan ayrıntı yorumlanmaz,
+// ham gösterilir (bozuk kayıt geçerli sonuç gibi görünmez).
+const DETAIL_ARITY = {'1': 0, '2': 1, '3': 0, '4': 2, '5': 1, '6': 1};
+
 export function parseStepDetail(detail) {
   const m = DETAIL_CODE_RE.exec((detail || '').trim());
   if (!m) {
     return null;
   }
-  return {code: m[1], fields: [m[2], m[3]].filter((f) => f !== undefined)};
+  const fields = [m[2], m[3]].filter((f) => f !== undefined);
+  if (fields.length !== DETAIL_ARITY[m[1]]) {
+    return null;
+  }
+  return {code: m[1], fields};
 }
 
 function bytesOrUnmeasured(field, t, formatBytes) {
@@ -87,7 +95,7 @@ export function lastRunChipHTML(step, t, escapeHTML, formatBytes) {
   const detail = (step.lastDetail || '').trim();
   const parsed = parseStepDetail(detail);
   const unmeasured = step.lastStatus === 'bitti' && (parsed
-    ? parsed.code === '6' && (parsed.fields[0] === undefined || parsed.fields[0] === '-')
+    ? parsed.code === '6' && parsed.fields[0] === '-'
     : detail.includes('ölçülemedi'));
   const key = unmeasured ? 'steps.lastRunUnmeasured' : LAST_RUN_KEYS[step.lastStatus];
   if (!key) {

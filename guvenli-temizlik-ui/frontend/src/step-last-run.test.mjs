@@ -151,6 +151,14 @@ test("tanınmayan kod ham gösterilir, ölçülemeyen sayılmaz", () => {
   assert.ok(!html.includes("last-bilinmiyor"));
 });
 
+test("eksik/fazla yüklü kod yorumlanmaz, ham gösterilir", () => {
+  assert.match(chip({id: "docker", lastStatus: "hata", lastWhen: "w", lastDetail: "G4:1"}), /G4:1/);
+  assert.match(chip({id: "apt", lastStatus: "atlandi", lastWhen: "w", lastDetail: "G1:5"}), /G1:5/);
+  const bare = chip({id: "apt", lastStatus: "bitti", lastWhen: "w", lastDetail: "G6"});
+  assert.match(bare, /G6/);
+  assert.ok(!bare.includes("last-bilinmiyor"));
+});
+
 test("kazancı ölçülemeyen bitmiş koşum olumlu sayılmaz", () => {
   const html = chip({id: "apt", lastStatus: "bitti", lastWhen: "2026-12-24 10:00:00", lastDetail: "kazanç ölçülemedi"});
   assert.match(html, /kazanç ölçülemedi/);

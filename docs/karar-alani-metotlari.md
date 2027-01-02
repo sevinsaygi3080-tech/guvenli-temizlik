@@ -176,6 +176,9 @@ hangi mekanizmanın çalıştığı kodun adından okunamaz.
   "kazanç ölçülemedi" alt metni. İkisi de bilinmiyorluğu gösterir.
 - İşlem günlüğü (yol başına) ayrıntıları kapsam dışıdır; orada
   sözde-kodlar zaten vardır ("plandan_sonra_degismis" vb.).
+- Arayüz ve betik birlikte dağıtılır (paket/AppImage aynı sürüm);
+  eski arayüz yeni kodu ham gösterir: bilinmiyorluk sessizce
+  yitmez, etiket yerine kodun kendisi görünür.
 
 ## Sınır tablosu (22.4 uyarlaması)
 
