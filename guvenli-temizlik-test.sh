@@ -742,6 +742,53 @@ if grep -Fq "I12" "$TEST_HOME/m9-goster.out"; then
 fi
 echo "PASS: gösterim kodları çeviriyor, eski/bozuk ayrıntı ham kalıyor" >&2
 
+# Kontrol: adım günlüğü G-kodu çözümü (9) — --adim-gunlugu gösterimi
+# kodu insan diline çevirir (M6 tablosu); durum/alan sayısı uymayan
+# kod ve eski serbest metin ham kalır; adım başına son olay gösterilir.
+ADIM_FIX="$TEST_HOME/adim-fixture.tsv"
+cat > "$ADIM_FIX" <<'FIXEOF'
+# islem-gunlugu	2
+bitti	dup	2026-01-01 10:00:00	G6:2048
+atlandi	dup	2026-01-02 10:00:00	G3
+hata	apt	2026-01-01 11:00:00	G4:3:1024
+atlandi	npm	2026-01-01 12:00:00	G7
+atlandi	pip	2026-01-01 12:30:00	G2:512
+atlandi	coredump	2026-01-01 12:40:00	G9
+atlandi	aptlists	2026-01-01 12:50:00	G8
+atlandi	crash	2026-01-01 13:00:00	G1
+bitti	big	2026-01-01 13:10:00	G6:-
+hata	pycache	2026-01-01 13:20:00	G5:-
+atlandi	oldlogs	2026-01-01 13:30:00	0 B, sorulmadı
+bitti	journal	2026-01-01 13:40:00	G9
+atlandi	tmpfiles	2026-01-01 13:50:00	G2
+hata	docker	2026-01-01 14:00:00	G4:1:-1
+basladi	cache	2026-01-01 14:10:00	
+FIXEOF
+env HOME="$TEST_HOME" XDG_STATE_HOME="$TEST_STATE" \
+    "$SRC" --adim-gunlugu "$ADIM_FIX" >"$TEST_HOME/adim-goster.out" 2>&1 || true
+require_text "$TEST_HOME/adim-goster.out" "kullanıcı atladı" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "çıkış kodu 3; kazanç 1.0 KB" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "araç yok" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "eşik altı: 512 B" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "kaynak yok" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "yol yok" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "ölçülen 0 B" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "kazanç ölçülemedi" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "ölçüm arttı; kazanç ölçülemedi" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "(0 B, sorulmadı)" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "(G9)" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "(G2)" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "(G4:1:-1)" || exit 1
+require_text "$TEST_HOME/adim-goster.out" "başladı (yarıda kesildi)" || exit 1
+if grep -Fq "G6:2048" "$TEST_HOME/adim-goster.out" || grep -Fq "(G7)" "$TEST_HOME/adim-goster.out"; then
+    echo "FAIL: ham/ezilmiş G kodu gösterime sızdı" >&2
+    exit 1
+fi
+env HOME="$TEST_HOME" XDG_STATE_HOME="$TEST_STATE" \
+    "$SRC" --adim-gunlugu "$TEST_HOME/olmayan-adim.tsv" >"$TEST_HOME/adim-yok.out" 2>&1 || true
+require_text "$TEST_HOME/adim-yok.out" "Adım günlüğü yok" || exit 1
+echo "PASS: adım günlüğü gösterimi G kodlarını çözüyor, bozuk/eski ayrıntı ham kalıyor" >&2
+
 # dup çöp modunda taşındı (I10), silindi (I9) değil: kayıt kurtarılabilir
 # taşımayı kalıcı silmeden ayırır.
 M9D_HOME="$TEST_HOME/m9dup-home"

@@ -98,6 +98,8 @@ PLAN_FILE=""
 APPLY_FILE=""
 ISLEM_GUNLUGU_MODE=0
 ISLEM_GUNLUGU_FILE=""
+ADIM_GUNLUGU_MODE=0
+ADIM_GUNLUGU_FILE=""
 PLAN_COUNT=0
 declare -A PLAN_DUP_PATHS=()
 # Yapılandırma yükleyicisinin tanıdığı anahtarlar (aşağıdaki case listesiyle
@@ -546,6 +548,7 @@ usage() {
         echo "  --devam           kesintide kalan adımdan devam eder (işlem günlüğü/devam noktası)"
         echo "  --devam-sifirla   devam noktasını siler"
         echo "  --islem-gunlugu [DOSYA]  plan/apply işlem günlüğünü gösterir (varsayılan: bekleyen planın günlüğü ya da DOSYA.islem.tsv)"
+        echo "  --adim-gunlugu [DOSYA]  adım günlüğünü gösterir; G-kodu ayrıntıları insan diline çevrilir (varsayılan: durum dizinindeki adım günlüğü)"
         echo "  --cop-kutusu [D]  silinen ev dizini dosyalarını D dizinine (varsayılan: XDG state) taşıyıp manifest yazar; kalıcı silme yerine"
         echo "  --geri-al [D]     çöp kutusu oturumundaki dosyaları geri alır (varsayılan: en son oturum)"
         echo "  --cop-kutusu-temizle [D] [GÜN]  çöp kutusundaki GÜN'den (varsayılan: yapılandırma) eski oturumları temizler"
@@ -661,6 +664,13 @@ parse_args() {
                 ISLEM_GUNLUGU_MODE=1
                 if (( $# > 1 )) && [[ $2 != --* ]]; then
                     ISLEM_GUNLUGU_FILE=$2
+                    shift
+                fi
+                ;;
+            --adim-gunlugu)
+                ADIM_GUNLUGU_MODE=1
+                if (( $# > 1 )) && [[ $2 != --* ]]; then
+                    ADIM_GUNLUGU_FILE=$2
                     shift
                 fi
                 ;;
@@ -842,8 +852,12 @@ if (( TRASH_STATUS_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APP
     echo "--cop-kutusu-durum diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
-if (( ISLEM_GUNLUGU_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_EMPTY_MODE -eq 1 || $TRASH_STATUS_MODE -eq 1 || $RESTORE_MODE -eq 1 || $KESIF_MODE -eq 1 || $ENVANTER_MODE -eq 1 || $PAKET_MODE -eq 1 || $PAKET_KALDIR_MODE -eq 1 || $UYGULAMA_KALDIR_MODE -eq 1 || $KURULUM_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $EVET -eq 1 ]]; then
+if (( ISLEM_GUNLUGU_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_EMPTY_MODE -eq 1 || $TRASH_STATUS_MODE -eq 1 || $RESTORE_MODE -eq 1 || $KESIF_MODE -eq 1 || $ENVANTER_MODE -eq 1 || $PAKET_MODE -eq 1 || $PAKET_KALDIR_MODE -eq 1 || $UYGULAMA_KALDIR_MODE -eq 1 || $KURULUM_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $EVET -eq 1 || $ADIM_GUNLUGU_MODE -eq 1 ]]; then
     echo "--islem-gunlugu diğer modlarla birlikte kullanılamaz." >&2
+    exit 1
+fi
+if (( ADIM_GUNLUGU_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_STATUS_MODE -eq 1 || $TRASH_EMPTY_MODE -eq 1 || $RESTORE_MODE -eq 1 || $ISLEM_GUNLUGU_MODE -eq 1 || $KESIF_MODE -eq 1 || $ENVANTER_MODE -eq 1 || $PAKET_MODE -eq 1 || $UYGULAMA_KALDIR_MODE -eq 1 || $KURULUM_MODE -eq 1 || $VALIDATE_MODE -eq 1 || $RESUME_FLAG -eq 1 || $RESET_RESUME -eq 1 || $EVET -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER ]]; then
+    echo "--adim-gunlugu diğer modlarla birlikte kullanılamaz." >&2
     exit 1
 fi
 if (( TRASH_EMPTY_MODE == 1 )) && [[ $DRY_RUN -eq 1 || -n $PLAN_FILE || -n $APPLY_FILE || $SETTINGS_MODE -eq 1 || $TRASH_MODE -eq 1 || $TRASH_CLEAN_MODE -eq 1 || $TRASH_STATUS_MODE -eq 1 || $RESTORE_MODE -eq 1 || -n $ONLY || -n $SKIP || $MIN_BYTES -ne 0 || -n $CATEGORY_FILTER ]]; then
@@ -962,7 +976,7 @@ unset _xdg_var
 # olurdu; kullanıcı temizlik yapıldı sanabilir. Bu yüzden erken ve açık hata
 # verilir. --dry-run, --plan ve --apply onay sormaz; TTY istemez. --evet de onay
 # sormaz ama yalnızca arayüzün ayarladığı GUVENLI_TEMIZLIK_UI=1 ile kabul edilir.
-if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $TRASH_STATUS_MODE -eq 0 && $ISLEM_GUNLUGU_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && $PAKET_MODE -eq 0 && $PAKET_KALDIR_MODE -eq 0 && $UYGULAMA_KALDIR_MODE -eq 0 && $KURULUM_MODE -eq 0 && $GUNCELLE_MODE -eq 0 && -z $IMZA_DOGRULA_FILE && ! -t 0 ]]; then
+if [[ $DRY_RUN -eq 0 && $EVET -eq 0 && -z $PLAN_FILE && -z $APPLY_FILE && $RESTORE_MODE -eq 0 && $TRASH_STATUS_MODE -eq 0 && $ISLEM_GUNLUGU_MODE -eq 0 && $ADIM_GUNLUGU_MODE -eq 0 && $VALIDATE_MODE -eq 0 && $RESUME_FLAG -eq 0 && $RESET_RESUME -eq 0 && $KESIF_MODE -eq 0 && $ENVANTER_MODE -eq 0 && $PAKET_MODE -eq 0 && $PAKET_KALDIR_MODE -eq 0 && $UYGULAMA_KALDIR_MODE -eq 0 && $KURULUM_MODE -eq 0 && $GUNCELLE_MODE -eq 0 && -z $IMZA_DOGRULA_FILE && ! -t 0 ]]; then
     echo "Etkileşimli mod bir uçbirim (TTY) gerektirir; onaylar stdin'den okunuyor." >&2
     echo "Etkileşimsiz kullanım için --dry-run, --plan, --apply, --kesif ya da --envanter kullan." >&2
     exit 1
@@ -5484,6 +5498,82 @@ islem_gunlugu_goster() {
     fi
 }
 
+# Adım günlüğü ayrıntı kodunu (M6, G1-G9) insan diline çevirir — kabuk
+# karşılığı (9). Disiplin islem_ayrinti_metin (M9) ile aynı: katı alan
+# sayısı, yük yalnız sayı ya da "-", kod ile olay durumu eşleşmesi;
+# uymayan ayrıntı ham kalır (bozuk kayıt geçerli sonuç gibi görünmez),
+# eski serbest metin de aynen geçer. Etiket sözleri arayüzün Türkçe
+# karşılıklarıyla aynıdır (steps.detailG*).
+adim_ayrinti_metin() {
+    local d=$1 durum=${2:-}
+    if [[ $d =~ ^G([1-9])(:([0-9]+|-))?(:([0-9]+|-))?$ ]]; then
+        local kod=${BASH_REMATCH[1]} f1=${BASH_REMATCH[3]:-} f2=${BASH_REMATCH[5]:-} n=0 yuk=""
+        [[ -n $f1 ]] && n=$((n + 1))
+        [[ -n $f2 ]] && n=$((n + 1))
+        if [[ $f1 == "-" ]]; then yuk="ölçülemedi"; else yuk=$(human_bytes "$f1"); fi
+        case $kod in
+            1) [[ $durum == atlandi && $n -eq 0 ]] && { printf 'ölçülen 0 B'; return 0; } ;;
+            2) [[ $durum == atlandi && $n -eq 1 ]] && { printf 'eşik altı: %s' "$yuk"; return 0; } ;;
+            3) [[ $durum == atlandi && $n -eq 0 ]] && { printf 'kullanıcı atladı'; return 0; } ;;
+            4)
+                if [[ $f2 == "-" ]]; then yuk="ölçülemedi"; else yuk=$(human_bytes "$f2"); fi
+                [[ $durum == hata && $n -eq 2 ]] && { printf 'çıkış kodu %s; kazanç %s' "$f1" "$yuk"; return 0; } ;;
+            5) [[ $durum == hata && $n -eq 1 ]] && { printf 'ölçüm arttı; kazanç %s' "$yuk"; return 0; } ;;
+            6)
+                [[ $durum == bitti && $n -eq 1 ]] || { printf '%s' "$d"; return 0; }
+                if [[ $f1 == "-" ]]; then printf 'kazanç ölçülemedi'; else printf 'kazanç %s' "$yuk"; fi
+                return 0 ;;
+            7) [[ $durum == atlandi && $n -eq 0 ]] && { printf 'araç yok'; return 0; } ;;
+            8) [[ $durum == atlandi && $n -eq 0 ]] && { printf 'yol yok'; return 0; } ;;
+            9) [[ $durum == atlandi && $n -eq 0 ]] && { printf 'kaynak yok'; return 0; } ;;
+        esac
+    fi
+    # Kod, durum ya da alan sayısı uymadı; eski serbest metin de
+    # buraya düşer — ayrıntı olduğu gibi kalır.
+    printf '%s' "$d"
+}
+
+# Adım günlüğünü CLI için okunur biçimde basar: adım başına son olay,
+# G-kodu ayrıntıları çözülerek (salt okunur).
+adim_gunlugu_goster() {
+    local dosya=$1
+    if [[ ! -r $dosya ]]; then
+        echo "  Adım günlüğü yok: $dosya"
+        return 0
+    fi
+    echo "  Adım günlüğü: $dosya"
+    local -A son_durum=() son_zaman=() son_ayr=()
+    local -a order=()
+    local line st step zaman ayr
+    while IFS= read -r line; do
+        case $line in "#"*) continue ;; esac
+        IFS=$'\t' read -r st step zaman ayr <<<"$line"
+        [[ -n $step ]] || continue
+        if [[ -z ${son_durum[$step]+x} ]]; then
+            order+=("$step")
+        fi
+        son_durum[$step]=$st
+        son_zaman[$step]=$zaman
+        son_ayr[$step]=$ayr
+    done < "$dosya"
+    if (( ${#order[@]} == 0 )); then
+        echo "  Kayıt yok."
+        return 0
+    fi
+    local s durum_tr metin
+    for s in "${order[@]}"; do
+        case ${son_durum[$s]} in
+            bitti) durum_tr="bitti" ;;
+            atlandi) durum_tr="atlandı" ;;
+            hata) durum_tr="hata" ;;
+            basladi) durum_tr="başladı (yarıda kesildi)" ;;
+            *) durum_tr=${son_durum[$s]} ;;
+        esac
+        metin=$(adim_ayrinti_metin "${son_ayr[$s]}" "${son_durum[$s]}")
+        printf '  %-14s %-24s %s%s\n' "$s" "$durum_tr" "${son_zaman[$s]}" "${metin:+  ($metin)}"
+    done
+}
+
 # --- Plan uygulama ---------------------------------------------------------
 # --apply yalnızca plan dosyasındaki yolları işler. Her yol silinmeden hemen önce
 # plan özetiyle yeniden karşılaştırılır: plan yazıldıktan sonra değişmiş,
@@ -7311,6 +7401,17 @@ if (( ISLEM_GUNLUGU_MODE == 1 )); then
             echo "  Diğer günlük: $_cand"
         fi
     done
+    exit 0
+fi
+
+# --adim-gunlugu: adım günlüğünü G-kodu ayrıntıları çözülerek gösterir (salt okunur).
+if (( ADIM_GUNLUGU_MODE == 1 )); then
+    section "ADIM GÜNLÜĞÜ"
+    if [[ -n ${ADIM_GUNLUGU_FILE:-} ]]; then
+        adim_gunlugu_goster "$ADIM_GUNLUGU_FILE"
+    else
+        adim_gunlugu_goster "$(adim_gunlugu_dosyasi)"
+    fi
     exit 0
 fi
 
