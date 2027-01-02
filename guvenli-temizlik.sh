@@ -5132,7 +5132,9 @@ plan_summary_read() {
     local line f kv
     PLAN_SUM_RUNS=0; PLAN_SUM_SATIR=0; PLAN_SUM_SILINEN=0
     PLAN_SUM_ESKI=0; PLAN_SUM_ATLAN=0; PLAN_SUM_HATA=0
-    line=$(LC_ALL=C awk -F'\t' '$1 == "# ozet" { print; exit }' "$1" 2>/dev/null) || line=""
+    # Özet yalnız başlık bölgesindedir (yazıcı ilk satırlara yazar);
+    # gövdedeki sahte "# ozet" yaşam döngüsü sayısını şişiremez (fuzz bulgusu).
+    line=$(LC_ALL=C awk -F'\t' 'NR <= 10 && $1 == "# ozet" { print; exit }' "$1" 2>/dev/null) || line=""
     [[ -n $line ]] || return 0
     local -a fields=()
     IFS=$'\t' read -r -a fields <<<"$line"
@@ -5147,7 +5149,7 @@ plan_summary_read() {
         esac
     done
     for kv in "$PLAN_SUM_RUNS" "$PLAN_SUM_SATIR" "$PLAN_SUM_SILINEN" "$PLAN_SUM_ESKI" "$PLAN_SUM_ATLAN" "$PLAN_SUM_HATA"; do
-        [[ $kv =~ ^[0-9]+$ ]] || { PLAN_SUM_RUNS=0; PLAN_SUM_SATIR=0; PLAN_SUM_SILINEN=0; PLAN_SUM_ESKI=0; PLAN_SUM_ATLAN=0; PLAN_SUM_HATA=0; return 0; }
+        [[ $kv =~ ^[0-9]{1,15}$ ]] || { PLAN_SUM_RUNS=0; PLAN_SUM_SATIR=0; PLAN_SUM_SILINEN=0; PLAN_SUM_ESKI=0; PLAN_SUM_ATLAN=0; PLAN_SUM_HATA=0; return 0; }
     done
 }
 

@@ -886,3 +886,48 @@ func TestReadIslemGunluguCodedDetails(t *testing.T) {
 		t.Errorf("ham kod metne sızmamalıydı:\n%s", text)
 	}
 }
+
+// FuzzReadPlan (8): plan ayrıştırıcısı rastgele girdide paniklememeli
+// ve yapısal değişmezler korunmalı (adım kümesi, Paths/Sizes eşitliği,
+// toplamların adım toplamlarıyla tutarlılığı). Tohumlar normal
+// `go test` koşusunda birim test olarak koşulur; geniş tarama:
+// go test -run FuzzReadPlan -fuzz FuzzReadPlan -fuzztime 60s
+func FuzzReadPlan(f *testing.F) {
+	f.Add("big\t-\t/tmp/x\t1\t2\t100\t3\t4\t5\t6\t7\n")
+	f.Add("# durum: hazir\n# ozet\tkosu=1\tsilinen=2\n")
+	f.Add("# fark\teklenen=1\tcikan_bayt=-9\nbig\t-\t/tmp/yok\t1\t2\t3\n")
+	f.Add("")
+	f.Add("garbage\t\x01\t\xff\n")
+	f.Add("# rmdir\t/tmp/d\n# fark_oncesi\t/tmp/eski\n")
+	f.Fuzz(func(t *testing.T, data string) {
+		path := filepath.Join(t.TempDir(), "plan.tsv")
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		info, _ := readPlan(path)
+		totalCount := 0
+		var totalBytes int64
+		for _, st := range info.Steps {
+			if !isPlanStep(st.ID) {
+				t.Errorf("plan dışı adım kabul edildi: %q", st.ID)
+			}
+			if len(st.Paths) != len(st.Sizes) {
+				t.Errorf("Paths/Sizes uzunlukları ayrışıyor: %d/%d", len(st.Paths), len(st.Sizes))
+			}
+			if len(st.Paths) > planPathLimit {
+				t.Errorf("yol sınırı aşıldı: %d", len(st.Paths))
+			}
+			if st.Count < len(st.Paths) {
+				t.Errorf("Count Paths'ten küçük: %d < %d", st.Count, len(st.Paths))
+			}
+			totalCount += st.Count
+			totalBytes += st.Bytes
+		}
+		if info.FileCount != totalCount {
+			t.Errorf("FileCount tutarsız: %d != %d", info.FileCount, totalCount)
+		}
+		if info.TotalBytes != totalBytes {
+			t.Errorf("TotalBytes tutarsız: %d != %d", info.TotalBytes, totalBytes)
+		}
+	})
+}
