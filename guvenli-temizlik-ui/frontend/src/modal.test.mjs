@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {JSDOM} from "jsdom";
+import {registerBootLoader, loadJsdom} from "./test-harness.mjs";
 
 import {mountConfirmModal} from "./modal.mjs";
+
+registerBootLoader();
+
+const JSDOM = await loadJsdom();
+const skipDom = JSDOM ? false : "jsdom yok (CI kurar)";
 
 // Ana şablondaki #modal yapısının aynası (main.js içindeki HTML ile aynı
 // kimlikler ve düğme başlıkları).
@@ -21,7 +26,8 @@ const MODAL_HTML = `
   </div>`;
 
 function setup() {
-  const dom = new JSDOM(`<!doctype html><html><body>${MODAL_HTML}</body></html>`);
+  const dom = new JSDOM(`<!doctype html><html><body>${MODAL_HTML}</body></html>`,
+    {url: "http://localhost/", pretendToBeVisual: true});
   const doc = dom.window.document;
   return {
     doc,
@@ -42,7 +48,7 @@ const OPTS = {
   confirmText: "Çalıştır",
 };
 
-test("onay düğmesi true çözer, modalı kapatır ve önceki durumu geri yükler", async () => {
+test("onay düğmesi true çözer, modalı kapatır ve önceki durumu geri yükler", {skip: skipDom}, async () => {
   const {modal, modalEl, titleEl, listEl, confirmBtn, cancelBtn} = setup();
   const planConfirm = () => "plan";
   const planCancel = () => "vazgeç";
@@ -64,7 +70,7 @@ test("onay düğmesi true çözer, modalı kapatır ve önceki durumu geri yükl
   assert.equal(cancelBtn.onclick, planCancel);
 });
 
-test("vazgeç düğmesi false çözer", async () => {
+test("vazgeç düğmesi false çözer", {skip: skipDom}, async () => {
   const {modal, modalEl, cancelBtn} = setup();
   const p = modal.confirm(OPTS);
   cancelBtn.click();
@@ -72,7 +78,7 @@ test("vazgeç düğmesi false çözer", async () => {
   assert.equal(modalEl.hidden, true);
 });
 
-test("Escape bekleyen onayı false ile çözer; bekleyen yoksa false döner", async () => {
+test("Escape bekleyen onayı false ile çözer; bekleyen yoksa false döner", {skip: skipDom}, async () => {
   const {modal, modalEl} = setup();
   assert.equal(modal.handleEscape(), false);
   const p = modal.confirm(OPTS);
@@ -82,7 +88,7 @@ test("Escape bekleyen onayı false ile çözer; bekleyen yoksa false döner", as
   assert.equal(modal.handleEscape(), false);
 });
 
-test("satırlar HTML olarak değil metin olarak basılır", async () => {
+test("satırlar HTML olarak değil metin olarak basılır", {skip: skipDom}, async () => {
   const {modal, listEl, cancelBtn} = setup();
   const p = modal.confirm({...OPTS, lines: ["<b>kalın</b>"]});
   assert.equal(listEl.querySelector("b"), null);
@@ -91,7 +97,7 @@ test("satırlar HTML olarak değil metin olarak basılır", async () => {
   assert.equal(await p, false);
 });
 
-test("onay düğmesi odaklanır", async () => {
+test("onay düğmesi odaklanır", {skip: skipDom}, async () => {
   const {doc, modal, confirmBtn, cancelBtn} = setup();
   const p = modal.confirm(OPTS);
   assert.equal(doc.activeElement, confirmBtn);
@@ -109,7 +115,7 @@ const CHOOSE_OPTS = {
   ],
 };
 
-test("choose seçenek değerini çözer ve durumu geri yükler", async () => {
+test("choose seçenek değerini çözer ve durumu geri yükler", {skip: skipDom}, async () => {
   const {modal, modalEl, titleEl, listEl, confirmBtn} = setup();
   const planConfirm = () => "plan";
   confirmBtn.onclick = planConfirm;
@@ -129,7 +135,7 @@ test("choose seçenek değerini çözer ve durumu geri yükler", async () => {
   assert.equal(confirmBtn.onclick, planConfirm);
 });
 
-test("choose vazgeçte ve Escape ile null çözer", async () => {
+test("choose vazgeçte ve Escape ile null çözer", {skip: skipDom}, async () => {
   {
     const {modal, modalEl, cancelBtn} = setup();
     const p = modal.choose(CHOOSE_OPTS);
