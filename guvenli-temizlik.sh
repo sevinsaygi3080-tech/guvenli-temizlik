@@ -4051,7 +4051,7 @@ recent_decisions() {
     [[ -f $DECISIONS_FILE ]] || return 0
     cutoff=$(date -d '30 days ago' '+%Y-%m-%d %H:%M:%S' 2>/dev/null) || cutoff=""
     LC_ALL=C awk -F'\t' -v want="$decision" -v cutoff="$cutoff" '
-        NF == 3 && $3 == want && (cutoff == "" || $1 >= cutoff) {
+        (NF == 3 || NF == 4) && $3 == want && (cutoff == "" || $1 >= cutoff) {
             count[$2]++
             when[$2] = $1
         }
