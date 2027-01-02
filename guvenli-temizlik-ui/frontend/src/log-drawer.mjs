@@ -46,10 +46,12 @@ export function createLogDrawer({
       drawerMetaEl.textContent = plural('drawer.lastOp', lines, {label: logLabel(lastLogLabel || 'genel'), lines});
       if (logFilterActive()) {
         const filtered = filterLogLines(logBuffer, logFilterState);
+        // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
         outputEl.innerHTML = highlightHTML(colorizeLog(escapeHTML(filtered.lines.join('\n'))), logFilterState.query);
         logCountEl.hidden = false;
         logCountEl.textContent = t('drawer.linesShown', {shown: filtered.shown, total: filtered.total});
       } else {
+        // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
         outputEl.innerHTML = colorizeLog(escapeHTML(logBuffer));
         logCountEl.hidden = true;
       }

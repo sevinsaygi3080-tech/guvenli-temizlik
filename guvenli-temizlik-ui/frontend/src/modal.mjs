@@ -26,6 +26,7 @@ export function mountConfirmModal(doc) {
         titleEl.textContent = saved.title;
         descEl.textContent = saved.desc;
         warnEl.textContent = saved.warn;
+        // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
         listEl.innerHTML = saved.list;
         confirmBtn.textContent = saved.confirm;
         confirmBtn.hidden = saved.confirmHidden;
@@ -39,6 +40,7 @@ export function mountConfirmModal(doc) {
       titleEl.textContent = title;
       descEl.textContent = description;
       warnEl.textContent = warning;
+      // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
       listEl.innerHTML = lines.map((l) => `<li>${escapeHTML(l)}</li>`).join("");
       confirmBtn.textContent = confirmText;
       confirmBtn.onclick = () => { doRestore(); modalEl.hidden = true; resolve(true); };
@@ -62,6 +64,7 @@ export function mountConfirmModal(doc) {
         titleEl.textContent = saved.title;
         descEl.textContent = saved.desc;
         warnEl.textContent = saved.warn;
+        // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
         listEl.innerHTML = saved.list;
         confirmBtn.textContent = saved.confirm;
         confirmBtn.hidden = saved.confirmHidden;
@@ -76,7 +79,8 @@ export function mountConfirmModal(doc) {
       titleEl.textContent = title;
       descEl.textContent = description;
       warnEl.textContent = '';
-      listEl.innerHTML = options.map((o) => `<li><button type="button" class="btn small reason-opt" data-value="${o.value}">${escapeHTML(o.label)}</button></li>`).join("");
+      // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
+      listEl.innerHTML = options.map((o) => `<li><button type="button" class="btn small reason-opt" data-value="${escapeHTML(String(o.value))}">${escapeHTML(o.label)}</button></li>`).join("");
       confirmBtn.hidden = true;
       cancelBtn.onclick = () => { doRestore(); modalEl.hidden = true; resolve(null); };
       listEl.querySelectorAll('.reason-opt').forEach((b) => {

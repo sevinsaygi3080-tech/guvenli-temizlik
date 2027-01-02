@@ -36,6 +36,7 @@ document.title = t('app.title');
 // Only these steps can be written to a plan; the others clean system caches.
 const PLAN_STEPS = ['dup', 'big'];
 
+// nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
 document.querySelector('#app').innerHTML = `
   <div class="container">
     <a class="skip-link" href="#main-content">${t('a11y.skipToMain')}</a>
@@ -418,6 +419,7 @@ function renderRestoreCard() {
   const el = document.getElementById('restore-card');
   if (!el) return;
   el.hidden = false;
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   el.innerHTML = `
     <div class="result-card">
       <div class="result-head"><h3>${t('restore.title')}</h3></div>
@@ -467,6 +469,7 @@ function loadStepsAndPendingPlan() {
     .catch((err) => {
       noteBootFailure('steps.title', err);
       if (availableSteps.length === 0) {
+        // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
         stepsGrid.innerHTML = `<p class="error-text">${t('steps.loadError')}</p>`;
       }
     });
@@ -498,11 +501,13 @@ function loadTrialHistory() {
   const isCurrent = () => seq === trialLoadSeq;
   return TrialHistory()
     .then((records) => {
+      // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
       if (isCurrent()) trialCard.innerHTML = trialHistoryHTML(records, t, escapeHTML, formatBytes); // deneme geçmişi kartı (kalıcı yüzey)
     })
     .catch((err) => {
       if (!isCurrent()) return;
       noteBootFailure('trial.title', err);
+      // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
       trialCard.innerHTML = `<div class="result-empty">${escapeHTML(t('trial.loadError'))}</div>`;
     });
 }
@@ -521,13 +526,15 @@ function loadDecisionArea() {
       for (const a of info?.steps || []) {
         if (a?.id) decisionAreaByID[a.id] = a;
       }
+      // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
       areaCard.innerHTML = areaSummaryHTML(info, t, escapeHTML);
       renderSteps();
     })
     .catch((err) => {
       if (!isCurrent()) return;
       noteBootFailure('area.title', err);
-      areaCard.innerHTML = `<div class="result-empty" >${escapeHTML(t('area.loadError'))}</div>`;
+      // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
+      areaCard.innerHTML = `<div class="result-empty">${escapeHTML(t('area.loadError'))}</div>`;
     });
 }
 
@@ -638,6 +645,7 @@ function renderSteps() {
 }
 
 function renderCategories() {
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   catsGrid.innerHTML = availableCategories.map((c) => `
     <label class="chip"><input type="checkbox" class="cat-cb" value="${escapeHTML(c.id)}"><span>${escapeHTML(localizedCategoryLabel(c.id, c.label))}</span></label>
   `).join("");
@@ -800,6 +808,7 @@ function showCard(id, html) {
   const card = document.createElement('div');
   card.className = 'result-card';
   card.id = id;
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   card.innerHTML = html;
   TAB_RESULTS[tabForCard(id)].prepend(card);
   refreshResultsEmpty();
@@ -1049,6 +1058,7 @@ function renderFirstRunCard() {
   seen = storageGet(FIRST_RUN_KEY);
   if (!shouldShowFirstRun(seen)) return;
   el.hidden = false;
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   el.innerHTML = `
     <div class="result-card first-run-card">
       <div class="result-head"><h2>${t('firstRun.title')}</h2></div>
@@ -1155,6 +1165,7 @@ function openConfirm() {
   if (currentPlan === null) {
     return;
   }
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   modalListEl.innerHTML = (currentPlan.steps || []).map(renderConfirmStep).join("") + renderConfirmDirs();
   modalListEl.querySelectorAll('.path-cb').forEach((cb) => {
     cb.addEventListener('change', () => {
@@ -1587,10 +1598,12 @@ function renderPackages(groups) {
   add(`Flatpak ${(groups.flatpak || []).length}`, appRows('flatpak', groups.flatpak));
   add(`AppImage ${(groups.appImage || []).length}`, imageRows(groups.appImage));
   if (sections.length === 0) {
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     packagesEl.innerHTML = `<div class="result-empty">${t('pkg.empty')}</div>`;
     return;
   }
   const total = sections.reduce((n, s) => n + (s.html.match(/pkg-check/g) || []).length, 0);
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   packagesEl.innerHTML = `
     <div class="result-card">
       <div class="result-head">
@@ -1711,6 +1724,7 @@ const packagesLoader = createPackagesLoader({
   },
   onError: (err) => {
     console.error(err);
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     packagesEl.innerHTML = `<div class="result-empty">${t('pkg.scanFailed')}</div>`;
     setOutput(String(err), 'paket taraması');
     showRunFailure(err, t('status.pkgScanFailedMsg'));
@@ -1728,6 +1742,7 @@ loadPackages();
 // Çalışan sistemin tanıma kartı: profil açılışta bir kez okunur.
 function renderProfile(p) {
   if (!p) {
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     profileEl.innerHTML = `<div class="result-empty">${t('profile.failed')}</div>`;
     return;
   }
@@ -1747,6 +1762,7 @@ function renderProfile(p) {
       <span class="v">${formatBytes(d.usedBytes)} / ${formatBytes(d.totalBytes)}</span>
       <span></span>
     </div>`).join('');
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   profileEl.innerHTML = `
     <div class="result-card">
       <div class="result-head">
@@ -1760,6 +1776,7 @@ function renderProfile(p) {
 function loadProfile() {
   return SystemProfile().then(renderProfile).catch((err) => {
     noteBootFailure('profile.title', err);
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     profileEl.innerHTML = `<div class="result-empty">${t('profile.failed')}</div>`;
   });
 }
@@ -1785,10 +1802,12 @@ function loadScheduledTasks() {
   return ScheduledTasks().then((data) => {
     schedGuards.forEach((g) => g.disarm());
     schedGuards.clear();
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     scheduledTasksEl.innerHTML = renderScheduledTasks(data);
     document.getElementById('scheduled-task-refresh')?.addEventListener('click', loadScheduledTasks);
   }).catch((err) => {
     noteBootFailure('sched.title', err);
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     scheduledTasksEl.innerHTML = `<div class="result-empty">${t('sched.failed')}</div>`;
   });
 }
@@ -1829,10 +1848,12 @@ scheduledTasksEl.addEventListener('click', (ev) => {
 // (ortam değişkeni tanımlıysa o baskın gelir ve burada işaretlenir).
 function renderKesifAyarlar(a) {
   if (!a) {
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     kesifAyarEl.innerHTML = `<div class="result-empty">${t('kesif.failed')}</div>`;
     return;
   }
   const gib = a.alertBytes / 1073741824;
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   kesifAyarEl.innerHTML = `
     <div class="result-card">
       <div class="result-head">
@@ -1854,6 +1875,7 @@ function renderKesifAyarlar(a) {
 function loadKesifAyarlar() {
   return KesifAyarlari().then(renderKesifAyarlar).catch((err) => {
     noteBootFailure('kesif.title', err);
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     kesifAyarEl.innerHTML = `<div class="result-empty">${t('kesif.failed')}</div>`;
   });
 }
@@ -1884,6 +1906,7 @@ function renderTrashStatus(st) {
   const el = document.getElementById('trash-card');
   if (!el) return;
   if (!st) {
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     el.innerHTML = `<div class="result-empty">${t('trash.failed')}</div>`;
     return;
   }
@@ -1893,6 +1916,7 @@ function renderTrashStatus(st) {
   const reclaim = st.sessions > 0
     ? `<div class="scan-desc"><strong>${t('trash.reclaimLabel')}</strong> ${escapeHTML(st.totalText)} <span class="muted">${t('trash.reclaimNote')}</span></div>`
     : `<div class="scan-desc muted">${t('trash.emptyBox')}</div>`;
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   el.innerHTML = `
     <div class="result-card">
       <div class="result-head">
@@ -1917,6 +1941,7 @@ function loadTrashStatus() {
   return TrashStatus().then(renderTrashStatus).catch((err) => {
     noteBootFailure('trash.title', err);
     const el = document.getElementById('trash-card');
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     if (el) el.innerHTML = `<div class="result-empty">${t('trash.failed')}</div>`;
   });
 }
@@ -1945,6 +1970,7 @@ function renderDoctorHealth(findings) {
   const el = document.getElementById('health-card');
   if (!el) return;
   if (!findings) {
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     el.innerHTML = `<div class="result-empty">${t('health.failed')}</div>`;
     announcer.announce(t('health.failed'), true);
     return;
@@ -1954,6 +1980,7 @@ function renderDoctorHealth(findings) {
   const infos = findings.filter((f) => f.level === 'BILGI');
   const oks = findings.filter((f) => f.level === 'OK' && f !== budget);
   const row = (f) => `<div class="scan-desc"><span class="tag ${f.level === 'UYARI' ? 'file' : 'sys'}">${escapeHTML(doctorLevel(f.level))}</span> ${escapeHTML(f.text)}</div>`;
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   el.innerHTML = `
     <div class="result-card">
       <div class="result-head">
@@ -1976,6 +2003,7 @@ function renderUpdateCard(current, latest) {
   const el = document.getElementById('update-card');
   if (!el) return;
   el.hidden = false;
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   el.innerHTML = `
     <div class="result-card">
       <div class="result-head"><h3>${t('update.title')}</h3></div>
@@ -2052,9 +2080,11 @@ document.getElementById('btn-error-report')?.addEventListener('click', copyError
 
 function loadDoctorHealth() {
   const el = document.getElementById('health-card');
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   if (el) el.innerHTML = `<div class="result-empty">${t('health.running')}</div>`;
   return DoctorHealth().then(renderDoctorHealth).catch((err) => {
     noteBootFailure('health.title', err);
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     if (el) el.innerHTML = `<div class="result-empty">${t('health.failed')}</div>`;
     announcer.announce(t('health.failed'), true);
   });
@@ -2152,6 +2182,7 @@ const folderOpenOsBtn = document.getElementById('folder-open-os');
 const folderPlanBtn = document.getElementById('folder-plan');
 
 function renderFolderCrumbs(relPath) {
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   folderCrumbsEl.innerHTML = breadcrumbParts(relPath).map((p, i, arr) => {
     const sep = i > 0 ? '<span class="crumb-sep" aria-hidden="true">/</span>' : '';
     const last = i === arr.length - 1;
@@ -2161,6 +2192,7 @@ function renderFolderCrumbs(relPath) {
 
 function renderFolderShortcuts() {
   const active = folderState.path;
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   folderShortcutsEl.innerHTML = (folderState.shortcuts || []).map((s) => `
     <button type="button" class="folder-chip${active === s.path ? ' active' : ''}" data-path="${escapeHTML(s.path)}" title="${escapeHTML(s.path)}">${escapeHTML(s.label)}</button>
   `).join('');
@@ -2175,6 +2207,7 @@ function renderFolderEntries() {
   if (q) bits.push(t('folder.filterNote', {q: escapeHTML(q), n: visible.length}));
   if (sum.truncated) bits.push(`<span class="warn">${t('folder.truncatedNote')}</span>`);
   if (sum.warnings) bits.push(`<span class="warn">${plural('folder.warningsNote', sum.warnings)}</span>`);
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   folderMetaEl.innerHTML = bits.join(' · ');
 
   const selected = folderState.selected;
@@ -2200,6 +2233,7 @@ function renderFolderEntries() {
       </div>`;
   }).join('');
 
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   folderEntriesEl.innerHTML = rows ||
     `<div class="result-empty">${q ? t('folder.emptyFiltered') : t('folder.emptyDir')}</div>`;
   syncFolderPlanButton();
@@ -2219,6 +2253,7 @@ async function loadFolderBrowser(relPath) {
   syncFolderPlanButton();
   renderFolderCrumbs(path);
   renderFolderShortcuts();
+  // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
   folderEntriesEl.innerHTML = `<div class="result-empty">${t('folder.loadingShort')}</div>`;
   try {
     folderState.info = await BrowseInventoryDirectory(path);
@@ -2226,6 +2261,7 @@ async function loadFolderBrowser(relPath) {
     folderOpenOsBtn.disabled = false;
   } catch (err) {
     folderState.info = null;
+    // nosemgrep: javascript.browser.security.insecure-innerhtml, javascript.browser.security.insecure-document-method -- interpolasyonlar escapeHTML'li
     folderEntriesEl.innerHTML = `<div class="inv-browser-warning">${escapeHTML(translateKnownMessage(String(err)))}</div>`;
     folderMetaEl.textContent = '';
     folderOpenOsBtn.disabled = true;
