@@ -168,3 +168,20 @@ func TestDecisionAreaMissingJournal(t *testing.T) {
 		t.Fatalf("günlük yokken hepsi bilinmiyor olmalı: %+v", info)
 	}
 }
+
+func TestDecisionAreaInterruptedRun(t *testing.T) {
+	kararAlaniEnv(t, "bitti\tdocker\t2026-01-01 10:00:00\tG6:100\n"+"basladi\tdocker\t2026-01-01 10:05:00\t\n", "")
+	info, err := (&App{}).DecisionArea()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range info.Steps {
+		if a.ID == "docker" {
+			if a.State != "bilinmiyor" || a.Channel != "bilgisel" || a.LastStatus != "basladi" {
+				t.Fatalf("kesintili koşu terminali baskılamalı, gelen: %+v", a)
+			}
+			return
+		}
+	}
+	t.Fatal("docker adımı bulunamadı")
+}

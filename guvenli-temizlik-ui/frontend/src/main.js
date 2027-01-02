@@ -494,9 +494,14 @@ function loadTrialHistory() {
 
 // Karar alanı dökümü: açılışta + adım aç/kapa ve plan uygulamasından
 // sonra tazelenir. Kartlar adıma göre yeniden çizilir (çip durumu buradan).
+let areaLoadSeq = 0;
 function loadDecisionArea() {
+  const seq = ++areaLoadSeq;
+  // Eski istek geç biterse kartı/çipleri geri sarmasın.
+  const isCurrent = () => seq === areaLoadSeq;
   return DecisionArea()
     .then((info) => {
+      if (!isCurrent()) return;
       decisionAreaByID = {};
       for (const a of info?.steps || []) {
         if (a?.id) decisionAreaByID[a.id] = a;
@@ -505,6 +510,7 @@ function loadDecisionArea() {
       renderSteps();
     })
     .catch((err) => {
+      if (!isCurrent()) return;
       noteBootFailure('area.title', err);
       areaCard.innerHTML = `<div class="result-empty">${escapeHTML(t('area.loadError'))}</div>`;
     });

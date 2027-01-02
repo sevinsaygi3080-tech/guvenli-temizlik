@@ -126,8 +126,9 @@ func areaForStep(id string, disabled bool, last *stepRunInfo) StepArea {
 			case last.Status == "atlandi" && (area.LastCode == "G7" || area.LastCode == "G8" || area.LastCode == "G9" || area.LastCode == "G1" || area.LastCode == "G2"):
 				area.State = areaStateUnavailable
 				area.Channel = areaChannelMaterial
-			case last.Status == "atlandi" && area.LastCode == "":
-				// Eski serbest metin: kanal kayıttan çıkmaz (bilgisel).
+			case last.Status == "atlandi" && area.LastCode != "G3":
+				// Eski metin/uyumsuz kod: kanal kayıttan çıkmaz (bilgisel);
+				// G3 (geçici hayır) açık kalır — kalıcı kapanış değildir.
 				area.State = areaStateUnknown
 				area.Channel = areaChannelInfo
 			case last.Status == "basladi":
@@ -204,8 +205,21 @@ func readStepEvents(path string) []stepRunEvent {
 	return out
 }
 
+// lastEventsByStep, olay listesinden adım başına SON olayı verir
+// ("basladi" dahil). readStepRuns terminal olayı korur; karar alanı
+// ise kesintide takılı koşuyu eski sonucun üstüne yazmalı — tek
+// okuma hem katman durumunu hem dökümü aynı andan türetir.
+func lastEventsByStep(events []stepRunEvent) map[string]*stepRunInfo {
+	out := map[string]*stepRunInfo{}
+	for i := range events {
+		ev := events[i]
+		out[ev.Step] = &stepRunInfo{Status: ev.Status, When: ev.When, Detail: ev.Detail}
+	}
+	return out
+}
+
 // DecisionArea, karar alanının anlık dökümünü döndürür. Son durum
-// readStepRuns ile aynıdır (kart çipi de ondan beslenir); döküm
+// günlük tek okumadan türetilir (yarı kesik koşu terminali baskılar); döküm
 // olayları en güncel areaEventLimit kayıtla sınırlıdır.
 func (a *App) DecisionArea() (*DecisionAreaInfo, error) {
 	dir, err := scriptStateDir()
@@ -214,7 +228,8 @@ func (a *App) DecisionArea() (*DecisionAreaInfo, error) {
 	}
 	skipped, _ := skippedStepIDs()
 	journal := filepath.Join(dir, "islem-gunlugu-adimlar.tsv")
-	runs := readStepRuns(journal)
+	events := readStepEvents(journal)
+	runs := lastEventsByStep(events)
 
 	info := &DecisionAreaInfo{
 		Total:      len(stepCatalog),
@@ -222,11 +237,7 @@ func (a *App) DecisionArea() (*DecisionAreaInfo, error) {
 		Events:     []AreaEvent{},
 	}
 	for _, s := range stepCatalog {
-		var last *stepRunInfo
-		if r, ok := runs[s.ID]; ok {
-			r := r
-			last = &r
-		}
+		last := runs[s.ID] // yoksa nil: kayıt yok durumu
 		area := areaForStep(s.ID, skipped[s.ID], last)
 		switch area.State {
 		case areaStateClosed:
@@ -241,7 +252,6 @@ func (a *App) DecisionArea() (*DecisionAreaInfo, error) {
 	info.Selectable = info.Total - info.ClosedAcceptance
 
 	// Döküm: sondan geriye daralma olaylarını topla (yenisi üstte).
-	events := readStepEvents(journal)
 	for i := len(events) - 1; i >= 0 && len(info.Events) < areaEventLimit; i-- {
 		if ev, ok := areaEventFor(events[i]); ok {
 			info.Events = append(info.Events, ev)
