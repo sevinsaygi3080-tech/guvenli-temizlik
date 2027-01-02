@@ -465,12 +465,17 @@ function loadLastScan() {
 
 // Deneme geçmişi kalıcı kartı: açılışta son kayıtlar, plan uygulamasından
 // sonra yenilenir. Hata yer tutucuya işlenir ve açılış özetine not edilir.
+let trialLoadSeq = 0;
 function loadTrialHistory() {
+  const seq = ++trialLoadSeq;
+  // Eski istek geç biterse kartı geri sarmasın: yalnız en güncel istek yazar.
+  const isCurrent = () => seq === trialLoadSeq;
   return TrialHistory()
     .then((records) => {
-      trialCard.innerHTML = trialHistoryHTML(records, t, escapeHTML, formatBytes);
+      if (isCurrent()) trialCard.innerHTML = trialHistoryHTML(records, t, escapeHTML, formatBytes);
     })
     .catch((err) => {
+      if (!isCurrent()) return;
       noteBootFailure('trial.title', err);
       trialCard.innerHTML = `<div class="result-empty">${escapeHTML(t('trial.loadError'))}</div>`;
     });
@@ -1100,7 +1105,6 @@ btnConfirmApply.onclick = async () => {
     syncApply();
     showStatus(t('status.applyDone'), "success");
     loadTrashStatus();
-    loadTrialHistory();
   } catch (err) {
     setOutput(String(err), 'uygulama');
     // Plan hata ya da kesintide korunur; aynı planla yeniden denemek zaten
@@ -1111,6 +1115,9 @@ btnConfirmApply.onclick = async () => {
       t('status.applyBusy')
     );
   } finally {
+    // Deneme kaydı kısmi başarısız koşuda da yazılmış olabilir (betik
+    // satırı yazıp çıkış 1 döner); kart her sonuçta yenilenir.
+    loadTrialHistory();
     setBusy(false);
   }
 };

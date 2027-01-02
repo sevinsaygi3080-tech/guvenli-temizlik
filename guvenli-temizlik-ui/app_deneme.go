@@ -94,18 +94,18 @@ func readTrialHistory(path string, limit int) ([]TrialRecord, error) {
 		}
 		return nil, err
 	}
+	// Sondan geriye topla: pencere dolunca dur; dosyanın kalanı (budama
+	// sınırının ~512 KiB üstünde büyüyemeyen dosyanın eski kayıtları)
+	// ayrıştırılmaz. Sonuç yenisi üstte doğar.
+	lines := strings.Split(string(data), "\n")
 	recs := []TrialRecord{}
-	for _, line := range strings.Split(string(data), "\n") {
-		if rec, ok := parseTrialLine(line); ok {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if limit >= 0 && len(recs) >= limit {
+			break
+		}
+		if rec, ok := parseTrialLine(lines[i]); ok {
 			recs = append(recs, rec)
 		}
-	}
-	// Yenisi üstte: ters çevir, sonra pencereyi kes.
-	for i, j := 0, len(recs)-1; i < j; i, j = i+1, j-1 {
-		recs[i], recs[j] = recs[j], recs[i]
-	}
-	if limit >= 0 && len(recs) > limit {
-		recs = recs[:limit]
 	}
 	return recs, nil
 }
