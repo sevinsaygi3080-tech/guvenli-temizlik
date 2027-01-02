@@ -1,0 +1,47 @@
+name: debug-ci (gecici)
+on:
+  push:
+    branches: [arena/89949bb5-guvenli-temizlik]
+permissions:
+  pull-requests: write
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build frontend (for Go embed)
+        working-directory: guvenli-temizlik-ui/frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Go test output
+        id: gotest
+        continue-on-error: true
+        run: |
+          cd guvenli-temizlik-ui
+          go test . 2>&1 | tail -60 > /tmp/go-out.txt || true
+          cat /tmp/go-out.txt
+      - name: Frontend test output
+        id: fetest
+        continue-on-error: true
+        run: |
+          cd guvenli-temizlik-ui/frontend
+          node --test src/*.test.mjs 2>&1 | tail -40 > /tmp/fe-out.txt || true
+          cat /tmp/fe-out.txt
+      - name: Post comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "## debug-ci gecici cikti"
+            echo '```'
+            echo "--- GO ---"
+            cat /tmp/go-out.txt
+            echo "--- FRONTEND ---"
+            cat /tmp/fe-out.txt
+            echo '```'
+          } > /tmp/comment.md
+          gh pr comment 85 --body-file /tmp/comment.md || gh api repos/${{ github.repository }}/issues/comments -f body="$(cat /tmp/comment.md)" -F issue_number=85
