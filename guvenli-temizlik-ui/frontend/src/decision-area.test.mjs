@@ -2,14 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {areaSummaryHTML, stepAreaChipHTML} from "./decision-area.mjs";
+import {escapeHTML} from "./scan-format.mjs";
 
-function escapeHTML(s) {
-  return String(s ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
 const STR = {
   'area.loadError': 'Karar alanı okunamadı.',
   'area.summary': 'Seçilebilir {selectable}/{total} · kabulle kapalı {closed} · maddi uygulanamaz {material} · kayıtsız {unknown}',

@@ -19,6 +19,8 @@
 // steps/categories, shell scan spots) have entries in every non-Turkish
 // table.
 
+import {browserStorage, storageSet} from './storage.mjs';
+
 export const DEFAULT_LOCALE = 'tr';
 const SUPPORTED_LOCALES = ['tr', 'en', 'de'];
 export const LOCALE_STORAGE_KEY = 'gt-ui-locale';
@@ -68,7 +70,7 @@ export function detectInitialLocale(storage, search, navigatorLanguage) {
 
 export function saveLocale(locale) {
   const loc = setLocale(locale);
-  try { globalThis.localStorage?.setItem(LOCALE_STORAGE_KEY, loc); } catch { /* ignore */ }
+  storageSet(LOCALE_STORAGE_KEY, loc);
   return loc;
 }
 
@@ -76,7 +78,7 @@ export function saveLocale(locale) {
 export function initBrowserLocale() {
   if (typeof globalThis === 'undefined' || !globalThis.document) return getLocale();
   const loc = detectInitialLocale(
-    (() => { try { return globalThis.localStorage; } catch { return null; } })(),
+    browserStorage(),
     globalThis.location?.search || '',
     globalThis.navigator?.language || '',
   );

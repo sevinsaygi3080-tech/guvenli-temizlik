@@ -2,14 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {trialHistoryHTML, trialVerdictKey} from "./trial-history.mjs";
+import {escapeHTML} from "./scan-format.mjs";
 
-function escapeHTML(s) {
-  return String(s ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
 const STR = {
   'trial.empty': 'Henüz deneme kaydı yok',
   'trial.expected': 'Beklenen',
