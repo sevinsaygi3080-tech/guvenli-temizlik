@@ -1,7 +1,7 @@
 # Fedora RPM tanımı.
 #
 # Sürüm build-rpm.sh tarafından --define ile verilir:
-#   rpmbuild -bb --define "gt_version 1.0.91" guvenli-temizlik.spec
+#   rpmbuild -bb --define "gt_version 1.0.92" guvenli-temizlik.spec
 # Varsayılan yol kaynak ağacından ön yüzü derler (npm + Go). Hızlı paket
 # denemelerinde önceden derlenmiş ikili verilebilir:
 #   rpmbuild -bb --with prebuilt_ui --define gt_prebuilt_ui_path=...
@@ -136,6 +136,15 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/guvenli-temizlik.desk
 %doc release-signing.pub
 
 %changelog
+* Sat Jan 2 2027 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.92-1
+- Deneme gecmisi GUI karti: denemeler.tsv kayitlarindan son 10 hukum (beklenen/gerceklesen, olculemedi bicimi)
+- Islem gunlugu ayrinti kodlari (M9, I1-I15): betik --islem-gunlugu ve GUI ayni cozumu gosterir
+- Karar alani daralmasi gostergesi (M10): katman durumu (kapali/uygulanamadi/bilinmiyor/acik) ve olay akisi
+- Kilitlenme hukmu: uc kosul kayitlardan birlikte okunursa kilitlenme, eksikse belirlenemiyor + eksik kosul adlari
+- Plan ayristirici fuzz duzeltmesi: govdeye gizlenmis sahte ozet satiri sayaci sisiremez
+- Kabuk adim gunlugu goruntuleyicisi (--adim-gunlugu, G1-G9 cozumu)
+- Erisilebilirlik: main landmarki, skip-link, eksiksiz sekme deseni, tema kontrast kilidi ve CI DOM denetimi
+- Ilk-acilis Baslarken karti (Plan Olustur -> gozden gecirme -> Uygula ozeti)
 * Sat Jan 2 2027 Güvenli Temizlik Maintainers <maintainers@example.invalid> - 1.0.91-1
 - Deneme kaydi (21.3): --apply beklenen ve gerceklesen kazanci denemeler.tsv'de yan yana tutar; makbuzda gosterilir
 - Karsi ornek tetikleyicisi: kalici kapali adimda kosullar degisti ise yeniden-inceleme ipucu (son taramada olculen potansiyel)
