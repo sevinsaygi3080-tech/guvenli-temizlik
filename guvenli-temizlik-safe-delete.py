@@ -419,6 +419,19 @@ def trash(home, path, expected, quarantine_root, keeper=None):
         os.close(root_fd)
 
 
+def _sha256_fd(fd):
+    # Acik taniyici uzerinden hash: yol-adina donmek TOCTOU penceresi acar.
+    hasher = hashlib.sha256()
+    offset = 0
+    while True:
+        chunk = os.pread(fd, 65536, offset)
+        if not chunk:
+            break
+        hasher.update(chunk)
+        offset += len(chunk)
+    return hasher.hexdigest()
+
+
 def _sha256_file(path):
     hasher = hashlib.sha256()
     with open(path, "rb") as source:
@@ -493,7 +506,6 @@ def restore(home, session_dir):
                     skipped += 1
                     os.close(quarantine_fd)
                     continue
-                os.close(quarantine_fd)
                 if (
                     quarantined.st_size != expected_size
                     or quarantined.st_mtime_ns != expected_mtime
@@ -502,20 +514,24 @@ def restore(home, session_dir):
                 ):
                     print("Çöp kutusu dosyası değişmiş, atlandı: " + original_path, file=sys.stderr)
                     skipped += 1
+                    os.close(quarantine_fd)
                     continue
                 try:
-                    quarantine_hash = _sha256_file(quarantine_path)
+                    quarantine_hash = _sha256_fd(quarantine_fd)
                 except OSError:
                     print("Çöp kutusu dosyası okunamadı: " + original_path, file=sys.stderr)
                     skipped += 1
+                    os.close(quarantine_fd)
                     continue
                 if expected_hash is not None and quarantine_hash != expected_hash:
                     print("Çöp kutusu dosyası hash'i değişmiş, atlandı: " + original_path, file=sys.stderr)
                     skipped += 1
+                    os.close(quarantine_fd)
                     continue
                 if os.path.lexists(original_path):
                     print("Hedef zaten var, atlandı: " + original_path, file=sys.stderr)
                     skipped += 1
+                    os.close(quarantine_fd)
                     continue
 
                 # Geri alma her zaman hedef dizinde geçici bir dosya oluşturup
@@ -544,7 +560,7 @@ def restore(home, session_dir):
                     try:
                         with os.fdopen(fd, "wb") as target:
                             fd = -1
-                            with open(quarantine_path, "rb") as source:
+                            with os.fdopen(os.dup(quarantine_fd), "rb") as source:
                                 while True:
                                     chunk = source.read(65536)
                                     if not chunk:
@@ -553,12 +569,14 @@ def restore(home, session_dir):
                             target.flush()
                             os.fsync(target.fileno())
                     except BaseException:
+                        os.close(quarantine_fd)
                         if fd != -1:
                             try:
                                 os.close(fd)
                             except OSError:
                                 pass
                         raise
+                    os.close(quarantine_fd)
                     temp_info = os.stat(temp_path)
                     if temp_info.st_size != expected_size:
                         raise SafetyError("geri alma kopyası doğrulanamadı")
@@ -570,6 +588,9 @@ def restore(home, session_dir):
                     os.replace(temp_path, original_path)
                     temp_path = None
                     try:
+                        _st = os.lstat(quarantine_path)
+                        if (_st.st_dev, _st.st_ino) != (quarantined.st_dev, quarantined.st_ino):
+                            raise OSError("karantina kimligi degismis")
                         os.unlink(quarantine_path)
                     except OSError as error:
                         print(
