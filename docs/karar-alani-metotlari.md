@@ -147,6 +147,39 @@ kapatma kararına dayanırdı. İpucu olguyu söyler
 (app_karsi_ornek.go); StepInfo alanları
 `potentialBytes`/`potentialPartial`/`conditionChanged`.
 
+### M6. Eleme gerekçe kodları: kapalı kod listesi (5.5)
+
+*Kitap dayanağı:* Serbest metin ayrıntı denetlenebilir hücre değildir;
+eleme katmanı kapalı kod listesi ister. Kodlar mekanizma adı taşımaz
+ve kayda tek yönlü eşlenir (24.5–24.6): kod yalnızca kayıt sınıfıdır,
+hangi mekanizmanın çalıştığı kodun adından okunamaz.
+
+*Uygulamadaki karşılığı:* Adım günlüğü ayrıntı hücresi
+`G<kod>[:<sayı|->[:<sayı|->]]` biçiminde kod + sayısal yük taşır;
+`-` ölçülemeyen yük demektir.
+
+| Kod | Anlam (yalnız tablo verir) | Yük |
+|---|---|---|
+| G1 | atlandı, ölçülen 0 | — |
+| G2 | atlandı, eşik altı | bayt |
+| G3 | atlandı, kullanıcı hayır | — |
+| G4 | hata, komut başarısız | çıkış kodu, kazanç |
+| G5 | hata, ölçüm arttı | kazanç |
+| G6 | bitti | kazanç (`-` = ölçülemedi) |
+
+- Betik yazıcıdır (`adim_gunlugu_olay` çağrıları); konsol ve sonuç
+  metinleri insan dilinde kalır — kod yalnız kayıt hücresindedir.
+- Arayüz kodu i18n etiketiyle gösterir (`parseStepDetail` /
+  `stepDetailText`); tanınmayan ayrıntı eski serbest metindir,
+  olduğu gibi gösterilir ve yorumlanmaz (geriye dönüklük).
+- M3 tespiti çift yolludur: yeni kayıtta `G6:-`, eski kayıtta
+  "kazanç ölçülemedi" alt metni. İkisi de bilinmiyorluğu gösterir.
+- İşlem günlüğü (yol başına) ayrıntıları kapsam dışıdır; orada
+  sözde-kodlar zaten vardır ("plandan_sonra_degismis" vb.).
+- Arayüz ve betik birlikte dağıtılır (paket/AppImage aynı sürüm);
+  eski arayüz yeni kodu ham gösterir: bilinmiyorluk sessizce
+  yitmez, etiket yerine kodun kendisi görünür.
+
 ## Sınır tablosu (22.4 uyarlaması)
 
 | Kayıt | Kurulabilecek sonuç | Kurulamayacak sonuç |
@@ -160,6 +193,7 @@ kapatma kararına dayanırdı. İpucu olguyu söyler
 | Son koşum çipi (eski tarihli) | O tarihteki koşumun sonucu | Adımın *bugünkü* durumu |
 | `denemeler.tsv` kaydı (beklenen/gerçekleşen) | Beklentinin bu koşuda tuttuğu/tutmadı (düz karşılaştırma) | "Model doğrulandı" — tek deneme katsayıları doğrulamaz |
 | Koşul değişti tetikleyicisi (M5) | Karardan sonra ölçülen potansiyel var; gözden geçirme önerilir | "Kilitlenme var" / "kullanıcı yanıldı" |
+| Kodlu ayrıntı (G1–G6) | Ayrıntı denetlenebilir kayıt sınıfı olarak okunur | "Kod mekanizmayı kanıtlar" — kod yalnız sınıftır |
 
 Bu tablonun kuralı: bir aşamadaki yeterli kanıt, sonraki aşamaya
 kendiliğinden kesinlik aktarmaz (22.4).
@@ -182,14 +216,6 @@ Arayüz metinleri yazılırken şu kalıplar denetlenir:
 
 ## Henüz uygulanmayan yöntemler (tasarım notları)
 
-- **Eleme gerekçe kodları (5.5 iki aşamalı mimari):** Adım günlüğü
-  ayrıntıları bugün serbest metindir ("0 B", "esik alti: X",
-  "kullanıcı atladı"). İki aşamalı mimarinin eleme katmanı ( veto
-  boyutları ) için, serbest metin yerine kapalı bir kod listesi
-  (24.5–24.6: kodlar mekanizma adı taşımaz, kayda tek yönlü eşlenir)
-  tanımlanması; eski kayıtlarla geriye dönük uyumun ayrıca
-  düşünülmesi gerekir. Serbest metin bugün bilgi taşımakla birlikte
-  denetlenebilir bir hücre değildir.
 - **Pencere koşulu teşhisi (10.1):** Bir adımın uygulanabilirliği;
   değerlendirme yolu, kaynak ve dış koşul pencerelerinin aynı anda
   açık olmasına bağlıdır. Hangi pencerenin kapalı olduğunu adlandıran

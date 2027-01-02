@@ -3836,6 +3836,14 @@ adim_gunlugu_dosyasi() {
 
 # Adım günlüğü olayı: $1 durum (basladi|bitti|hata|atlandi), $2 adım kimliği,
 # $3 ayrıntı. Zaman damgası betiğin yerel saatiyle buradan basılır.
+# Adım günlüğü ayrıntı kodları (5.5, kapalı liste): ayrıntı hücresi serbest
+# metin yerine kod + sayısal yük taşır: G<kod>[:<sayı|->[:<sayı|->]].
+# '-' ölçülemeyen yük demektir. Kodlar mekanizma adı taşımaz (24.5);
+# anlamı yalnızca aşağıdaki tablo ve docs/karar-alani-metotlari.md (M6)
+# verir. Okuyucu (arayüz) tanımadığı ayrıntıyı olduğu gibi gösterir.
+#   G1 atlandı, ölçülen 0          G4 hata, çıkış kodu + kazanç
+#   G2 atlandı, eşik altı (bayt)   G5 hata, ölçüm arttı (kazanç)
+#   G3 atlandı, kullanıcı hayır    G6 bitti (kazanç)
 adim_gunlugu_olay() {
     islem_gunlugu_yaz "$(adim_gunlugu_dosyasi)" "$1" "$2" "$(date '+%Y-%m-%d %H:%M:%S')" "$3"
 }
@@ -4517,7 +4525,7 @@ clean_step() {
             SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             RESULTS+=("$name|atlandı (temizlenecek bir şey yok)")
             log_line "$name: 0 B, sorulmadı"
-            adim_gunlugu_olay "atlandi" "$step_id" "0 B"
+            adim_gunlugu_olay "atlandi" "$step_id" "G1"
             if [[ $DRY_RUN -eq 1 ]]; then
                 JSON_ENTRIES+=("{\"name\":\"$name\",\"estimate_bytes\":0,\"estimate\":\"0 B\"}")
             fi
@@ -4529,7 +4537,7 @@ clean_step() {
             SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             RESULTS+=("$name|atlandı (eşik altı: $(human_bytes "$bytes"))")
             log_line "$name: $(human_bytes "$bytes"), --min altı, sorulmadı"
-            adim_gunlugu_olay "atlandi" "$step_id" "esik alti: $(human_bytes "$bytes")"
+            adim_gunlugu_olay "atlandi" "$step_id" "G2:$bytes"
             if [[ $DRY_RUN -eq 1 ]]; then
                 JSON_ENTRIES+=("{\"name\":\"$name\",\"estimate_bytes\":$bytes,\"estimate\":\"$(human_bytes "$bytes")\"}")
             fi
@@ -4593,13 +4601,13 @@ clean_step() {
             printf '  Makbuz: %s\n' "$receipt"
         fi
         if [[ $status -ne 0 ]]; then
-            adim_gunlugu_olay "hata" "$step_id" "çıkış kodu $status; kazanç $(gain_text "${gain:-}")"
+            adim_gunlugu_olay "hata" "$step_id" "G4:$status:${gain:--}"
         elif [[ $after =~ ^[0-9]+$ && $before =~ ^[0-9]+$ ]] && (( after > before )); then
-            adim_gunlugu_olay "hata" "$step_id" "ölçüm arttı; kazanç $(gain_text "${gain:-}")"
+            adim_gunlugu_olay "hata" "$step_id" "G5:${gain:--}"
         elif [[ -n $before && -n $after ]]; then
-            adim_gunlugu_olay "bitti" "$step_id" "kazanç $(gain_text "${gain:-}")"
+            adim_gunlugu_olay "bitti" "$step_id" "G6:${gain:--}"
         else
-            adim_gunlugu_olay "bitti" "$step_id" "kazanç ölçülemedi"
+            adim_gunlugu_olay "bitti" "$step_id" "G6:-"
         fi
         record_decision "$name" evet
     else
@@ -4608,7 +4616,7 @@ clean_step() {
         echo "Atlandı."
         log_line "$name: atıldı"
         if [[ $DRY_RUN -eq 0 ]]; then
-            adim_gunlugu_olay "atlandi" "$step_id" "kullanıcı atladı"
+            adim_gunlugu_olay "atlandi" "$step_id" "G3"
         fi
         record_decision "$name" hayır
     fi

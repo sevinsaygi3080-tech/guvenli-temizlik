@@ -512,15 +512,17 @@ if [[ ! -r $JG_FILE ]]; then
     exit 1
 fi
 grep -Eq $'^basladi\tpycache\t[0-9]{4}-' "$JG_FILE" || { echo "FAIL: basladi kaydı yok" >&2; cat "$JG_FILE" >&2; exit 1; }
-grep -Eq $'^bitti\tpycache\t[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\tkazanç ' "$JG_FILE" || { echo "FAIL: bitti kaydı (kazanç) yok" >&2; exit 1; }
-# Hayır: kullanıcı atladı kaydı gelmeli.
+grep -Eq $'^bitti\tpycache\t[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\tG6:' "$JG_FILE" || { echo "FAIL: bitti kaydı (kazanç) yok" >&2; exit 1; }
+# Hayır: kodlu ayrıntı (G3) kaydı gelmeli. Denetim yalnız bu koşunun
+# eklediği satırlara bakar; önceki koşunun kaydı sınamayı karşılayamaz.
+JG_ONCE=$(wc -l <"$JG_FILE")
 mkdir -p "$JG_HOME/proj/__pycache__"
 printf 'yyyyyy\n' > "$JG_HOME/proj/__pycache__/b.pyc"
 run_real "$JG_OUT" "h" \
     env HOME="$JG_HOME" XDG_CONFIG_HOME="$JG_HOME/.config" \
     XDG_STATE_HOME="$JG_HOME/.local/state" \
     "$TEST_HOME/guvenli-temizlik.sh" --sadece pycache || true
-grep -Eq $'^atlandi\tpycache\t[0-9]{4}-.*kullanıcı atladı' "$JG_FILE" || { echo "FAIL: atlandi (kullanıcı) kaydı yok" >&2; exit 1; }
+tail -n "+$((JG_ONCE + 1))" "$JG_FILE" | grep -Eq $'^atlandi\tpycache\t[0-9]{4}-.*\tG3$' || { echo "FAIL: atlandi (kullanıcı) kaydı yok" >&2; exit 1; }
 echo "PASS: adım günlüğü (basladi/bitti/atlandi, dry-run sessiz)" >&2
 rm -rf "$JG_HOME"
 

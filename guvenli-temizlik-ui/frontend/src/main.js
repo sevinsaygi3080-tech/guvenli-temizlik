@@ -538,7 +538,7 @@ function renderSteps() {
         ${s.disabled ? `<span class="tag off">${t('steps.off')}</span>` : ''}
       </span>
       <span class="step-desc">${escapeHTML(localizedStepLabel(s.id, s.label))}</span>
-      ${lastRunChipHTML(s, t, escapeHTML)}
+      ${lastRunChipHTML(s, t, escapeHTML, formatBytes)}
       ${s.disabled ? `<span class="step-enable-row"><button type="button" class="btn small enable-step" data-step="${escapeHTML(s.id)}">${t('steps.enable')}</button></span>` : ''}
       ${skipRecheckHintHTML(s, t, escapeHTML, formatBytes)}
     </label>
