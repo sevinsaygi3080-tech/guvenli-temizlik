@@ -264,7 +264,7 @@ func (a *App) SetStepSkipped(stepID string, skipped bool, reason int) error {
 	// yanlış kurulur. Kayda yazılamazsa yapılandırma geri alınır:
 	// gerekçesiz kapatma başarı sayılmaz, hata arayüze gösterilir.
 	if err := recordDecision(stepID, skipped, reason); err != nil {
-		_, _ = writeConfigSettings(path, [2]string{"ATLA", strings.Join(ids, " ")})
+		_ = writeConfigSettings(path, [2]string{"ATLA", strings.Join(ids, " ")})
 		return fmt.Errorf("karar kaydı yazılamadı, değişiklik geri alındı: %w", err)
 	}
 	return nil
