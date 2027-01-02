@@ -118,7 +118,7 @@ document.querySelector('#app').innerHTML = `
         <button class="inv-subtab" data-subtab="klasorler" type="button" role="tab" id="inv-tab-klasorler" aria-controls="inv-subpanel-klasorler" aria-selected="false">${t('invTab.folders')}</button>
       </nav>
 
-      <div class="subpanel" id="inv-subpanel-ozet" role="tabpanel" aria-labelledby="inv-tab-ozet">
+      <div class="subpanel" id="inv-subpanel-ozet" role="tabpanel" aria-labelledby="inv-tab-ozet" tabindex="0">
         <section>
           <div class="step-title">
             <h2>${t('inv.title')}</h2>
@@ -138,7 +138,7 @@ document.querySelector('#app').innerHTML = `
         </section>
       </div>
 
-      <div class="subpanel" id="inv-subpanel-buyuyen" role="tabpanel" aria-labelledby="inv-tab-buyuyen" hidden>
+      <div class="subpanel" id="inv-subpanel-buyuyen" role="tabpanel" aria-labelledby="inv-tab-buyuyen" tabindex="0" hidden>
         <section class="section-compact">
           <div class="step-title">
             <h2>${t('inv.growingTitle')}</h2>
@@ -150,7 +150,7 @@ document.querySelector('#app').innerHTML = `
         </section>
       </div>
 
-      <div class="subpanel" id="inv-subpanel-dosyalar" role="tabpanel" aria-labelledby="inv-tab-dosyalar" hidden>
+      <div class="subpanel" id="inv-subpanel-dosyalar" role="tabpanel" aria-labelledby="inv-tab-dosyalar" tabindex="0" hidden>
         <section class="section-compact">
           <div class="step-title">
             <h2>${t('inv.filesTitle')}</h2>
@@ -162,7 +162,7 @@ document.querySelector('#app').innerHTML = `
         </section>
       </div>
 
-      <div class="subpanel" id="inv-subpanel-klasorler" role="tabpanel" aria-labelledby="inv-tab-klasorler" hidden>
+      <div class="subpanel" id="inv-subpanel-klasorler" role="tabpanel" aria-labelledby="inv-tab-klasorler" tabindex="0" hidden>
         <section class="section-compact">
           <div class="step-title">
             <h2>${t('inv.folderTitle')}</h2>
@@ -200,7 +200,7 @@ document.querySelector('#app').innerHTML = `
         <button class="tarama-subtab" data-subtab="uygulamalar" type="button" role="tab" id="tarama-tab-uygulamalar" aria-controls="subpanel-uygulamalar" aria-selected="false">${t('scanTab.apps')}</button>
       </nav>
 
-      <div class="subpanel" id="subpanel-kesif" role="tabpanel" aria-labelledby="tarama-tab-kesif">
+      <div class="subpanel" id="subpanel-kesif" role="tabpanel" aria-labelledby="tarama-tab-kesif" tabindex="0">
         <section class="section-compact">
           <div class="step-title">
             <h2>${t('scanPanel.title')}</h2>
@@ -212,7 +212,7 @@ document.querySelector('#app').innerHTML = `
         </section>
       </div>
 
-      <div class="subpanel" id="subpanel-uygulamalar" role="tabpanel" aria-labelledby="tarama-tab-uygulamalar" hidden>
+      <div class="subpanel" id="subpanel-uygulamalar" role="tabpanel" aria-labelledby="tarama-tab-uygulamalar" tabindex="0" hidden>
         <section class="section-compact">
           <div class="step-title">
             <h2>${t('scanPanel.appsTitle')}</h2>
@@ -250,7 +250,6 @@ document.querySelector('#app').innerHTML = `
         <div id="trash-card"><div class="result-empty">${t('scanPanel.trashLoading')}</div></div>
       </section>
     </div>
-    </main>
 
     <div class="actionbar" id="actionbar">
       <div class="group" data-tab-actions="tarama" hidden>
@@ -269,6 +268,8 @@ document.querySelector('#app').innerHTML = `
         <button id="btn-apply" class="btn danger" disabled>${t('act.apply')}</button>
       </div>
     </div>
+
+    </main>
 
     <div class="drawer" id="drawer">
       <div class="drawer-head" id="drawer-head" role="button" tabindex="0" aria-expanded="false" aria-controls="log-drawer-body">

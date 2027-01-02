@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   TAB_NAMES, INV_SUBTABS, TARAMA_SUBTABS, SUBTAB_LABELS,
   isTabName, isSubtab, nextTabName, nextSubtab, tabForCard,
-  tabLabel, subtabLabel,
+  tabLabel, subtabLabel, subTabsHtml,
 } from './tabs.mjs';
 
 test('sekme adları ve kart eşlemesi', () => {
@@ -64,4 +64,24 @@ test('tabLabel / subtabLabel rozeti yalnızca sıfırdan büyük sayıda', () =>
   assert.equal(subtabLabel('klasorler', 12), 'Klasörler (12)');
   assert.equal(subtabLabel('bilinmeyen', 2), 'bilinmeyen (2)');
   assert.equal(SUBTAB_LABELS.ozet, 'Özet');
+});
+
+test('subTabsHtml sekme desenini kurar (tablist/tab/tabpanel, roving)', () => {
+  const esc = (v) => String(v);
+  const html = subTabsHtml([{label: 'A', html: '<p>a</p>'}, {label: 'B', html: '<p>b</p>'}], esc);
+  assert.ok(html.includes('role="tablist"'));
+  assert.equal((html.match(/role="tab"/g) || []).length, 2);
+  assert.equal((html.match(/role="tabpanel"/g) || []).length, 2);
+  assert.ok(html.includes('aria-selected="true"'), 'ilk hap seçili');
+  assert.ok(html.includes('aria-selected="false"'), 'ikinci hap seçili değil');
+  assert.ok(html.includes('tabindex="0"'), 'seçili hap odakta');
+  assert.ok(html.includes('tabindex="-1"'), 'seçilisiz hap roving dışında');
+  // Karşılıklı bağlantı: tab -> panel -> tab
+  const tabId = html.match(/id="(gen-subtab-\d+-tab-0)"/)[1];
+  const panelId = html.match(/id="(gen-subtab-\d+-panel-0)"/)[1];
+  assert.ok(html.includes(`aria-controls="${panelId}"`));
+  assert.ok(html.includes(`aria-labelledby="${tabId}"`));
+  // İkinci çağrı tekil önek üretir (yinelenen kimlik yok)
+  const html2 = subTabsHtml([{label: 'C', html: ''}], esc);
+  assert.ok(!html2.includes(tabId));
 });

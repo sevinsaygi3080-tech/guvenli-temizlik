@@ -30,15 +30,17 @@ register("data:text/javascript," + encodeURIComponent(LOADER));
 let JSDOM = null;
 try {
   ({JSDOM} = await import("jsdom"));
-} catch {
-  JSDOM = null;
+} catch (e) {
+  // Yalniz paket yoksa atla; bozuk kurulum/ithalat hatasi sessizce gecmesin.
+  if (e?.code !== "ERR_MODULE_NOT_FOUND") throw e;
 }
 const skipDom = JSDOM ? false : "jsdom yok (CI kurar)";
 
 // --- Kontrast (statik, DOM'suz her zaman koşar) ---------------------------
 
 function lum(hex) {
-  const c = hex.replace("#", "");
+  let c = hex.replace("#", "").toLowerCase();
+  if (c.length === 3) c = c.split("").map((ch) => ch + ch).join("");
   const [r, g, b] = [0, 2, 4].map((i) => Number.parseInt(c.slice(i, i + 2), 16) / 255);
   const f = (v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
@@ -61,22 +63,67 @@ function themeVars(css, selectorStart) {
   return vars;
 }
 
-test("kontrast: tema metin renkleri yüzeylere karşı AA (4.5:1)", () => {
+test("kontrast: tema metin değişkenleri AA; sabit metin renkleri yasak", () => {
   const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
-  assert.ok(!/color:\s*#64748b/i.test(css), "sabit #64748b metin rengi kaldı (tema değişkeni kullan)");
+  const surfaces = ["surface-background", "surface-card", "surface-elevated"];
   const themes = [
     ["koyu (:root)", themeVars(css, ":root {")],
     ["açık", themeVars(css, '[data-theme="light"] {')],
   ];
   for (const [name, vars] of themes) {
-    for (const textVar of ["text-primary", "text-secondary", "text-muted"]) {
-      for (const bgVar of ["surface-background", "surface-card", "surface-elevated"]) {
-        assert.ok(vars[textVar] && vars[bgVar], `${name}: ${textVar}/${bgVar} tanımsız`);
-        const ratio = contrast(vars[textVar], vars[bgVar]);
-        assert.ok(ratio >= 4.5, `${name}: ${textVar} (${vars[textVar]}) on ${bgVar} (${vars[bgVar]}) = ${ratio.toFixed(2)} < 4.5`);
+    // text-inverse kullanılmayan ters-zemin rengidir; yüzeylere karşı ölçülmez.
+    const textVars = Object.keys(vars).filter((k) => k.startsWith("text-") && k !== "text-inverse");
+    assert.ok(textVars.length >= 3, `${name}: metin değişkeni yok`);
+    for (const tv of textVars) {
+      for (const sv of surfaces) {
+        assert.ok(vars[tv] && vars[sv], `${name}: ${tv}/${sv} tanımsız`);
+        const ratio = contrast(vars[tv], vars[sv]);
+        assert.ok(ratio >= 4.5, `${name}: ${tv} (${vars[tv]}) on ${sv} (${vars[sv]}) = ${ratio.toFixed(2)} < 4.5`);
       }
     }
   }
+  // Sabit renk taraması: kuralın kendi hex zeminiyle çiftlenen renkler AA
+  // olmalı; zeminsiz sabit renk tema değişkeniyle yazılmalıdır. İstisnalar
+  // (koyu ada bileşenleri) gerekçeli izin listesinde ve kendi zeminine karşı
+  // ölçülür — yeni sabit renk listeye girmeden CI'dan geçemez.
+  const allowlist = [
+    {color: "#e5edf7", bg: "#101a2c", sel: ":hover", why: "alt sekme hover metni, tabanın koyu ada renginde (#101a2c) kalır"},
+    {color: "#ffffff", bg: "#2563eb", sel: ".skip-link", why: "skip-link odak durumu marka rengi üzerinde beyaz metin"},
+    {color: "#ffffff", bg: "#2563eb", sel: ".step-cb", why: "işaretli kutu onay işareti (:checked zemini marka rengi)"},
+  ];
+  const norm = (hex) => {
+    let c = hex.toLowerCase();
+    if (c.length === 4) c = "#" + c.slice(1).split("").map((ch) => ch + ch).join("");
+    return c;
+  };
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  // Çıplak değişken değeri (var(...) unutulmuş) geçersiz CSS'tir; tarama bunu da kilitler.
+  assert.ok(!/:\s*--[\w-]+;/.test(clean), "var(...) sarmalanmamış değişken değeri var");
+  const usedAllow = new Set();
+  const offenders = [];
+  for (const m of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const cm = m[2].match(/(?<![\w-])color:\s*(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})\b/);
+    if (!cm) continue;
+    const selector = m[1].trim().replace(/\s+/g, " ");
+    const color = norm(cm[1]);
+    const bm = m[2].match(/background(?:-color)?:\s*(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})\b/);
+    if (bm) {
+      const bg = norm(bm[1]);
+      const ratio = contrast(color, bg);
+      assert.ok(ratio >= 4.5, `sabit çift kontrastı düşük: ${selector} ${color} on ${bg} = ${ratio.toFixed(2)}`);
+      continue;
+    }
+    const hit = allowlist.findIndex((a) => a.color === color && selector.includes(a.sel));
+    if (hit >= 0) {
+      usedAllow.add(hit);
+      const ratio = contrast(color, allowlist[hit].bg);
+      assert.ok(ratio >= 4.5, `izinli çift kontrastı düşük: ${selector} ${color} on ${allowlist[hit].bg} = ${ratio.toFixed(2)}`);
+      continue;
+    }
+    offenders.push(`${selector} -> ${color}`);
+  }
+  assert.deepEqual(offenders, [], "sabit metin rengi tema değişkeni kullanmalı (veya gerekçeli izin):\n" + offenders.join("\n"));
+  allowlist.forEach((a, i) => assert.ok(usedAllow.has(i), `izin listesi girdisi kullanılmıyor: ${a.why}`));
 });
 
 // --- Açılış (bir kez) ------------------------------------------------------
@@ -142,14 +189,45 @@ function bootDoc() {
         await new Promise((r) => setTimeout(r, 50));
         if (doc.querySelectorAll(".step-card").length >= 5) break;
       }
+      // Kartlar render edilmediyse denetim eksik DOM'da sessizce gecmesin.
+      assert.equal(doc.querySelectorAll(".step-card").length, 5, "adim kartlari render edilmedi (5 bekleniyor)");
+      // Uretilen hap sekmeler (subTabsHtml) de denetim kapsamina girsin:
+      // gercek plan/ince kartlari cogu adimda tek bolum urettigi icin
+      // ornek bir cok-bolum iskeleti enjekte edilir.
+      const {subTabsHtml} = await import("./tabs.mjs");
+      const {escapeHTML} = await import("./scan-format.mjs");
+      doc.getElementById("panel-temizlik")?.insertAdjacentHTML(
+        "beforeend",
+        subTabsHtml(
+          [{label: "Bolum A", html: "<p>a</p>"}, {label: "Bolum B", html: "<p>b</p>"}],
+          escapeHTML,
+        ),
+      );
       return doc;
     })();
   }
   return bootPromise;
 }
 
-function textOf(doc, el) {
-  return (el?.textContent || "").trim().replace(/\s+/g, " ");
+// Erişilebilir ağaçtan gizli (aria-hidden / hidden) alt ağaçların metni
+// ada sayılmaz; yalnızca görünür metin toplanır.
+function visibleText(el) {
+  if (!el) return "";
+  let out = "";
+  for (const node of el.childNodes || []) {
+    if (node.nodeType === 3) {
+      out += node.textContent || "";
+    } else if (node.nodeType === 1) {
+      if (node.getAttribute?.("aria-hidden") === "true") continue;
+      if (node.hidden) continue;
+      out += visibleText(node);
+    }
+  }
+  return out;
+}
+
+function textOf(_doc, el) {
+  return visibleText(el).trim().replace(/\s+/g, " ");
 }
 
 // Erişilebilir ad (yer tutucu/title sayılmaz — denetim bunlara güvenmez).
@@ -212,6 +290,7 @@ test("sekme deseni: tabpanel bağlantısı ve roving tabindex", {skip: skipDom},
   const doc = await bootDoc();
   const tablists = doc.querySelectorAll('[role="tablist"]');
   assert.ok(tablists.length >= 3, `tablist sayısı yetersiz: ${tablists.length}`);
+  assert.ok(doc.querySelector(".subtabs-host"), "üretilen hap sekme hostu yok (bootDoc enjekte etmeli)");
   for (const list of tablists) {
     const tabs = list.querySelectorAll('[role="tab"]');
     assert.ok(tabs.length > 0, "tablist sekmesiz");
@@ -227,6 +306,23 @@ test("sekme deseni: tabpanel bağlantısı ve roving tabindex", {skip: skipDom},
     }
     assert.equal(focusable, 1, `roving tabindex: listede ${focusable} odağa açık sekme (1 olmalı)`);
   }
+});
+
+test("üretilen hap sekmeler: ok tuşu etkinleştirir ve odağı taşır", {skip: skipDom}, async () => {
+  const doc = await bootDoc();
+  const host = doc.querySelector(".subtabs-host");
+  assert.ok(host, "üretilen hap sekme hostu yok");
+  const [a, b] = host.querySelectorAll(".subtab");
+  const panels = host.querySelectorAll(".subpanel");
+  a.focus();
+  a.dispatchEvent(new doc.defaultView.KeyboardEvent("keydown", {key: "ArrowRight", bubbles: true}));
+  assert.equal(b.getAttribute("aria-selected"), "true");
+  assert.equal(a.getAttribute("aria-selected"), "false");
+  assert.equal(b.tabIndex, 0);
+  assert.equal(a.tabIndex, -1);
+  assert.equal(doc.activeElement, b);
+  assert.equal(panels[0].hidden, true);
+  assert.equal(panels[1].hidden, false);
 });
 
 test("başlık sırası, tek h1, pozitif tabindex yok, yinelenen kimlik yok", {skip: skipDom}, async () => {
@@ -249,4 +345,15 @@ test("canlı bölgeler ve dil özniteliği", {skip: skipDom}, async () => {
   const doc = await bootDoc();
   assert.ok(doc.querySelector('[aria-live="polite"]'), "polite canlı bölge yok");
   assert.ok(doc.documentElement.getAttribute("lang"), "html lang boş");
+  // Assertive (hata) yolu da gerçekten koşulur: bölge yoksa duyuru yapılır.
+  if (!doc.getElementById("sr-assertive")) {
+    const {createAnnouncer} = await import("./announce.mjs");
+    createAnnouncer(doc).announce("denetim hatası", true);
+    for (let i = 0; i < 20 && !doc.getElementById("sr-assertive"); i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+  const region = doc.getElementById("sr-assertive");
+  assert.ok(region, "assertive canlı bölge yok");
+  assert.equal(region.getAttribute("aria-live"), "assertive");
 });
