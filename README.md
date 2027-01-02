@@ -27,11 +27,12 @@ eden test betikleri.
   bağlı durum/çöp; `--rapor` salt gösterim).
 - `scripts/kaldir-test.sh` — kaldırma yolunun fixture testleri.
 - `guvenli-temizlik-docker-test.sh` — Docker ölçüm fonksiyonunun fixture testleri.
+- `guvenli-temizlik-ui/` — Go + Wails masaüstü arayüzü ve ön yüz testleri.
 
 ## Kullanım
 
 ```bash
-./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--envanter] [--ayarlar] [--dogrula] [--kurulum] [--devam] [--islem-gunlugu [DOSYA]] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--help]
+./guvenli-temizlik.sh [--dry-run | --plan DOSYA | --apply DOSYA] [--envanter] [--kesif] [--kesif-zamanla] [--paketler] [--kategori KATEGORİLER] [--ayarlar] [--dogrula] [--kurulum] [--devam] [--devam-sifirla] [--islem-gunlugu [DOSYA]] [--adim-gunlugu [DOSYA]] [--cop-kutusu [DİZİN]] [--geri-al [DİZİN]] [--cop-kutusu-temizle [DİZİN] [GÜN]] [--cop-kutusu-durum [DİZİN]] [--cop-kutusu-bosalt [DİZİN]] [--min BOYUT] [--sadece ADIMLAR] [--atla ADIMLAR] [--json DOSYA] [--evet] [--guncelle] [--guncelle-kontrol] [--imza-dogrula DOSYA] [--help]
 ```
 
 - `--dry-run` — hiçbir şey silinmez, tahmini kazanç raporlanır.
@@ -217,8 +218,8 @@ okunabilir. `--apply` bu alanları silme kararına katmaz.
 
 `--ayarlar` temizlik yapmaz; bir uçbirimde ayar ekranını açar ve şunları gösterir:
 
-- yapılandırma dosyasının yolu ve etkin değerler (`MIN_FILE_BYTES`,
-  `BIG_LIST_LIMIT`, `SCAN_DEPTH`, `SCAN_TIMEOUT`, `SCAN_MAX_FILES`, `LOG_MAX_BYTES`),
+- yapılandırma dosyasının yolu ve başlıca etkin değerler (dosya eşiği,
+  tarama sınırları, envanter/keşif eşikleri, günlük ve durum bütçesi),
 - son 30 günde her adımda verdiğin `evet`/`hayır` yanıtları,
 - kalıcı olarak atlanan adımlar (`ATLA`).
 
@@ -237,9 +238,13 @@ Ekrandan yapılabilecekler:
 4. **Karar geçmişini temizle** — karar dosyasını boşaltır.
 5. **Çöp kutusunu temizle** — `${TRASH_RETENTION_DAYS}` günden eski oturumları
    temizler.
-6. **Korunan yolları yönet** — taramadan hariç tutulacak yolları (KORUNAN)
+6. **Çöp kutusu kapasitesini yönet** — azami toplam boyut (`TRASH_MAX_BYTES`) ve
+   azami oturum sayısı (`TRASH_MAX_SESSIONS`) sınırlarını sorar; 0 sınırsızdır.
+7. **Korunan yolları yönet** — taramadan hariç tutulacak yolları (KORUNAN)
    görüntüleyip düzenler; boş bırakırsanız liste temizlenir.
-7. **Çıkış**.
+8. **Keşif büyüme uyarı eşiklerini yönet** — `KESIF_ALERT_BYTES`/`KESIF_ALERT_PCT`
+   uyarı eşiklerini sorar.
+9. **Çıkış**.
 
 Kararlar `$XDG_STATE_HOME/guvenli-temizlik/kararlar.tsv` (varsayılan
 `~/.local/state/...`) altında `zaman<TAB>adım<TAB>karar` satırları olarak
@@ -257,8 +262,8 @@ $EDITOR /tmp/temizlik.plani                         # planı gözden geçir
 - `--plan` yalnızca dosya yolu üreten adımları (`dup`, `big`) çalıştırır; her
   adayın yolu ve dosya özeti (HOME aygıt/inode, boyut, aygıt, inode, mtime,
   ctime, bağlantı sayısı) plana yazılır. Plan dosyası `0600` izinleriyle
-  oluşturulur; diğer adımlar (apt, journal, tmpfiles, npm, docker, pip,
-  pycache) plana yazılamaz ve plan modunda çalışmaz.
+  oluşturulur; dosya yolu üretmeyen diğer adımlar plana yazılamaz ve plan
+  modunda çalışmaz.
 - `--apply` planı yalnızca aynı ev dizini için kabul eder (`home` satırı `HOME`
   ile eşleşmeli). Her yol silinmeden hemen önce plan özetiyle karşılaştırılır;
   plan yazıldıktan sonra değişmiş, taşınmış ya da silinmiş yollar atlanır. Son
@@ -277,6 +282,9 @@ $EDITOR /tmp/temizlik.plani                         # planı gözden geçir
   değiştirilen satırların özeti eşleşmeyeceği için o yollar silinmez.
 - Aday satırının son iki alanı (12: sinyaller, 13: öneri) inceleme
   bağlamıdır; bkz. "Sinyal ve öneri sözlüğü".
+- Uygulama sonunda durum dizinine **deneme kaydı** (`denemeler.tsv`:
+  beklenen toplam, gerçekleşen, hüküm) yazılır ve makbuzda gösterilir;
+  arayüzdeki deneme geçmişi kartı son kayıtları listeler.
 
 ## Kesintiden devam (--devam)
 
@@ -331,9 +339,8 @@ mtime, aygıt, inode ve içerik SHA-256 hash'i kaydedilir. Geri almak için:
 
 Geri alma yalnızca çöp kutusundaki dosya manifest ile birebir aynıysa (boyut,
 mtime, aygıt, inode ve içerik hash'i) yapılır; hedefte zaten bir dosya varsa atlanır. Çöp kutusu
-dizini `HOME` altındaysa taramaya dahil edilmez. Sistem önbellekleri (apt,
-journal, tmpfiles, npm, docker, pip, pycache) çöp kutusuna alınmaz; bunlar
-yeniden üretilebilir olduğundan kalıcı silinir.
+dizini `HOME` altındaysa taramaya dahil edilmez. Sistem adımları çöp
+kutusuna alınmaz; yeniden üretilebilir içerik kalıcı silinir.
 
 ## Akıllı takip (--envanter)
 
@@ -420,8 +427,9 @@ gelir (`Nice=10`, `CPUQuota=50%`, `MemoryMax`, taramalarda
   ```
 
 - **Haftalık otomatik temizlik** (isteğe bağlı): yalnızca düşük riskli
-  adımlar (`apt`, `journal`, `tmpfiles`, `pip`, `pycache`) zamanlayıcıyla
-  koşar; `docker`, `dup` ve `big` bilerek otomatik değildir. Adımlar
+  adımlar (`apt`, `journal`, `tmpfiles`, `pip`, `pycache`, `cache`)
+  zamanlayıcıyla koşar; `browsercache`, `docker`, `dup` ve `big` bilerek
+  otomatik değildir. Adımlar
   `sudo` ister — parolasız sudo yoksa bu üçü başarısız yazılıp diğerleri
   sürer. Aynı parolasız sudo, `--kesif` kök alan ölçümünü de açar.
   1.0.42 ile kurulum varsayılanı **en az-yetki** profilidir: ölçüm + haftalık
@@ -549,6 +557,17 @@ durdurur. `MIN_FILE_BYTES` ve `LOG_MAX_BYTES` negatif olamaz (en çok 15 hane);
 `~/.local/state/...`). 1 MiB'ı geçince tek yedek (`temizlik.log.1`) olarak
 döndürülür. Seçenekler de günlüğe yazılır.
 
+Durum dizinindeki başlıca kayıt dosyaları:
+
+- `islem-gunlugu-adimlar.tsv` — adım günlüğü: `durum<TAB>adım<TAB>zaman<TAB>ayrıntı`;
+  ayrıntı G-kodu biçimindedir (G1–G9; `--adim-gunlugu` çözer).
+- `kararlar.tsv` — kullanıcı kararları (bkz. "Ayarlar").
+- `denemeler.tsv` — plan deneme kayıtları: `zaman<TAB>beklenen<TAB>gerçekleşen<TAB>hüküm`
+  (hüküm `tuttu`/`tutmadı`/`belirlenemiyor`).
+- `klasor-izleri.tsv` — klasör izleri: `zaman<TAB>olay<TAB>yol<TAB>kaynak`
+  (olaylar: `geri-alindi`, `silindi`, `haric`, `haric-kaldir`).
+- `devam.nokta` — kesintiden devam noktası (bkz. "Kesintiden devam").
+
 ## Yapılandırma
 
 İsteğe bağlı: `${XDG_CONFIG_HOME:-$HOME/.config}/guvenli-temizlik.conf`
@@ -630,8 +649,8 @@ cp guvenli-temizlik-ui/build/bin/guvenli-temizlik-ui ~/.local/bin/
 ```
 
 Etiket gereklidir: Debian trixie'de yalnızca `webkit2gtk-4.1` vardır.
-Arayüz varsayılan Türkçe açılır; üst bardaki seçiciyle İngilizce'ye
-geçilebilir (betik/CLI Türkçe kalır, plan biçimi değişmez).
+Arayüz varsayılan Türkçe açılır; üst bardaki seçiciyle İngilizce'ye ya da
+Almanca'ya geçilebilir (betik/CLI Türkçe kalır, plan biçimi değişmez).
 Başlatıcı kaydı `~/.local/share/applications/guvenli-temizlik.desktop`;
 kurulumda `guvenli-temizlik`, `guvenli-temizlik-envanter.py`,
 `guvenli-temizlik-safe-delete.py` ve `guvenli-temizlik-ui` birlikte durur.
@@ -662,6 +681,19 @@ sekmesinde saklanır. Plan kartında bir yol arama kutusu gösterilen aday
 satırlarını süzer (alt sekmeleri de etkiler; sonuç sayısı canlı bölgeyle
 duyurulur) — onay penceresindeki adım filtrelerinden bağımsız, yalnızca
 görünümü değiştirir.
+
+Temizlik sekmesinde iki kalıcı kayıt kartı durur: **deneme geçmişi**
+(`denemeler.tsv` kayıtlarından son 10 hüküm; beklenen/gerçekleşen yan yana,
+ölçülemeyen hüküm "belirlenemiyor" görünür) ve **karar alanı daralması**
+(adım başına katman durumu ve kanal dökümü; ATLA üyeliği ile adım
+günlüğünden türetilir). Adım kartları ayrıca son koşum çipini (durum +
+G-kodu ayrıntısı çevrilerek), kayıtlı gerekçe kodunu, kapalı adımda
+koşul-değişti ipucunu ve geçerliyse **kilitlenme hükmü** satırını gösterir:
+hüküm ancak üç koşul (içerik tutarsızlığı, kapatan işlev kaydı, yeni bilgi
+karşısında süreklilik) kayıtlardan birlikte okunursa kurulur, eksikse
+"belirlenemiyor" ve eksik koşullar adlandırılır. Arayüzden adım kapatma,
+gerekçe seçimiyle birlikte karara işlenir. Plan uygulama öncesi alınan
+durum anlık görüntüsü arayüzden geri yüklenebilir.
 
 **Ekran okuyucu duyuruları:** Asenkron sonuçlar (plan hazır/geri yüklendi,
 uygulama bitti/kaldı, envanter, sağlık özeti, hatalar) görsel durum hapının
@@ -697,7 +729,12 @@ bash scripts/atspi-test.sh        # AT-SPI odak denetimi (grafik oturumda)
 (cd guvenli-temizlik-ui/frontend && npm test)
 python3 tests/test_envanter.py
 python3 tests/test_category_and_safety.py
+python3 tests/fuzz_safe_delete.py 2000   # deterministik tohum (GT_FUZZ_SEED)
 ```
+
+Plan ayrıştırıcı fuzz'ı kabuk paketinin içindedir (deterministik tohum;
+`GT_FUZZ_SEED`/`GT_FUZZ_N` ile genişletilir) ve Go `FuzzReadPlan` tohumları
+`go test` koşusunda birim test olarak çalışır.
 
 `guvenli-temizlik-test.sh` önce üç betiği `shellcheck -S warning` ile denetler:
 shellcheck hata ya da uyarı bildirirse test başarısız olur; shellcheck kurulu
